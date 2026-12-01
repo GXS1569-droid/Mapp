@@ -133,7 +133,8 @@ class AndroidAudioEffectBridge {
                     val nearest = eqState.graphicBands.minByOrNull {
                         kotlin.math.abs(it.centerFrequencyHz - centerHz)
                     }
-                    val gainMb = ((nearest?.gainDb ?: 0f) * 100f).roundToInt()
+                    val nearestGain = if (nearest != null && nearest.enabled) nearest.gainDb else 0f
+                    val gainMb = (nearestGain * 100f).roundToInt()
                         .coerceIn(minMb, maxMb)
                     eq.setBandLevel(bandIdx.toShort(), gainMb.toShort())
                 }

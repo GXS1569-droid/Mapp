@@ -24,7 +24,9 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.log10
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 @OptIn(UnstableApi::class)
 class AuralisEffectsAndEqTest {
@@ -540,10 +542,14 @@ class AuralisEffectsAndEqTest {
 
     @Test
     fun graphicEqBandDisableBypassesOnlyDisabledBand() {
-        val bands = EqualizerState.defaultTenBandGraphicEq().mapIndexed { idx, band ->
-            when (idx) {
-                4 -> band.copy(gainDb = 6.0f, enabled = false) // 1 kHz disabled
-                6 -> band.copy(gainDb = 4.0f, enabled = true)  // 4 kHz active
+        val defaultBands = EqualizerState.defaultTenBandGraphicEq()
+        assertEquals(1000f, defaultBands[5].centerFrequencyHz, 0.01f)
+        assertEquals(4000f, defaultBands[7].centerFrequencyHz, 0.01f)
+
+        val bands = defaultBands.map { band ->
+            when (band.centerFrequencyHz) {
+                1000f -> band.copy(gainDb = 6.0f, enabled = false) // 1 kHz disabled
+                4000f -> band.copy(gainDb = 4.0f, enabled = true)  // 4 kHz active
                 else -> band
             }
         }
@@ -568,6 +574,70 @@ class AuralisEffectsAndEqTest {
         val around4k = curve.minByOrNull { abs(it.frequencyHz - 4000f) }!!
         assertTrue("Disabled 1 kHz band should be near 0 dB, was ${around1k.leftGainDb}", abs(around1k.leftGainDb) < 0.7f)
         assertTrue("Active 4 kHz band should boost near +4 dB, was ${around4k.leftGainDb}", around4k.leftGainDb > 3.2f)
+
+        fun measureSteadyStateGainDb(freqHz: Double): Float {
+            eqProcessor.flush()
+            val frames = 4096
+            val inputBuffer = ByteBuffer.allocateDirect(frames * 2 * 4).order(ByteOrder.nativeOrder())
+            var inSq = 0.0
+            for (i in 0 until frames) {
+                val sample = (0.3 * sin(2.0 * PI * freqHz * i / 48000.0)).toFloat()
+                inputBuffer.putFloat(sample)
+                inputBuffer.putFloat(sample)
+                if (i >= frames / 2) {
+                    inSq += sample * sample
+                }
+            }
+            inputBuffer.flip()
+
+            eqProcessor.queueInput(inputBuffer)
+            val out = eqProcessor.getOutput().order(ByteOrder.nativeOrder())
+            assertEquals(frames * 2 * 4, out.remaining())
+
+            var outSq = 0.0
+            for (i in 0 until frames) {
+                val left = out.float
+                val right = out.float
+                assertTrue("PCM output must remain finite", left.isFinite() && right.isFinite())
+                if (i >= frames / 2) {
+                    outSq += left * left
+                }
+            }
+            val rmsIn = sqrt(inSq / (frames / 2))
+            val rmsOut = sqrt(outSq / (frames / 2))
+            return (20.0 * log10(rmsOut / rmsIn)).toFloat()
+        }
+
+        val pcmGainAt1kDisabled = measureSteadyStateGainDb(1000.0)
+        val pcmGainAt4kActive = measureSteadyStateGainDb(4000.0)
+        assertTrue("Disabled 1 kHz band should pass 1 kHz PCM near 0 dB, was $pcmGainAt1kDisabled dB", abs(pcmGainAt1kDisabled) < 0.7f)
+        assertTrue("Active 4 kHz band should boost 4 kHz PCM near +4 dB, was $pcmGainAt4kActive dB", pcmGainAt4kActive > 3.2f)
+
+        // Toggle: re-enable 1 kHz (+6 dB) and disable 4 kHz (+4 dB)
+        val toggledBands = bands.map { band ->
+            when (band.centerFrequencyHz) {
+                1000f -> band.copy(enabled = true)
+                4000f -> band.copy(enabled = false)
+                else -> band
+            }
+        }
+        eqProcessor.updateState(state.copy(graphicBands = toggledBands))
+        val toggledDiag = eqProcessor.getDiagnostics()
+        assertEquals(1, toggledDiag.activeLeftFilterCount)
+        assertEquals(1, toggledDiag.activeRightFilterCount)
+
+        val pcmGainAt1kEnabled = measureSteadyStateGainDb(1000.0)
+        val pcmGainAt4kDisabled = measureSteadyStateGainDb(4000.0)
+        assertTrue("Enabled 1 kHz band should boost 1 kHz PCM near +6 dB, was $pcmGainAt1kEnabled dB", pcmGainAt1kEnabled > 5.2f)
+        assertTrue("Disabled 4 kHz band should pass 4 kHz PCM near 0 dB, was $pcmGainAt4kDisabled dB", abs(pcmGainAt4kDisabled) < 0.7f)
+
+        // Disable all boosted bands -> zero active filters and unity passthrough
+        val allDisabledBands = toggledBands.map { it.copy(enabled = false) }
+        eqProcessor.updateState(state.copy(graphicBands = allDisabledBands))
+        val allOffDiag = eqProcessor.getDiagnostics()
+        assertEquals(0, allOffDiag.activeLeftFilterCount)
+        assertEquals(0, allOffDiag.activeRightFilterCount)
+        assertEquals(0f, measureSteadyStateGainDb(1000.0), 1e-4f)
     }
 
     @Test
