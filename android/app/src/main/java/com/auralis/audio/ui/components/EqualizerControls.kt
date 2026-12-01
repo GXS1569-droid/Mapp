@@ -1,0 +1,447 @@
+package com.auralis.audio.ui.components
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.auralis.audio.domain.model.EqChannelAssignment
+import com.auralis.audio.domain.model.EqualizerState
+import com.auralis.audio.domain.model.EqualizerTopology
+import com.auralis.audio.dsp.EqResponseAnalyzer
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.ln
+import kotlin.math.sin
+
+/**
+ * Precision rotary control knob with vertical drag adjustment and double-tap reset.
+ */
+@Composable
+fun RotaryKnob(
+    label: String,
+    value: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+    defaultValue: Float,
+    formattedValue: String,
+    onValueChange: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+    size: Dp = 68.dp,
+    logarithmic: Boolean = false,
+    accentColor: Color = MaterialTheme.colorScheme.primary
+) {
+    val currentValue by rememberUpdatedState(value)
+    val currentOnChange by rememberUpdatedState(onValueChange)
+
+    val trackColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
+    val dialSurfaceColor = MaterialTheme.colorScheme.surfaceVariant
+    val centerMarkerColor = MaterialTheme.colorScheme.onSurface
+
+    val normalized = valueToNormalized(value, valueRange, logarithmic)
+
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Canvas(
+            modifier = Modifier
+                .size(size)
+                .pointerInput(valueRange, logarithmic) {
+                    detectTapGestures(
+                        onDoubleTap = { currentOnChange(defaultValue) }
+                    )
+                }
+                .pointerInput(valueRange, logarithmic) {
+                    detectDragGestures { change, dragAmount ->
+                        change.consume()
+                        val deltaNorm = -dragAmount.y / 220f
+                        val startNorm = valueToNormalized(currentValue, valueRange, logarithmic)
+                        val nextNorm = (startNorm + deltaNorm).coerceIn(0f, 1f)
+                        currentOnChange(normalizedToValue(nextNorm, valueRange, logarithmic))
+                    }
+                }
+        ) {
+            val strokePx = 4.dp.toPx()
+            val arcSize = Size(this.size.width - strokePx * 2f, this.size.height - strokePx * 2f)
+            val topLeft = Offset(strokePx, strokePx)
+            val startAngle = 135f
+            val totalSweep = 270f
+
+            // Background arc
+            drawArc(
+                color = trackColor,
+                startAngle = startAngle,
+                sweepAngle = totalSweep,
+                useCenter = false,
+                topLeft = topLeft,
+                size = arcSize,
+                style = Stroke(width = strokePx, cap = StrokeCap.Round)
+            )
+
+            // Active value arc (bipolar if range spans negative and positive)
+            val isBipolar = valueRange.start < 0f && valueRange.endInclusive > 0f
+            if (isBipolar) {
+                val zeroNorm = valueToNormalized(0f, valueRange, false)
+                val zeroAngle = startAngle + totalSweep * zeroNorm
+                val sweep = (normalized - zeroNorm) * totalSweep
+                drawArc(
+                    color = accentColor,
+                    startAngle = zeroAngle,
+                    sweepAngle = sweep,
+                    useCenter = false,
+                    topLeft = topLeft,
+                    size = arcSize,
+                    style = Stroke(width = strokePx, cap = StrokeCap.Round)
+                )
+            } else {
+                drawArc(
+                    color = accentColor,
+                    startAngle = startAngle,
+                    sweepAngle = totalSweep * normalized,
+                    useCenter = false,
+                    topLeft = topLeft,
+                    size = arcSize,
+                    style = Stroke(width = strokePx, cap = StrokeCap.Round)
+                )
+            }
+
+            // Inner metallic dial body
+            val center = Offset(this.size.width / 2f, this.size.height / 2f)
+            val innerRadius = (this.size.minDimension / 2f) - strokePx * 2.1f
+            drawCircle(
+                color = dialSurfaceColor,
+                radius = innerRadius,
+                center = center
+            )
+
+            // Pointer line
+            val angleRad = ((startAngle + totalSweep * normalized) * PI / 180.0)
+            val pointerStart = Offset(
+                center.x + (innerRadius * 0.25f * cos(angleRad)).toFloat(),
+                center.y + (innerRadius * 0.25f * sin(angleRad)).toFloat()
+            )
+            val pointerEnd = Offset(
+                center.x + (innerRadius * 0.85f * cos(angleRad)).toFloat(),
+                center.y + (innerRadius * 0.85f * sin(angleRad)).toFloat()
+            )
+            drawLine(
+                color = centerMarkerColor,
+                start = pointerStart,
+                end = pointerEnd,
+                strokeWidth = 2.5.dp.toPx(),
+                cap = StrokeCap.Round
+            )
+        }
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1
+        )
+        Text(
+            text = formattedValue,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1
+        )
+    }
+}
+
+private fun valueToNormalized(
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    logarithmic: Boolean
+): Float {
+    val clamped = value.coerceIn(range.start, range.endInclusive)
+    if (!logarithmic || range.start <= 0f) {
+        val span = range.endInclusive - range.start
+        return if (span <= 0f) 0f else (clamped - range.start) / span
+    }
+    val minLog = ln(range.start.toDouble())
+    val maxLog = ln(range.endInclusive.toDouble())
+    return ((ln(clamped.toDouble()) - minLog) / (maxLog - minLog)).toFloat().coerceIn(0f, 1f)
+}
+
+private fun normalizedToValue(
+    normalized: Float,
+    range: ClosedFloatingPointRange<Float>,
+    logarithmic: Boolean
+): Float {
+    val n = normalized.coerceIn(0f, 1f)
+    if (!logarithmic || range.start <= 0f) {
+        return range.start + (range.endInclusive - range.start) * n
+    }
+    val minLog = ln(range.start.toDouble())
+    val maxLog = ln(range.endInclusive.toDouble())
+    return exp(minLog + n * (maxLog - minLog)).toFloat()
+}
+
+/**
+ * Interactive logarithmic 20 Hz - 20 kHz EQ frequency-response graph.
+ * Renders real biquad transfer-function curves for Left, Right, and selected Parametric band,
+ * and allows direct touch-drag editing of Parametric band frequency & gain.
+ */
+@Composable
+fun InteractiveEqFrequencyGraph(
+    equalizerState: EqualizerState,
+    onSelectParametricBand: (String) -> Unit,
+    onMoveParametricBand: (bandId: String, frequencyHz: Float, gainDb: Float) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val latestState by rememberUpdatedState(equalizerState)
+    val latestSelect by rememberUpdatedState(onSelectParametricBand)
+    val latestMove by rememberUpdatedState(onMoveParametricBand)
+
+    val gridColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+    val zeroLineColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.75f)
+    val primaryCurveColor = MaterialTheme.colorScheme.primary
+    val rightCurveColor = MaterialTheme.colorScheme.secondary
+    val selectedBandFill = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+    val surfaceBg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+
+    val points = EqResponseAnalyzer.computeResponseCurve(equalizerState, pointCount = 96)
+    val rangeDb = equalizerState.gainRangeDb
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(200.dp)
+                .pointerInput(equalizerState.topology, equalizerState.gainRangeDb) {
+                    detectTapGestures { offset ->
+                        if (latestState.topology != EqualizerTopology.PARAMETRIC) return@detectTapGestures
+                        val hit = findNearestBand(
+                            offset = offset,
+                            width = size.width.toFloat(),
+                            height = size.height.toFloat(),
+                            state = latestState
+                        )
+                        if (hit != null) {
+                            latestSelect(hit.id)
+                        }
+                    }
+                }
+                .pointerInput(equalizerState.topology, equalizerState.gainRangeDb) {
+                    var activeBandId: String? = null
+                    detectDragGestures(
+                        onDragStart = { offset ->
+                            if (latestState.topology == EqualizerTopology.PARAMETRIC) {
+                                activeBandId = findNearestBand(
+                                    offset = offset,
+                                    width = size.width.toFloat(),
+                                    height = size.height.toFloat(),
+                                    state = latestState
+                                )?.id ?: latestState.selectedParametricBandId
+                                activeBandId?.let(latestSelect)
+                            }
+                        },
+                        onDrag = { change, _ ->
+                            val id = activeBandId ?: return@detectDragGestures
+                            change.consume()
+                            val freq = xToFreq(change.position.x, size.width.toFloat())
+                            val gain = yToGain(change.position.y, size.height.toFloat(), latestState.gainRangeDb)
+                            latestMove(id, freq, gain)
+                        },
+                        onDragEnd = { activeBandId = null },
+                        onDragCancel = { activeBandId = null }
+                    )
+                }
+        ) {
+            val w = size.width
+            val h = size.height
+            drawRect(color = surfaceBg)
+
+            // Logarithmic vertical frequency grid lines
+            val freqMarkers = listOf(20f, 50f, 100f, 200f, 500f, 1000f, 2000f, 5000f, 10000f, 20000f)
+            freqMarkers.forEach { f ->
+                val x = freqToX(f, w)
+                drawLine(
+                    color = gridColor,
+                    start = Offset(x, 0f),
+                    end = Offset(x, h),
+                    strokeWidth = 1.dp.toPx()
+                )
+            }
+
+            // Horizontal dB grid lines
+            val dbSteps = listOf(-rangeDb, -rangeDb / 2f, 0f, rangeDb / 2f, rangeDb)
+            dbSteps.forEach { db ->
+                val y = gainToY(db, h, rangeDb)
+                drawLine(
+                    color = if (db == 0f) zeroLineColor else gridColor,
+                    start = Offset(0f, y),
+                    end = Offset(w, y),
+                    strokeWidth = if (db == 0f) 1.5.dp.toPx() else 1.dp.toPx()
+                )
+            }
+
+            if (points.isEmpty()) return@Canvas
+
+            // Selected parametric band bell fill
+            if (equalizerState.enabled && equalizerState.topology == EqualizerTopology.PARAMETRIC) {
+                val bandPath = Path()
+                val zeroY = gainToY(0f, h, rangeDb)
+                points.forEachIndexed { idx, pt ->
+                    val x = freqToX(pt.frequencyHz, w)
+                    val y = gainToY(pt.selectedBandGainDb, h, rangeDb)
+                    if (idx == 0) {
+                        bandPath.moveTo(x, zeroY)
+                        bandPath.lineTo(x, y)
+                    } else {
+                        bandPath.lineTo(x, y)
+                    }
+                }
+                bandPath.lineTo(w, zeroY)
+                bandPath.close()
+                drawPath(path = bandPath, color = selectedBandFill)
+            }
+
+            // Left / Stereo response curve
+            val leftPath = Path()
+            val fillPath = Path()
+            val zeroY = gainToY(0f, h, rangeDb)
+            points.forEachIndexed { idx, pt ->
+                val x = freqToX(pt.frequencyHz, w)
+                val y = gainToY(pt.leftGainDb, h, rangeDb)
+                if (idx == 0) {
+                    leftPath.moveTo(x, y)
+                    fillPath.moveTo(x, zeroY)
+                    fillPath.lineTo(x, y)
+                } else {
+                    leftPath.lineTo(x, y)
+                    fillPath.lineTo(x, y)
+                }
+            }
+            fillPath.lineTo(w, zeroY)
+            fillPath.close()
+
+            drawPath(
+                path = fillPath,
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        primaryCurveColor.copy(alpha = 0.22f),
+                        primaryCurveColor.copy(alpha = 0.02f)
+                    )
+                )
+            )
+            drawPath(
+                path = leftPath,
+                color = if (equalizerState.enabled) primaryCurveColor else gridColor,
+                style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round)
+            )
+
+            // Separate Right channel curve when stereo link is off
+            if (!equalizerState.stereoLinkEnabled && equalizerState.topology == EqualizerTopology.PARAMETRIC) {
+                val rightPath = Path()
+                points.forEachIndexed { idx, pt ->
+                    val x = freqToX(pt.frequencyHz, w)
+                    val y = gainToY(pt.rightGainDb, h, rangeDb)
+                    if (idx == 0) rightPath.moveTo(x, y) else rightPath.lineTo(x, y)
+                }
+                drawPath(
+                    path = rightPath,
+                    color = if (equalizerState.enabled) rightCurveColor else gridColor,
+                    style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
+                )
+            }
+
+            // Draw interactive handles
+            if (equalizerState.topology == EqualizerTopology.PARAMETRIC) {
+                equalizerState.parametricBands.forEach { band ->
+                    val cx = freqToX(band.frequencyHz, w)
+                    val cy = gainToY(band.gainDb, h, rangeDb)
+                    val isSelected = band.id == equalizerState.selectedParametricBandId
+                    val nodeColor = when {
+                        !band.enabled -> gridColor
+                        band.channel == EqChannelAssignment.RIGHT_ONLY -> rightCurveColor
+                        else -> primaryCurveColor
+                    }
+                    drawCircle(
+                        color = if (isSelected) nodeColor else nodeColor.copy(alpha = 0.7f),
+                        radius = if (isSelected) 7.dp.toPx() else 5.dp.toPx(),
+                        center = Offset(cx, cy)
+                    )
+                    if (isSelected) {
+                        drawCircle(
+                            color = Color.White,
+                            radius = 2.5.dp.toPx(),
+                            center = Offset(cx, cy)
+                        )
+                    }
+                }
+            } else {
+                equalizerState.graphicBands.forEach { band ->
+                    val cx = freqToX(band.centerFrequencyHz, w)
+                    val cy = gainToY(band.gainDb, h, rangeDb)
+                    drawCircle(
+                        color = primaryCurveColor.copy(alpha = 0.85f),
+                        radius = 3.5.dp.toPx(),
+                        center = Offset(cx, cy)
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun freqToX(freqHz: Float, width: Float): Float {
+    val minLog = ln(20.0)
+    val maxLog = ln(20000.0)
+    val clamped = freqHz.coerceIn(20f, 20000f).toDouble()
+    val norm = ((ln(clamped) - minLog) / (maxLog - minLog)).toFloat()
+    return (norm * width).coerceIn(0f, width)
+}
+
+private fun xToFreq(x: Float, width: Float): Float {
+    val norm = (x / width.coerceAtLeast(1f)).coerceIn(0f, 1f)
+    val minLog = ln(20.0)
+    val maxLog = ln(20000.0)
+    return exp(minLog + norm * (maxLog - minLog)).toFloat()
+}
+
+private fun gainToY(gainDb: Float, height: Float, rangeDb: Float): Float {
+    val norm = ((rangeDb - gainDb) / (2f * rangeDb)).coerceIn(0f, 1f)
+    return norm * height
+}
+
+private fun yToGain(y: Float, height: Float, rangeDb: Float): Float {
+    val norm = (y / height.coerceAtLeast(1f)).coerceIn(0f, 1f)
+    return (rangeDb - norm * 2f * rangeDb).coerceIn(-rangeDb, rangeDb)
+}
+
+private fun findNearestBand(
+    offset: Offset,
+    width: Float,
+    height: Float,
+    state: EqualizerState
+) = state.parametricBands.minByOrNull { band ->
+    val dx = freqToX(band.frequencyHz, width) - offset.x
+    val dy = gainToY(band.gainDb, height, state.gainRangeDb) - offset.y
+    abs(dx) + abs(dy)
+}

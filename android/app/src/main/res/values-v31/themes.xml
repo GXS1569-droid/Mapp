@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Auralis.Splash" parent="Theme.Auralis">
+        <item name="android:windowSplashScreenBackground">@color/auralis_splash_background</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash_logo</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@color/auralis_splash_background</item>
+    </style>
+</resources>

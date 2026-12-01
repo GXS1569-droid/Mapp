@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Auralis" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/auralis_splash_background</item>
+    </style>
+
+    <style name="Theme.Auralis.Splash" parent="Theme.Auralis">
+        <item name="android:windowBackground">@drawable/splash_screen_background</item>
+    </style>
+</resources>

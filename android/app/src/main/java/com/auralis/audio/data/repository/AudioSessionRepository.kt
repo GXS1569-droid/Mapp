@@ -1,0 +1,571 @@
+package com.auralis.audio.data.repository
+
+import android.net.Uri
+import com.auralis.audio.data.local.preferences.PersistedVisualizerSettings
+import com.auralis.audio.domain.model.AudioEffectsState
+import com.auralis.audio.domain.model.AudioPreset
+import com.auralis.audio.domain.model.AudioTrack
+import com.auralis.audio.domain.model.EffectPreset
+import com.auralis.audio.domain.model.EqChannelAssignment
+import com.auralis.audio.domain.model.EqualizerState
+import com.auralis.audio.domain.model.EqualizerTopology
+import com.auralis.audio.domain.model.MilkDropImportSummary
+import com.auralis.audio.domain.model.MilkDropPresetInfo
+import com.auralis.audio.domain.model.ParametricEqBand
+import com.auralis.audio.domain.model.ParametricFilterType
+import com.auralis.audio.domain.model.PlaybackState
+import com.auralis.audio.domain.model.RepeatMode
+import com.auralis.audio.domain.model.ReverbPreset
+import com.auralis.audio.domain.model.VisualizerQuality
+import com.auralis.audio.domain.model.VisualizerState
+import com.auralis.audio.dsp.DspEngine
+import com.auralis.audio.playback.PlaybackController
+import com.auralis.audio.visualization.AuralisMilkDropEngine
+import com.auralis.audio.visualization.AuralisMilkDropGlRenderer
+import com.auralis.audio.visualization.MilkDropEngine
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import java.util.UUID
+
+/**
+ * Coordinates the decoupled playback, DSP, MilkDrop visualization, and preset layers.
+ * Control mode or EQ topology switches never reset any state held in [DspEngine] or repositories.
+ */
+class AudioSessionRepository(
+    private val playbackController: PlaybackController,
+    private val dspEngine: DspEngine,
+    private val milkDropEngine: MilkDropEngine,
+    private val presetRepository: PresetRepository,
+    private val milkDropPresetRepository: MilkDropPresetRepository,
+    private val settingsRepository: SettingsRepository
+) {
+    private val repoScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private var autoSwitchJob: Job? = null
+
+    val playbackState: StateFlow<PlaybackState> = playbackController.playbackState
+    val equalizerState: StateFlow<EqualizerState> = dspEngine.equalizerState
+    val effectsState: StateFlow<AudioEffectsState> = dspEngine.effectsState
+    val visualizerState: StateFlow<VisualizerState> = milkDropEngine.visualizerState
+    val milkDropPresets = milkDropPresetRepository.presets
+
+    val glRenderer: AuralisMilkDropGlRenderer?
+        get() = (milkDropEngine as? AuralisMilkDropEngine)?.glRenderer
+
+    val isPlaybackEngineConnected: Boolean get() = playbackController.isEngineConnected
+    val isNativeDspAttached: Boolean get() = dspEngine.isNativeDspAttached
+    val isMilkDropNativeLoaded: Boolean get() = milkDropEngine.isNativeLibraryLoaded
+
+    init {
+        repoScope.launch {
+            milkDropPresetRepository.presets.collect { list ->
+                milkDropEngine.setPresetCatalog(list)
+                if (milkDropEngine.visualizerState.value.activePreset == null && list.isNotEmpty()) {
+                    selectMilkDropPreset(list.first())
+                }
+            }
+        }
+    }
+
+    suspend fun restorePersistedEqualizer() {
+        val snapshot = settingsRepository.loadEqualizerSnapshot()
+        if (snapshot != null) {
+            dspEngine.restoreEqualizerState(snapshot)
+        }
+    }
+
+    suspend fun restorePersistedEffects() {
+        val snapshot = settingsRepository.loadEffectsSnapshot()
+        if (snapshot != null) {
+            dspEngine.restoreEffectsState(snapshot)
+        }
+    }
+
+    suspend fun restorePersistedVisualizer() {
+        milkDropPresetRepository.ensureSeededDefaults()
+        val persisted = settingsRepository.loadVisualizerSettings()
+        val catalog = milkDropPresetRepository.presets.first()
+        milkDropEngine.setPresetCatalog(catalog)
+
+        if (persisted != null) {
+            dspEngine.visualizerTapAudioProcessor.tapEnabled = persisted.enabled
+            milkDropEngine.restoreVisualizerSettings(
+                enabled = persisted.enabled,
+                targetFps = persisted.targetFps,
+                quality = persisted.quality,
+                brightness = persisted.brightness,
+                audioSensitivity = persisted.audioSensitivity,
+                beatSensitivity = persisted.beatSensitivity,
+                transitionDurationSec = persisted.transitionDurationSec,
+                autoSwitchEnabled = persisted.autoSwitchEnabled,
+                autoSwitchIntervalSec = persisted.autoSwitchIntervalSec
+            )
+            val targetPreset = catalog.find { it.id == persisted.activeMilkDropPresetId }
+                ?: catalog.firstOrNull()
+            if (targetPreset != null) {
+                selectMilkDropPreset(targetPreset, persist = false)
+            }
+        } else {
+            dspEngine.visualizerTapAudioProcessor.tapEnabled = true
+            catalog.firstOrNull()?.let { selectMilkDropPreset(it, persist = false) }
+        }
+        restartAutoSwitchTimerIfNeeded()
+    }
+
+    suspend fun loadTrack(track: AudioTrack) = playbackController.loadTrack(track)
+    suspend fun loadQueue(tracks: List<AudioTrack>, startIndex: Int = 0, autoPlay: Boolean = true) =
+        playbackController.loadQueue(tracks, startIndex, autoPlay)
+    suspend fun addToQueue(track: AudioTrack) = playbackController.addToQueue(track)
+    suspend fun removeFromQueue(index: Int) = playbackController.removeFromQueue(index)
+    suspend fun moveQueueItem(fromIndex: Int, toIndex: Int) = playbackController.moveQueueItem(fromIndex, toIndex)
+    suspend fun clearQueue() = playbackController.clearQueue()
+    suspend fun playTrackAt(index: Int) = playbackController.playTrackAt(index)
+    suspend fun play() = playbackController.play()
+    suspend fun pause() = playbackController.pause()
+    suspend fun seekTo(positionMs: Long) = playbackController.seekTo(positionMs)
+    suspend fun skipToNext() = playbackController.skipToNext()
+    suspend fun skipToPrevious() = playbackController.skipToPrevious()
+    suspend fun setRepeatMode(mode: RepeatMode) = playbackController.setRepeatMode(mode)
+    suspend fun setShuffleEnabled(enabled: Boolean) = playbackController.setShuffleEnabled(enabled)
+
+    private suspend fun updateAndPersistEq(transform: (EqualizerState) -> EqualizerState) {
+        dspEngine.updateEqualizer(transform)
+        settingsRepository.saveEqualizerSnapshot(dspEngine.equalizerState.value)
+    }
+
+    private suspend fun updateAndPersistEffects(transform: (AudioEffectsState) -> AudioEffectsState) {
+        dspEngine.updateEffects(transform)
+        settingsRepository.saveEffectsSnapshot(dspEngine.effectsState.value)
+    }
+
+    suspend fun setEqualizerEnabled(enabled: Boolean) {
+        updateAndPersistEq { it.copy(enabled = enabled) }
+    }
+
+    suspend fun setEqualizerTopology(topology: EqualizerTopology) {
+        updateAndPersistEq { it.copy(topology = topology) }
+    }
+
+    suspend fun setPreampDb(preampDb: Float) {
+        updateAndPersistEq { it.copy(preampDb = preampDb.coerceIn(-12f, 12f), activePresetId = null) }
+    }
+
+    suspend fun setBassDb(bassDb: Float) {
+        updateAndPersistEq { it.copy(bassDb = bassDb.coerceIn(-12f, 12f), activePresetId = null) }
+    }
+
+    suspend fun setTrebleDb(trebleDb: Float) {
+        updateAndPersistEq { it.copy(trebleDb = trebleDb.coerceIn(-12f, 12f), activePresetId = null) }
+    }
+
+    suspend fun setGainRangeDb(rangeDb: Float) {
+        val clampedRange = rangeDb.coerceIn(6f, 24f)
+        updateAndPersistEq { current ->
+            current.copy(
+                gainRangeDb = clampedRange,
+                graphicBands = current.graphicBands.map {
+                    it.copy(gainDb = it.gainDb.coerceIn(-clampedRange, clampedRange))
+                },
+                parametricBands = current.parametricBands.map {
+                    it.copy(gainDb = it.gainDb.coerceIn(-clampedRange, clampedRange))
+                }
+            )
+        }
+    }
+
+    suspend fun setStereoLinkEnabled(linked: Boolean) {
+        updateAndPersistEq { it.copy(stereoLinkEnabled = linked) }
+    }
+
+    suspend fun selectParametricBand(bandId: String) {
+        updateAndPersistEq { it.copy(selectedParametricBandId = bandId) }
+    }
+
+    suspend fun setGraphicBandGain(bandIndex: Int, gainDb: Float) {
+        updateAndPersistEq { current ->
+            val range = current.gainRangeDb
+            val clamped = gainDb.coerceIn(-range, range)
+            current.copy(
+                activePresetId = null,
+                graphicBands = current.graphicBands.map { band ->
+                    if (band.index == bandIndex) band.copy(gainDb = clamped) else band
+                }
+            )
+        }
+    }
+
+    suspend fun addParametricBand() {
+        updateAndPersistEq { current ->
+            if (current.parametricBands.size >= EqualizerState.MAX_PARAMETRIC_BANDS) {
+                return@updateAndPersistEq current
+            }
+            val newId = "peq_${UUID.randomUUID().toString().take(8)}"
+            val newBand = ParametricEqBand(
+                id = newId,
+                enabled = true,
+                frequencyHz = 1000f,
+                gainDb = 0f,
+                qFactor = 1.0f,
+                filterType = ParametricFilterType.PEAKING,
+                channel = EqChannelAssignment.STEREO_LINKED
+            )
+            current.copy(
+                activePresetId = null,
+                parametricBands = current.parametricBands + newBand,
+                selectedParametricBandId = newId
+            )
+        }
+    }
+
+    suspend fun removeParametricBand(bandId: String) {
+        updateAndPersistEq { current ->
+            if (current.parametricBands.size <= 1) return@updateAndPersistEq current
+            val remaining = current.parametricBands.filterNot { it.id == bandId }
+            val nextSelected = if (current.selectedParametricBandId == bandId) {
+                remaining.firstOrNull()?.id ?: ""
+            } else {
+                current.selectedParametricBandId
+            }
+            current.copy(
+                activePresetId = null,
+                parametricBands = remaining,
+                selectedParametricBandId = nextSelected
+            )
+        }
+    }
+
+    suspend fun updateParametricBand(
+        bandId: String,
+        enabled: Boolean? = null,
+        frequencyHz: Float? = null,
+        gainDb: Float? = null,
+        qFactor: Float? = null,
+        filterType: ParametricFilterType? = null,
+        channel: EqChannelAssignment? = null
+    ) {
+        updateAndPersistEq { current ->
+            val range = current.gainRangeDb
+            current.copy(
+                activePresetId = null,
+                parametricBands = current.parametricBands.map { band ->
+                    if (band.id == bandId) {
+                        band.copy(
+                            enabled = enabled ?: band.enabled,
+                            frequencyHz = (frequencyHz ?: band.frequencyHz).coerceIn(20f, 20000f),
+                            gainDb = (gainDb ?: band.gainDb).coerceIn(-range, range),
+                            qFactor = (qFactor ?: band.qFactor).coerceIn(0.2f, 12f),
+                            filterType = filterType ?: band.filterType,
+                            channel = channel ?: band.channel
+                        )
+                    } else {
+                        band
+                    }
+                }
+            )
+        }
+    }
+
+    suspend fun resetEqualizer() {
+        dspEngine.resetEqualizer()
+        settingsRepository.setActivePresetId(null)
+        settingsRepository.saveEqualizerSnapshot(dspEngine.equalizerState.value)
+    }
+
+    suspend fun updateEffects(transform: (AudioEffectsState) -> AudioEffectsState) {
+        updateAndPersistEffects { current ->
+            transform(current).copy(activeEffectPresetId = null)
+        }
+    }
+
+    suspend fun setReverbPreset(preset: ReverbPreset) {
+        updateAndPersistEffects { current ->
+            when (preset) {
+                ReverbPreset.NONE -> current.copy(
+                    reverbPreset = ReverbPreset.NONE,
+                    reverbEnabled = false,
+                    activeEffectPresetId = null
+                )
+                ReverbPreset.SMALL_ROOM -> current.copy(
+                    reverbPreset = preset,
+                    reverbEnabled = true,
+                    reverbRoomSize = 0.28f,
+                    reverbDecaySeconds = 0.8f,
+                    reverbDamping = 0.55f,
+                    reverbWetMix = 0.18f,
+                    reverbDryLevel = 0.92f,
+                    reverbPreDelayMs = 8f,
+                    activeEffectPresetId = null
+                )
+                ReverbPreset.STUDIO -> current.copy(
+                    reverbPreset = preset,
+                    reverbEnabled = true,
+                    reverbRoomSize = 0.48f,
+                    reverbDecaySeconds = 1.4f,
+                    reverbDamping = 0.42f,
+                    reverbWetMix = 0.24f,
+                    reverbDryLevel = 0.9f,
+                    reverbPreDelayMs = 14f,
+                    activeEffectPresetId = null
+                )
+                ReverbPreset.CONCERT_HALL -> current.copy(
+                    reverbPreset = preset,
+                    reverbEnabled = true,
+                    reverbRoomSize = 0.85f,
+                    reverbDecaySeconds = 3.1f,
+                    reverbDamping = 0.30f,
+                    reverbWetMix = 0.34f,
+                    reverbDryLevel = 0.85f,
+                    reverbPreDelayMs = 28f,
+                    activeEffectPresetId = null
+                )
+                ReverbPreset.PLATE -> current.copy(
+                    reverbPreset = preset,
+                    reverbEnabled = true,
+                    reverbRoomSize = 0.62f,
+                    reverbDecaySeconds = 2.0f,
+                    reverbDamping = 0.22f,
+                    reverbWetMix = 0.28f,
+                    reverbDryLevel = 0.88f,
+                    reverbPreDelayMs = 4f,
+                    activeEffectPresetId = null
+                )
+                ReverbPreset.CUSTOM -> current.copy(
+                    reverbPreset = ReverbPreset.CUSTOM,
+                    reverbEnabled = true,
+                    activeEffectPresetId = null
+                )
+            }
+        }
+    }
+
+    suspend fun resetEffects() {
+        dspEngine.resetEffects()
+        settingsRepository.saveEffectsSnapshot(dspEngine.effectsState.value)
+    }
+
+    // Combined EQ Presets
+    suspend fun applyPreset(preset: AudioPreset) {
+        dspEngine.updateEqualizer { preset.equalizerState.copy(activePresetId = preset.id) }
+        dspEngine.updateEffects { preset.effectsState }
+        settingsRepository.setActivePresetId(preset.id)
+        settingsRepository.saveEqualizerSnapshot(dspEngine.equalizerState.value)
+        settingsRepository.saveEffectsSnapshot(dspEngine.effectsState.value)
+    }
+
+    suspend fun saveCurrentAsPreset(name: String): AudioPreset {
+        val eq = equalizerState.value
+        val fx = effectsState.value
+        val saved = presetRepository.saveCustomPreset(name, eq, fx)
+        dspEngine.updateEqualizer { it.copy(activePresetId = saved.id) }
+        settingsRepository.setActivePresetId(saved.id)
+        settingsRepository.saveEqualizerSnapshot(dspEngine.equalizerState.value)
+        return saved
+    }
+
+    suspend fun updateExistingPreset(presetId: String): AudioPreset? {
+        val updated = presetRepository.updateCustomPreset(
+            existingId = presetId,
+            equalizerState = equalizerState.value,
+            effectsState = effectsState.value
+        ) ?: return null
+        dspEngine.updateEqualizer { it.copy(activePresetId = updated.id) }
+        settingsRepository.saveEqualizerSnapshot(dspEngine.equalizerState.value)
+        return updated
+    }
+
+    suspend fun renameCustomPreset(presetId: String, newName: String) {
+        presetRepository.renameCustomPreset(presetId, newName)
+    }
+
+    suspend fun deleteCustomPreset(presetId: String) {
+        presetRepository.deleteCustomPreset(presetId)
+        if (equalizerState.value.activePresetId == presetId) {
+            updateAndPersistEq { it.copy(activePresetId = null) }
+            settingsRepository.setActivePresetId(null)
+        }
+    }
+
+    // Dedicated Multi-Effect Presets
+    suspend fun applyEffectPreset(preset: EffectPreset) {
+        dspEngine.updateEffects {
+            preset.effectsState.copy(activeEffectPresetId = preset.id)
+        }
+        settingsRepository.saveEffectsSnapshot(dspEngine.effectsState.value)
+    }
+
+    suspend fun saveCurrentEffectsAsPreset(name: String): EffectPreset {
+        val saved = presetRepository.saveCustomEffectPreset(name, effectsState.value)
+        dspEngine.updateEffects { it.copy(activeEffectPresetId = saved.id) }
+        settingsRepository.saveEffectsSnapshot(dspEngine.effectsState.value)
+        return saved
+    }
+
+    suspend fun updateExistingEffectPreset(presetId: String): EffectPreset? {
+        val updated = presetRepository.updateCustomEffectPreset(presetId, effectsState.value)
+            ?: return null
+        dspEngine.updateEffects { it.copy(activeEffectPresetId = updated.id) }
+        settingsRepository.saveEffectsSnapshot(dspEngine.effectsState.value)
+        return updated
+    }
+
+    suspend fun renameCustomEffectPreset(presetId: String, newName: String) {
+        presetRepository.renameCustomEffectPreset(presetId, newName)
+    }
+
+    suspend fun duplicateEffectPreset(sourceId: String): EffectPreset? {
+        val copy = presetRepository.duplicateEffectPreset(sourceId) ?: return null
+        dspEngine.updateEffects { copy.effectsState.copy(activeEffectPresetId = copy.id) }
+        settingsRepository.saveEffectsSnapshot(dspEngine.effectsState.value)
+        return copy
+    }
+
+    suspend fun deleteCustomEffectPreset(presetId: String) {
+        presetRepository.deleteCustomEffectPreset(presetId)
+        if (effectsState.value.activeEffectPresetId == presetId) {
+            updateAndPersistEffects { it.copy(activeEffectPresetId = null) }
+        }
+    }
+
+    // MilkDrop Visualization actions
+    suspend fun setVisualizerEnabled(enabled: Boolean) {
+        milkDropEngine.setEnabled(enabled)
+        dspEngine.visualizerTapAudioProcessor.tapEnabled = enabled
+        persistVisualizerState()
+        restartAutoSwitchTimerIfNeeded()
+    }
+
+    suspend fun setVisualizerFullScreen(fullScreen: Boolean) {
+        milkDropEngine.setFullScreen(fullScreen)
+    }
+
+    suspend fun updateVisualizerSensitivity(audio: Float, beat: Float) {
+        milkDropEngine.updateSensitivity(audio, beat)
+        persistVisualizerState()
+    }
+
+    suspend fun updateVisualizerBrightness(brightness: Float) {
+        milkDropEngine.updateBrightness(brightness)
+        persistVisualizerState()
+    }
+
+    suspend fun updateVisualizerTargetFps(fps: Int) {
+        milkDropEngine.updateTargetFps(fps)
+        persistVisualizerState()
+    }
+
+    suspend fun updateVisualizerQuality(quality: VisualizerQuality) {
+        milkDropEngine.updateQuality(quality)
+        persistVisualizerState()
+    }
+
+    suspend fun updateVisualizerTransitionDuration(durationSec: Float) {
+        milkDropEngine.updateTransitionDuration(durationSec)
+        persistVisualizerState()
+    }
+
+    suspend fun updateVisualizerAutoSwitch(enabled: Boolean, intervalSec: Int) {
+        milkDropEngine.updateAutoSwitch(enabled, intervalSec)
+        persistVisualizerState()
+        restartAutoSwitchTimerIfNeeded()
+    }
+
+    fun onVisualizerTouchInput(nx: Float, ny: Float, isPressed: Boolean) {
+        milkDropEngine.onTouchInput(nx, ny, isPressed)
+    }
+
+    suspend fun selectMilkDropPreset(preset: MilkDropPresetInfo, persist: Boolean = true) {
+        val parsed = milkDropPresetRepository.readParsedPreset(preset)
+        if (parsed != null) {
+            milkDropEngine.loadParsedPreset(preset, parsed)
+        } else {
+            milkDropEngine.loadPreset(preset)
+        }
+        if (persist) {
+            persistVisualizerState()
+        }
+    }
+
+    suspend fun nextMilkDropPreset() {
+        val list = milkDropEngine.visualizerState.value.availablePresets
+        if (list.isEmpty()) return
+        val activeId = milkDropEngine.visualizerState.value.activePreset?.id
+        val idx = list.indexOfFirst { it.id == activeId }
+        val next = list[(idx + 1) % list.size]
+        selectMilkDropPreset(next)
+    }
+
+    suspend fun previousMilkDropPreset() {
+        val list = milkDropEngine.visualizerState.value.availablePresets
+        if (list.isEmpty()) return
+        val activeId = milkDropEngine.visualizerState.value.activePreset?.id
+        val idx = list.indexOfFirst { it.id == activeId }
+        val prevIdx = if (idx <= 0) list.lastIndex else idx - 1
+        selectMilkDropPreset(list[prevIdx])
+    }
+
+    suspend fun toggleMilkDropFavorite(presetId: String) {
+        milkDropPresetRepository.toggleFavorite(presetId)
+    }
+
+    suspend fun deleteImportedMilkDropPreset(presetId: String) {
+        val activeId = milkDropEngine.visualizerState.value.activePreset?.id
+        milkDropPresetRepository.deleteImportedPreset(presetId)
+        if (activeId == presetId) {
+            val remaining = milkDropPresetRepository.presets.first()
+            remaining.firstOrNull()?.let { selectMilkDropPreset(it) }
+        }
+    }
+
+    suspend fun importMilkDropFiles(uris: List<Uri>): MilkDropImportSummary {
+        val summary = milkDropPresetRepository.importMilkDropFiles(uris)
+        milkDropEngine.reportImportSummary(summary)
+        return summary
+    }
+
+    suspend fun importMilkDropFolder(treeUri: Uri): MilkDropImportSummary {
+        val summary = milkDropPresetRepository.importMilkDropFolder(treeUri)
+        milkDropEngine.reportImportSummary(summary)
+        return summary
+    }
+
+    private suspend fun persistVisualizerState() {
+        val v = milkDropEngine.visualizerState.value
+        settingsRepository.saveVisualizerSettings(
+            PersistedVisualizerSettings(
+                enabled = v.enabled,
+                targetFps = v.targetFps,
+                quality = v.quality,
+                brightness = v.brightness,
+                audioSensitivity = v.audioSensitivity,
+                beatSensitivity = v.beatDetectionSensitivity,
+                transitionDurationSec = v.transitionDurationSec,
+                autoSwitchEnabled = v.autoSwitchEnabled,
+                autoSwitchIntervalSec = v.autoSwitchIntervalSec,
+                activeMilkDropPresetId = v.activePreset?.id
+            )
+        )
+    }
+
+    private fun restartAutoSwitchTimerIfNeeded() {
+        autoSwitchJob?.cancel()
+        val state = milkDropEngine.visualizerState.value
+        if (!state.enabled || !state.autoSwitchEnabled) return
+        autoSwitchJob = repoScope.launch {
+            while (isActive) {
+                val intervalMs = milkDropEngine.visualizerState.value.autoSwitchIntervalSec
+                    .coerceIn(5, 120) * 1000L
+                delay(intervalMs)
+                val current = milkDropEngine.visualizerState.value
+                if (current.enabled && current.autoSwitchEnabled && current.availablePresets.size > 1) {
+                    nextMilkDropPreset()
+                }
+            }
+        }
+    }
+}

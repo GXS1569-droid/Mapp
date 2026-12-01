@@ -1,0 +1,114 @@
+package com.auralis.audio.ui.components
+
+import android.opengl.GLSurfaceView
+import android.view.MotionEvent
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.auralis.audio.visualization.AuralisMilkDropGlRenderer
+
+/**
+ * Lifecycle-aware Compose host for [AuralisMilkDropGlRenderer] using an OpenGL ES 3.0
+ * [GLSurfaceView]. Properly pauses/resumes GL rendering with the Android lifecycle, respects
+ * `keepScreenOn`, and forwards multi-touch normalized coordinates into the shader ripple engine.
+ */
+@Composable
+fun MilkDropSurfaceView(
+    renderer: AuralisMilkDropGlRenderer,
+    keepScreenOn: Boolean,
+    isEnabled: Boolean = true,
+    onTouchInput: (normalizedX: Float, normalizedY: Float, isPressed: Boolean) -> Unit,
+    onTapSurface: () -> Unit = {},
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    val glSurfaceView = remember(renderer) {
+        GLSurfaceView(context).apply {
+            setEGLContextClientVersion(3)
+            preserveEGLContextOnPause = true
+            setRenderer(renderer)
+            renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
+        }
+    }
+
+    DisposableEffect(lifecycleOwner, glSurfaceView) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> glSurfaceView.onResume()
+                Lifecycle.Event.ON_PAUSE -> glSurfaceView.onPause()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            glSurfaceView.onPause()
+        }
+    }
+
+    AndroidView(
+        factory = {
+            var downTime = 0L
+            var movedDist = 0f
+            var downX = 0f
+            var downY = 0f
+
+            glSurfaceView.setOnTouchListener { view, event ->
+                val w = view.width.coerceAtLeast(1).toFloat()
+                val h = view.height.coerceAtLeast(1).toFloat()
+                val nx = (event.x / w).coerceIn(0f, 1f)
+                val ny = (event.y / h).coerceIn(0f, 1f)
+
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        downTime = event.eventTime
+                        downX = event.x
+                        downY = event.y
+                        movedDist = 0f
+                        onTouchInput(nx, ny, true)
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        val dx = event.x - downX
+                        val dy = event.y - downY
+                        movedDist = kotlin.math.hypot(dx, dy)
+                        onTouchInput(nx, ny, true)
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        onTouchInput(nx, ny, false)
+                        if (movedDist < 24f && (event.eventTime - downTime) < 300L) {
+                            onTapSurface()
+                        }
+                    }
+                    MotionEvent.ACTION_CANCEL -> {
+                        onTouchInput(nx, ny, false)
+                    }
+                }
+                true
+            }
+            glSurfaceView
+        },
+        update = { view ->
+            view.keepScreenOn = keepScreenOn
+            val targetMode = if (isEnabled) {
+                GLSurfaceView.RENDERMODE_CONTINUOUSLY
+            } else {
+                GLSurfaceView.RENDERMODE_WHEN_DIRTY
+            }
+            if (view.renderMode != targetMode) {
+                view.renderMode = targetMode
+                if (!isEnabled) {
+                    view.requestRender()
+                }
+            }
+        },
+        modifier = modifier
+    )
+}
