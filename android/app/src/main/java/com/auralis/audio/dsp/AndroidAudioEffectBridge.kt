@@ -81,7 +81,7 @@ class AndroidAudioEffectBridge {
                 if (eqState.topology == EqualizerTopology.GRAPHIC) {
                     eqState.graphicBands.forEachIndexed { idx, band ->
                         val eqBand = DynamicsProcessing.EqBand(
-                            eqState.enabled,
+                            eqState.enabled && band.enabled,
                             band.centerFrequencyHz,
                             band.gainDb + eqState.bassDb * if (band.centerFrequencyHz <= 125f) 0.5f else 0f
                         )

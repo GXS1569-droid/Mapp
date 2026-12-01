@@ -9,6 +9,7 @@ import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
@@ -89,6 +90,10 @@ class AndroidMedia3PlaybackController(
 
             attachListener(connected)
             controller = connected
+            val currentParams = _playbackState.value
+            connected.setPlaybackParameters(
+                PlaybackParameters(currentParams.playbackSpeed, currentParams.playbackPitch)
+            )
             _playbackState.update {
                 it.copy(
                     isBackgroundServiceActive = true,
@@ -252,6 +257,10 @@ class AndroidMedia3PlaybackController(
                 )
             }
             applyReplayGainForTrack(valid[clampedIndex])
+            val currentParams = _playbackState.value
+            player.setPlaybackParameters(
+                PlaybackParameters(currentParams.playbackSpeed, currentParams.playbackPitch)
+            )
             player.setMediaItems(mediaItems, clampedIndex, 0L)
             player.prepare()
             player.playWhenReady = autoPlay
@@ -402,6 +411,22 @@ class AndroidMedia3PlaybackController(
         withContext(Dispatchers.Main.immediate) {
             getOrConnectController().shuffleModeEnabled = enabled
             _playbackState.update { it.copy(shuffleEnabled = enabled) }
+        }
+    }
+
+    override suspend fun setPlaybackParameters(speed: Float, pitch: Float) {
+        val clampedSpeed = speed.coerceIn(0.5f, 2.0f)
+        val clampedPitch = pitch.coerceIn(0.5f, 2.0f)
+        withContext(Dispatchers.Main.immediate) {
+            controller?.takeIf { it.isConnected }?.setPlaybackParameters(
+                PlaybackParameters(clampedSpeed, clampedPitch)
+            )
+            _playbackState.update {
+                it.copy(
+                    playbackSpeed = clampedSpeed,
+                    playbackPitch = clampedPitch
+                )
+            }
         }
     }
 

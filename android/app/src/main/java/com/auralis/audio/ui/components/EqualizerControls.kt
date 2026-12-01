@@ -400,7 +400,11 @@ fun InteractiveEqFrequencyGraph(
                     val cx = freqToX(band.centerFrequencyHz, w)
                     val cy = gainToY(band.gainDb, h, rangeDb)
                     drawCircle(
-                        color = primaryCurveColor.copy(alpha = 0.85f),
+                        color = if (band.enabled) {
+                            primaryCurveColor.copy(alpha = 0.85f)
+                        } else {
+                            gridColor
+                        },
                         radius = 3.5.dp.toPx(),
                         center = Offset(cx, cy)
                     )

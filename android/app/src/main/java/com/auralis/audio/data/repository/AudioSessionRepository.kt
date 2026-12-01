@@ -18,6 +18,8 @@ import com.auralis.audio.domain.model.RepeatMode
 import com.auralis.audio.domain.model.ReverbPreset
 import com.auralis.audio.domain.model.VisualizerQuality
 import com.auralis.audio.domain.model.VisualizerState
+import com.auralis.audio.dsp.AuralisEffectsAudioProcessor
+import com.auralis.audio.dsp.AuralisEqAudioProcessor
 import com.auralis.audio.dsp.DspEngine
 import com.auralis.audio.playback.PlaybackController
 import com.auralis.audio.visualization.AuralisMilkDropEngine
@@ -61,6 +63,10 @@ class AudioSessionRepository(
     val isPlaybackEngineConnected: Boolean get() = playbackController.isEngineConnected
     val isNativeDspAttached: Boolean get() = dspEngine.isNativeDspAttached
     val isMilkDropNativeLoaded: Boolean get() = milkDropEngine.isNativeLibraryLoaded
+    val eqDiagnostics: AuralisEqAudioProcessor.EqDiagnostics
+        get() = dspEngine.eqAudioProcessor.getDiagnostics()
+    val effectsDiagnostics: AuralisEffectsAudioProcessor.EffectsDiagnostics
+        get() = dspEngine.effectsAudioProcessor.getDiagnostics()
 
     init {
         repoScope.launch {
@@ -118,6 +124,11 @@ class AudioSessionRepository(
         restartAutoSwitchTimerIfNeeded()
     }
 
+    suspend fun restorePersistedPlaybackParameters() {
+        val (speed, pitch) = settingsRepository.loadPlaybackParameters()
+        playbackController.setPlaybackParameters(speed, pitch)
+    }
+
     suspend fun loadTrack(track: AudioTrack) = playbackController.loadTrack(track)
     suspend fun loadQueue(tracks: List<AudioTrack>, startIndex: Int = 0, autoPlay: Boolean = true) =
         playbackController.loadQueue(tracks, startIndex, autoPlay)
@@ -133,6 +144,25 @@ class AudioSessionRepository(
     suspend fun skipToPrevious() = playbackController.skipToPrevious()
     suspend fun setRepeatMode(mode: RepeatMode) = playbackController.setRepeatMode(mode)
     suspend fun setShuffleEnabled(enabled: Boolean) = playbackController.setShuffleEnabled(enabled)
+
+    suspend fun setPlaybackSpeed(speed: Float) {
+        val clamped = speed.coerceIn(0.5f, 2.0f)
+        val pitch = playbackState.value.playbackPitch
+        playbackController.setPlaybackParameters(clamped, pitch)
+        settingsRepository.savePlaybackParameters(clamped, pitch)
+    }
+
+    suspend fun setPlaybackPitch(pitch: Float) {
+        val speed = playbackState.value.playbackSpeed
+        val clamped = pitch.coerceIn(0.5f, 2.0f)
+        playbackController.setPlaybackParameters(speed, clamped)
+        settingsRepository.savePlaybackParameters(speed, clamped)
+    }
+
+    suspend fun resetPlaybackParameters() {
+        playbackController.setPlaybackParameters(1.0f, 1.0f)
+        settingsRepository.savePlaybackParameters(1.0f, 1.0f)
+    }
 
     private suspend fun updateAndPersistEq(transform: (EqualizerState) -> EqualizerState) {
         dspEngine.updateEqualizer(transform)
@@ -195,6 +225,17 @@ class AudioSessionRepository(
                 activePresetId = null,
                 graphicBands = current.graphicBands.map { band ->
                     if (band.index == bandIndex) band.copy(gainDb = clamped) else band
+                }
+            )
+        }
+    }
+
+    suspend fun setGraphicBandEnabled(bandIndex: Int, enabled: Boolean) {
+        updateAndPersistEq { current ->
+            current.copy(
+                activePresetId = null,
+                graphicBands = current.graphicBands.map { band ->
+                    if (band.index == bandIndex) band.copy(enabled = enabled) else band
                 }
             )
         }
@@ -383,6 +424,21 @@ class AudioSessionRepository(
         presetRepository.renameCustomPreset(presetId, newName)
     }
 
+    suspend fun duplicatePreset(sourceId: String): AudioPreset? {
+        val copy = presetRepository.duplicatePreset(sourceId) ?: return null
+        applyPreset(copy)
+        return copy
+    }
+
+    suspend fun exportAudioPresetJson(presetId: String): String? =
+        presetRepository.exportAudioPresetJson(presetId)
+
+    suspend fun importAudioPresetJson(rawJson: String): Result<AudioPreset> {
+        val res = presetRepository.importAudioPresetJson(rawJson)
+        res.onSuccess { applyPreset(it) }
+        return res
+    }
+
     suspend fun deleteCustomPreset(presetId: String) {
         presetRepository.deleteCustomPreset(presetId)
         if (equalizerState.value.activePresetId == presetId) {
@@ -423,6 +479,15 @@ class AudioSessionRepository(
         dspEngine.updateEffects { copy.effectsState.copy(activeEffectPresetId = copy.id) }
         settingsRepository.saveEffectsSnapshot(dspEngine.effectsState.value)
         return copy
+    }
+
+    suspend fun exportEffectPresetJson(presetId: String): String? =
+        presetRepository.exportEffectPresetJson(presetId)
+
+    suspend fun importEffectPresetJson(rawJson: String): Result<EffectPreset> {
+        val res = presetRepository.importEffectPresetJson(rawJson)
+        res.onSuccess { applyEffectPreset(it) }
+        return res
     }
 
     suspend fun deleteCustomEffectPreset(presetId: String) {

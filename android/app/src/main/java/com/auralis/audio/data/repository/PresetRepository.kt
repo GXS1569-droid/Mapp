@@ -283,11 +283,39 @@ class PresetRepository(
         presetDao.renameCustomPreset(id, trimmed, System.currentTimeMillis())
     }
 
+    suspend fun duplicatePreset(sourceId: String): AudioPreset? {
+        val source = presetDao.getPresetById(sourceId)?.let(PresetMapper::toDomain) ?: return null
+        val newId = "custom_${UUID.randomUUID()}"
+        val copy = AudioPreset(
+            id = newId,
+            name = "${source.name} (Copy)",
+            isBuiltIn = false,
+            updatedAtEpochMs = System.currentTimeMillis(),
+            equalizerState = source.equalizerState.copy(activePresetId = newId),
+            effectsState = source.effectsState
+        )
+        presetDao.upsertPreset(PresetMapper.toEntity(copy))
+        return copy
+    }
+
+    suspend fun exportAudioPresetJson(id: String): String? {
+        val preset = presetDao.getPresetById(id)?.let(PresetMapper::toDomain) ?: return null
+        return PresetMapper.exportAudioPresetJson(preset)
+    }
+
+    suspend fun importAudioPresetJson(rawJson: String): Result<AudioPreset> = runCatching {
+        val newId = "custom_${UUID.randomUUID()}"
+        val imported = PresetMapper.importAudioPresetJson(rawJson, newId)
+            ?: throw IllegalArgumentException("Invalid Auralis EQ preset JSON payload.")
+        presetDao.upsertPreset(PresetMapper.toEntity(imported))
+        imported
+    }
+
     suspend fun deleteCustomPreset(id: String) {
         presetDao.deleteCustomPreset(id)
     }
 
-    // Dedicated Effect Preset CRUD (Save, Edit/Update, Rename, Duplicate, Delete)
+    // Dedicated Effect Preset CRUD (Save, Edit/Update, Rename, Duplicate, Delete, Export/Import)
 
     suspend fun saveCustomEffectPreset(
         name: String,
@@ -341,6 +369,20 @@ class PresetRepository(
         )
         effectPresetDao.upsertEffectPreset(PresetMapper.toEffectPresetEntity(copy))
         return copy
+    }
+
+    suspend fun exportEffectPresetJson(id: String): String? {
+        val preset = effectPresetDao.getEffectPresetById(id)
+            ?.let(PresetMapper::toEffectPresetDomain) ?: return null
+        return PresetMapper.exportEffectPresetJson(preset)
+    }
+
+    suspend fun importEffectPresetJson(rawJson: String): Result<EffectPreset> = runCatching {
+        val newId = "fx_custom_${UUID.randomUUID()}"
+        val imported = PresetMapper.importEffectPresetJson(rawJson, newId)
+            ?: throw IllegalArgumentException("Invalid Auralis Effect preset JSON payload.")
+        effectPresetDao.upsertEffectPreset(PresetMapper.toEffectPresetEntity(imported))
+        imported
     }
 
     suspend fun deleteCustomEffectPreset(id: String) {

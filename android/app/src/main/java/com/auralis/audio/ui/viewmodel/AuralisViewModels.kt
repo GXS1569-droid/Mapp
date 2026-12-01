@@ -33,6 +33,8 @@ import com.auralis.audio.domain.model.ReverbPreset
 import com.auralis.audio.domain.model.ThemePreference
 import com.auralis.audio.domain.model.VisualizerQuality
 import com.auralis.audio.domain.model.VisualizerState
+import com.auralis.audio.dsp.AuralisEffectsAudioProcessor
+import com.auralis.audio.dsp.AuralisEqAudioProcessor
 import com.auralis.audio.visualization.AuralisMilkDropGlRenderer
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -64,7 +66,10 @@ data class AuralisUiState(
     val effects: AudioEffectsState = AudioEffectsState(),
     val visualizer: VisualizerState = VisualizerState(),
     val presets: List<AudioPreset> = emptyList(),
-    val effectPresets: List<EffectPreset> = emptyList()
+    val effectPresets: List<EffectPreset> = emptyList(),
+    val eqDiagnostics: AuralisEqAudioProcessor.EqDiagnostics = AuralisEqAudioProcessor.EqDiagnostics(),
+    val effectsDiagnostics: AuralisEffectsAudioProcessor.EffectsDiagnostics = AuralisEffectsAudioProcessor.EffectsDiagnostics(),
+    val presetTransferStatus: String? = null
 )
 
 /**
@@ -86,6 +91,7 @@ class AuralisMainViewModel(
         get() = musicLibraryRepository.artworkManager
 
     private val _artworkSearch = MutableStateFlow(OnlineArtworkSearchUiState())
+    private val _presetTransferStatus = MutableStateFlow<String?>(null)
 
     private data class CoreAudioTuple(
         val settings: AppSettings,
@@ -99,7 +105,8 @@ class AuralisMainViewModel(
         val visualizer: VisualizerState,
         val artworkSearch: OnlineArtworkSearchUiState,
         val presets: List<AudioPreset>,
-        val effectPresets: List<EffectPreset>
+        val effectPresets: List<EffectPreset>,
+        val presetTransferStatus: String?
     )
 
     val uiState: StateFlow<AuralisUiState> = combine(
@@ -116,9 +123,10 @@ class AuralisMainViewModel(
             audioSessionRepository.visualizerState,
             _artworkSearch,
             presetRepository.presets,
-            presetRepository.effectPresets
-        ) { visualizer, artSearch, presets, effectPresets ->
-            ExtraStateTuple(visualizer, artSearch, presets, effectPresets)
+            presetRepository.effectPresets,
+            _presetTransferStatus
+        ) { visualizer, artSearch, presets, effectPresets, transferStatus ->
+            ExtraStateTuple(visualizer, artSearch, presets, effectPresets, transferStatus)
         }
     ) { core, extra ->
         AuralisUiState(
@@ -130,7 +138,10 @@ class AuralisMainViewModel(
             effects = core.effects,
             visualizer = extra.visualizer,
             presets = extra.presets,
-            effectPresets = extra.effectPresets
+            effectPresets = extra.effectPresets,
+            eqDiagnostics = audioSessionRepository.eqDiagnostics,
+            effectsDiagnostics = audioSessionRepository.effectsDiagnostics,
+            presetTransferStatus = extra.presetTransferStatus
         )
     }.stateIn(
         scope = viewModelScope,
@@ -384,6 +395,18 @@ class AuralisMainViewModel(
         viewModelScope.launch { audioSessionRepository.setShuffleEnabled(enabled) }
     }
 
+    fun setPlaybackSpeed(speed: Float) {
+        viewModelScope.launch { audioSessionRepository.setPlaybackSpeed(speed) }
+    }
+
+    fun setPlaybackPitch(pitch: Float) {
+        viewModelScope.launch { audioSessionRepository.setPlaybackPitch(pitch) }
+    }
+
+    fun resetPlaybackParameters() {
+        viewModelScope.launch { audioSessionRepository.resetPlaybackParameters() }
+    }
+
     // Equalizer state actions (shared across Basic, Advanced, Expert and Graphic/Parametric)
     fun setEqualizerEnabled(enabled: Boolean) {
         viewModelScope.launch { audioSessionRepository.setEqualizerEnabled(enabled) }
@@ -427,6 +450,10 @@ class AuralisMainViewModel(
 
     fun setGraphicBandGain(bandIndex: Int, gainDb: Float) {
         viewModelScope.launch { audioSessionRepository.setGraphicBandGain(bandIndex, gainDb) }
+    }
+
+    fun setGraphicBandEnabled(bandIndex: Int, enabled: Boolean) {
+        viewModelScope.launch { audioSessionRepository.setGraphicBandEnabled(bandIndex, enabled) }
     }
 
     fun updateParametricBand(
@@ -485,6 +512,39 @@ class AuralisMainViewModel(
         viewModelScope.launch { audioSessionRepository.renameCustomPreset(presetId, newName) }
     }
 
+    fun duplicateCustomPreset(sourceId: String) {
+        viewModelScope.launch {
+            val copy = audioSessionRepository.duplicatePreset(sourceId)
+            if (copy != null) {
+                _presetTransferStatus.value = "Duplicated EQ preset '${copy.name}'"
+            }
+        }
+    }
+
+    fun exportAudioPreset(presetId: String, onExported: (String) -> Unit) {
+        viewModelScope.launch {
+            val json = audioSessionRepository.exportAudioPresetJson(presetId)
+            if (json != null) {
+                onExported(json)
+            } else {
+                _presetTransferStatus.value = "Could not export preset."
+            }
+        }
+    }
+
+    fun importAudioPresetJson(rawJson: String) {
+        viewModelScope.launch {
+            audioSessionRepository.importAudioPresetJson(rawJson).fold(
+                onSuccess = { imported ->
+                    _presetTransferStatus.value = "Imported & applied EQ preset '${imported.name}'"
+                },
+                onFailure = { err ->
+                    _presetTransferStatus.value = err.message ?: "Invalid EQ preset JSON."
+                }
+            )
+        }
+    }
+
     fun deleteCustomPreset(id: String) {
         viewModelScope.launch { audioSessionRepository.deleteCustomPreset(id) }
     }
@@ -508,6 +568,34 @@ class AuralisMainViewModel(
 
     fun duplicateEffectPreset(sourceId: String) {
         viewModelScope.launch { audioSessionRepository.duplicateEffectPreset(sourceId) }
+    }
+
+    fun exportEffectPreset(presetId: String, onExported: (String) -> Unit) {
+        viewModelScope.launch {
+            val json = audioSessionRepository.exportEffectPresetJson(presetId)
+            if (json != null) {
+                onExported(json)
+            } else {
+                _presetTransferStatus.value = "Could not export effect preset."
+            }
+        }
+    }
+
+    fun importEffectPresetJson(rawJson: String) {
+        viewModelScope.launch {
+            audioSessionRepository.importEffectPresetJson(rawJson).fold(
+                onSuccess = { imported ->
+                    _presetTransferStatus.value = "Imported & applied effect preset '${imported.name}'"
+                },
+                onFailure = { err ->
+                    _presetTransferStatus.value = err.message ?: "Invalid Effect preset JSON."
+                }
+            )
+        }
+    }
+
+    fun clearPresetTransferStatus() {
+        _presetTransferStatus.value = null
     }
 
     fun deleteCustomEffectPreset(presetId: String) {

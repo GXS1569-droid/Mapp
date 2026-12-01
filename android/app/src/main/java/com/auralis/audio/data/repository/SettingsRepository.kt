@@ -78,4 +78,20 @@ class SettingsRepository(
     suspend fun setSafTrackUris(uris: Set<String>) {
         dataStore.setSafTrackUris(uris)
     }
+
+    suspend fun loadRecentlyPlayedIds(): List<String> {
+        return dataStore.recentlyPlayedIdsFlow.firstOrNull() ?: emptyList()
+    }
+
+    suspend fun saveRecentlyPlayedIds(ids: List<String>) {
+        dataStore.saveRecentlyPlayedIds(ids)
+    }
+
+    suspend fun loadPlaybackParameters(): Pair<Float, Float> {
+        return dataStore.playbackParametersFlow.firstOrNull() ?: (1.0f to 1.0f)
+    }
+
+    suspend fun savePlaybackParameters(speed: Float, pitch: Float) {
+        dataStore.savePlaybackParameters(speed, pitch)
+    }
 }

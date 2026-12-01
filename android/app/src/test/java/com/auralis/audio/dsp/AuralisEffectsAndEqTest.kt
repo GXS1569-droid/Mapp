@@ -11,8 +11,13 @@ import com.auralis.audio.domain.model.CompressorDetectorMode
 import com.auralis.audio.domain.model.EqualizerState
 import com.auralis.audio.domain.model.EqualizerTopology
 import com.auralis.audio.domain.model.ReverbPreset
+import com.auralis.audio.visualization.AudioSpectrumAnalyzer
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.nio.ByteBuffer
@@ -439,5 +444,238 @@ class AuralisEffectsAndEqTest {
         tap.queueInput(buf)
         assertEquals(frames * 2, capturedLength)
         assertTrue(capturedArraySize >= capturedLength)
+    }
+
+    @Test
+    fun foundationDspEngineWiresRealProcessorsAndRestoresStateWithoutLoss() = runBlocking {
+        val engine = FoundationDspEngine()
+        val processors = engine.getAudioProcessors()
+        assertEquals(3, processors.size)
+        assertSame(engine.eqAudioProcessor, processors[0])
+        assertSame(engine.effectsAudioProcessor, processors[1])
+        assertSame(engine.visualizerTapAudioProcessor, processors[2])
+
+        val format = AudioProcessor.AudioFormat(48000, 2, C.ENCODING_PCM_FLOAT)
+        processors.forEach { processor ->
+            processor.configure(format)
+            processor.flush()
+        }
+
+        val restoredEq = EqualizerState(
+            enabled = true,
+            topology = EqualizerTopology.PARAMETRIC,
+            preampDb = 3.0f,
+            bassDb = 1.5f,
+            trebleDb = -1.0f,
+            gainRangeDb = 12f,
+            stereoLinkEnabled = false,
+            activePresetId = "custom_eq_preset",
+            isDspEngineActive = false
+        )
+        val restoredFx = AudioEffectsState(
+            effectsMasterEnabled = true,
+            preampDb = 6.0f,
+            limiterEnabled = true,
+            limiterCeilingDb = -1.0f,
+            reverbEnabled = true,
+            reverbPreset = ReverbPreset.STUDIO,
+            activeEffectPresetId = "custom_fx_preset",
+            isDspEngineActive = false
+        )
+
+        engine.attachToAudioSession(42)
+        engine.restoreEqualizerState(restoredEq)
+        engine.restoreEffectsState(restoredFx)
+
+        assertEquals(
+            restoredEq.copy(isDspEngineActive = engine.isNativeDspAttached),
+            engine.equalizerState.value
+        )
+        assertEquals(
+            restoredFx.copy(isDspEngineActive = engine.isNativeDspAttached),
+            engine.effectsState.value
+        )
+
+        val frames = AudioSpectrumAnalyzer.FFT_SIZE
+        val inputBuffer = ByteBuffer.allocateDirect(frames * 2 * 4).order(ByteOrder.nativeOrder())
+        for (i in 0 until frames) {
+            val sample = (0.7 * sin(2.0 * PI * 440.0 * i / 48000.0)).toFloat()
+            inputBuffer.putFloat(sample)
+            inputBuffer.putFloat(sample)
+        }
+        inputBuffer.flip()
+
+        engine.eqAudioProcessor.queueInput(inputBuffer)
+        val eqOut = engine.eqAudioProcessor.getOutput()
+        engine.effectsAudioProcessor.queueInput(eqOut)
+        val fxOut = engine.effectsAudioProcessor.getOutput()
+        engine.visualizerTapAudioProcessor.queueInput(fxOut)
+        val tapOut = engine.visualizerTapAudioProcessor.getOutput()
+
+        assertEquals(frames * 2 * 4, tapOut.remaining())
+        var maxAbs = 0f
+        while (tapOut.remaining() >= 4) {
+            val sample = tapOut.float
+            assertTrue("Sample must be finite", sample.isFinite())
+            maxAbs = maxOf(maxAbs, abs(sample))
+        }
+        assertTrue("Expected limiter ceiling <= 0.92f, was $maxAbs", maxAbs <= 0.92f)
+
+        val waveL = FloatArray(AudioSpectrumAnalyzer.FFT_SIZE)
+        val waveR = FloatArray(AudioSpectrumAnalyzer.FFT_SIZE)
+        val analysis = engine.spectrumAnalyzer.analyzeFrame(1.0f, 1.0f, waveL, waveR)
+        assertTrue("Visualizer tap should forward PCM to spectrum analyzer", analysis.isActiveSignal)
+
+        engine.resetEqualizer()
+        assertEquals(EqualizerTopology.PARAMETRIC, engine.equalizerState.value.topology)
+        assertEquals(0f, engine.equalizerState.value.preampDb, 1e-6f)
+        assertNull(engine.equalizerState.value.activePresetId)
+
+        engine.resetEffects()
+        assertFalse(engine.effectsState.value.effectsMasterEnabled)
+        assertNull(engine.effectsState.value.activeEffectPresetId)
+
+        engine.detach()
+    }
+
+    @Test
+    fun graphicEqBandDisableBypassesOnlyDisabledBand() {
+        val bands = EqualizerState.defaultTenBandGraphicEq().mapIndexed { idx, band ->
+            when (idx) {
+                4 -> band.copy(gainDb = 6.0f, enabled = false) // 1 kHz disabled
+                6 -> band.copy(gainDb = 4.0f, enabled = true)  // 4 kHz active
+                else -> band
+            }
+        }
+        val state = EqualizerState(
+            enabled = true,
+            topology = EqualizerTopology.GRAPHIC,
+            graphicBands = bands
+        )
+
+        val eqProcessor = AuralisEqAudioProcessor()
+        val format = AudioProcessor.AudioFormat(48000, 2, C.ENCODING_PCM_FLOAT)
+        eqProcessor.configure(format)
+        eqProcessor.flush()
+        eqProcessor.updateState(state)
+
+        val diagnostics = eqProcessor.getDiagnostics()
+        assertEquals(1, diagnostics.activeLeftFilterCount)
+        assertEquals(1, diagnostics.activeRightFilterCount)
+
+        val curve = EqResponseAnalyzer.computeResponseCurve(state, pointCount = 96)
+        val around1k = curve.minByOrNull { abs(it.frequencyHz - 1000f) }!!
+        val around4k = curve.minByOrNull { abs(it.frequencyHz - 4000f) }!!
+        assertTrue("Disabled 1 kHz band should be near 0 dB, was ${around1k.leftGainDb}", abs(around1k.leftGainDb) < 0.7f)
+        assertTrue("Active 4 kHz band should boost near +4 dB, was ${around4k.leftGainDb}", around4k.leftGainDb > 3.2f)
+    }
+
+    @Test
+    fun presetMapperPreservesGraphicBandEnabledLegacyFormatAndJsonRoundTrip() {
+        val bands = EqualizerState.defaultTenBandGraphicEq().mapIndexed { idx, band ->
+            if (idx == 2) band.copy(gainDb = 3.5f, enabled = false) else band
+        }
+        val originalPreset = AudioPreset(
+            id = "preset_json_1",
+            name = "Late Night \"Hi-Fi\"\nMix",
+            isBuiltIn = false,
+            updatedAtEpochMs = 42L,
+            equalizerState = EqualizerState(
+                enabled = true,
+                topology = EqualizerTopology.GRAPHIC,
+                preampDb = -1.5f,
+                graphicBands = bands,
+                activePresetId = "preset_json_1"
+            ),
+            effectsState = AudioEffectsState(
+                effectsMasterEnabled = true,
+                bassBoostEnabled = true,
+                bassBoostStrength = 0.45f,
+                limiterEnabled = true
+            )
+        )
+
+        val exportedJson = PresetMapper.exportAudioPresetJson(originalPreset)
+        val importedPreset = PresetMapper.importAudioPresetJson(exportedJson, newId = "preset_json_copy")
+        assertNotNull(importedPreset)
+        assertEquals(originalPreset.name, importedPreset!!.name)
+        assertFalse(importedPreset.equalizerState.graphicBands[2].enabled)
+        assertEquals(3.5f, importedPreset.equalizerState.graphicBands[2].gainDb, 1e-4f)
+        assertEquals(0.45f, importedPreset.effectsState.bassBoostStrength, 1e-4f)
+
+        val legacyEq = PresetMapper.deserializeEqualizerSnapshot(
+            "true|GRAPHIC|0.0|0.0|0.0|15.0|true|peq_1||0:31.0:2.0;1:62.0:-1.0|peq_1:true:1000.0:0.0:1.0:PEAKING:STEREO_LINKED"
+        )
+        assertNotNull(legacyEq)
+        assertTrue(legacyEq!!.graphicBands[0].enabled)
+        assertEquals(2.0f, legacyEq.graphicBands[0].gainDb, 1e-4f)
+
+        val fxPreset = com.auralis.audio.domain.model.EffectPreset(
+            id = "fx_1",
+            name = "Wide Studio",
+            isBuiltIn = false,
+            updatedAtEpochMs = 100L,
+            effectsState = originalPreset.effectsState
+        )
+        val fxJson = PresetMapper.exportEffectPresetJson(fxPreset)
+        val importedFx = PresetMapper.importEffectPresetJson(fxJson, newId = "fx_copy")
+        assertNotNull(importedFx)
+        assertEquals("Wide Studio", importedFx!!.name)
+        assertEquals(0.45f, importedFx.effectsState.bassBoostStrength, 1e-4f)
+
+        assertNull(PresetMapper.importAudioPresetJson("{\"schema\":\"wrong\"}", "bad"))
+        assertNull(PresetMapper.importEffectPresetJson("{invalid json", "bad"))
+    }
+
+    @Test
+    fun foundationPlaybackControllerClampsAndUpdatesSpeedAndPitch() = runBlocking {
+        val controller = com.auralis.audio.playback.FoundationPlaybackController()
+        controller.setPlaybackParameters(speed = 3.5f, pitch = 0.2f)
+        assertEquals(2.0f, controller.playbackState.value.playbackSpeed, 1e-4f)
+        assertEquals(0.5f, controller.playbackState.value.playbackPitch, 1e-4f)
+
+        controller.setPlaybackParameters(speed = 1.25f, pitch = 0.9f)
+        assertEquals(1.25f, controller.playbackState.value.playbackSpeed, 1e-4f)
+        assertEquals(0.9f, controller.playbackState.value.playbackPitch, 1e-4f)
+    }
+
+    @Test
+    fun libraryStateGroupsGenresSearchesGenreAndOrdersRecentlyPlayed() {
+        val tracks = listOf(
+            com.auralis.audio.domain.model.AudioTrack(
+                id = "t1",
+                title = "Midnight City",
+                artist = "M83",
+                album = "Hurry Up",
+                genre = "Synthpop",
+                durationMs = 243_000L,
+                folderName = "Synthwave",
+                folderPath = "/Music/Synthwave",
+                dateAddedSec = 100L
+            ),
+            com.auralis.audio.domain.model.AudioTrack(
+                id = "t2",
+                title = "Teardrop",
+                artist = "Massive Attack",
+                album = "Mezzanine",
+                genre = "Trip Hop",
+                durationMs = 330_000L,
+                folderName = "TripHop",
+                folderPath = "/Music/TripHop",
+                dateAddedSec = 150L
+            )
+        )
+        val state = com.auralis.audio.data.repository.LibraryState(
+            tracks = tracks,
+            recentlyPlayedIds = listOf("t2", "t1")
+        )
+        assertEquals(2, state.genres.size)
+        assertEquals(listOf("t2", "t1"), state.recentTracks.map { it.id })
+
+        val recentTabState = state.copy(selectedTab = com.auralis.audio.domain.model.LibraryTab.RECENT)
+        assertEquals(listOf("t2", "t1"), recentTabState.filteredSortedTracks.map { it.id })
+
+        val genreSearchState = state.copy(searchQuery = "synthpop")
+        assertEquals(listOf("t1"), genreSearchState.filteredSortedTracks.map { it.id })
     }
 }

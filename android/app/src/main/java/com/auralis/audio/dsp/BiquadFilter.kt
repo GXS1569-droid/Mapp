@@ -223,7 +223,7 @@ object EqResponseAnalyzer {
         when (state.topology) {
             EqualizerTopology.GRAPHIC -> {
                 state.graphicBands.forEach { band ->
-                    if (band.gainDb != 0f) {
+                    if (band.enabled && band.gainDb != 0f) {
                         list.add(
                             BiquadCoefficients.compute(
                                 filterType = ParametricFilterType.PEAKING,

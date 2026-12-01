@@ -35,6 +35,7 @@ object AudioTrackResolver {
                     var title = displayName
                     var artist = "Local File"
                     var album = "Device Storage"
+                    var genre = "Unknown Genre"
                     var durationMs = 0L
                     var sampleRateHz: Int? = null
                     var hasEmbeddedArt = false
@@ -51,6 +52,9 @@ object AudioTrackResolver {
                         retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)
                             ?.takeIf { it.isNotBlank() }
                             ?.let { album = it }
+                        retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_GENRE)
+                            ?.takeIf { it.isNotBlank() }
+                            ?.let { genre = it }
                         retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
                             ?.toLongOrNull()
                             ?.let { durationMs = it }
@@ -72,6 +76,7 @@ object AudioTrackResolver {
                         artist = artist,
                         album = album,
                         durationMs = durationMs,
+                        genre = genre,
                         contentUri = uri.toString(),
                         sampleRateHz = sampleRateHz,
                         folderName = "SAF Selection",

@@ -11,6 +11,7 @@ import com.auralis.audio.domain.model.ArtworkAssignmentScope
 import com.auralis.audio.domain.model.AudioAlbum
 import com.auralis.audio.domain.model.AudioArtist
 import com.auralis.audio.domain.model.AudioFolder
+import com.auralis.audio.domain.model.AudioGenre
 import com.auralis.audio.domain.model.AudioTrack
 import com.auralis.audio.domain.model.LibrarySortOrder
 import com.auralis.audio.domain.model.LibraryTab
@@ -31,6 +32,7 @@ import java.util.UUID
 data class LibraryState(
     val tracks: List<AudioTrack> = emptyList(),
     val favoriteTrackIds: Set<String> = emptySet(),
+    val recentlyPlayedIds: List<String> = emptyList(),
     val playlists: List<UserPlaylist> = emptyList(),
     val selectedTab: LibraryTab = LibraryTab.SONGS,
     val sortOrder: LibrarySortOrder = LibrarySortOrder.TITLE,
@@ -43,13 +45,22 @@ data class LibraryState(
         get() {
             val q = searchQuery.trim().lowercase()
             val base = tracks.filter { t ->
-                val matchesTab = if (selectedTab == LibraryTab.FAVORITES) t.id in favoriteTrackIds else true
+                val matchesTab = when (selectedTab) {
+                    LibraryTab.FAVORITES -> t.id in favoriteTrackIds
+                    LibraryTab.RECENT -> t.id in recentlyPlayedIds
+                    else -> true
+                }
                 val matchesQuery = q.isEmpty() ||
                     t.title.lowercase().contains(q) ||
                     t.artist.lowercase().contains(q) ||
                     t.album.lowercase().contains(q) ||
+                    t.genre.lowercase().contains(q) ||
                     t.folderName.lowercase().contains(q)
                 matchesTab && matchesQuery
+            }
+            if (selectedTab == LibraryTab.RECENT) {
+                val orderMap = recentlyPlayedIds.withIndex().associate { it.value to it.index }
+                return base.sortedBy { orderMap[it.id] ?: Int.MAX_VALUE }
             }
             return when (sortOrder) {
                 LibrarySortOrder.TITLE -> base.sortedBy { it.title.lowercase() }
@@ -57,6 +68,21 @@ data class LibraryState(
                 LibrarySortOrder.ALBUM -> base.sortedWith(compareBy({ it.album.lowercase() }, { it.title.lowercase() }))
                 LibrarySortOrder.DURATION -> base.sortedByDescending { it.durationMs }
                 LibrarySortOrder.RECENT -> base.sortedByDescending { it.dateAddedSec }
+            }
+        }
+
+    val recentTracks: List<AudioTrack>
+        get() {
+            val q = searchQuery.trim().lowercase()
+            val byId = tracks.associateBy { it.id }
+            return recentlyPlayedIds.mapNotNull { id ->
+                byId[id]?.takeIf { t ->
+                    q.isEmpty() ||
+                        t.title.lowercase().contains(q) ||
+                        t.artist.lowercase().contains(q) ||
+                        t.album.lowercase().contains(q) ||
+                        t.genre.lowercase().contains(q)
+                }
             }
         }
 
@@ -92,6 +118,20 @@ data class LibraryState(
             }
             .sortedBy { it.artistName.lowercase() }
 
+    val genres: List<AudioGenre>
+        get() = filteredSortedTracks
+            .groupBy { it.genre.trim().lowercase().ifBlank { "unknown genre" } }
+            .values
+            .map { group ->
+                val rep = group.first()
+                AudioGenre(
+                    genreName = rep.genre.ifBlank { "Unknown Genre" },
+                    trackCount = group.size,
+                    representativeTrack = rep
+                )
+            }
+            .sortedBy { it.genreName.lowercase() }
+
     val folders: List<AudioFolder>
         get() = filteredSortedTracks
             .groupBy { it.folderPath.ifBlank { it.folderName } }
@@ -117,6 +157,7 @@ class MusicLibraryRepository(
 ) {
     private val _scannedTracks = MutableStateFlow<List<AudioTrack>>(emptyList())
     private val _safTracks = MutableStateFlow<List<AudioTrack>>(emptyList())
+    private val _recentlyPlayedIds = MutableStateFlow<List<String>>(emptyList())
     private val _selectedTab = MutableStateFlow(LibraryTab.SONGS)
     private val _sortOrder = MutableStateFlow(LibrarySortOrder.TITLE)
     private val _searchQuery = MutableStateFlow("")
@@ -143,36 +184,49 @@ class MusicLibraryRepository(
         val message: String?
     )
 
+    private data class UserLibraryTuple(
+        val tracks: List<AudioTrack>,
+        val favorites: Set<String>,
+        val recentlyPlayed: List<String>,
+        val playlists: List<UserPlaylist>
+    )
+
     val libraryState: Flow<LibraryState> = combine(
-        combine(_scannedTracks, _safTracks, libraryDao.observeArtworkAssignments()) { scanned, saf, artList ->
-            val artMap = artList.associateBy { it.targetKey }
-            (scanned + saf)
-                .distinctBy { it.contentUri ?: it.id }
-                .map { track ->
-                    val songArt = artMap["song::${track.id}"]
-                    val albumArt = artMap["album::${track.albumKey}"]
-                    val applied = songArt ?: albumArt
-                    if (applied != null) {
-                        track.copy(
-                            customArtworkPath = applied.localFilePath,
-                            artworkAttribution = applied.attributionNote
-                        )
-                    } else {
-                        track
+        combine(
+            combine(_scannedTracks, _safTracks, libraryDao.observeArtworkAssignments()) { scanned, saf, artList ->
+                val artMap = artList.associateBy { it.targetKey }
+                (scanned + saf)
+                    .distinctBy { it.contentUri ?: it.id }
+                    .map { track ->
+                        val songArt = artMap["song::${track.id}"]
+                        val albumArt = artMap["album::${track.albumKey}"]
+                        val applied = songArt ?: albumArt
+                        if (applied != null) {
+                            track.copy(
+                                customArtworkPath = applied.localFilePath,
+                                artworkAttribution = applied.attributionNote
+                            )
+                        } else {
+                            track
+                        }
                     }
-                }
+            },
+            favoriteIdsFlow,
+            _recentlyPlayedIds,
+            playlistsFlow
+        ) { tracks, favorites, recentIds, playlists ->
+            UserLibraryTuple(tracks, favorites, recentIds, playlists)
         },
-        favoriteIdsFlow,
-        playlistsFlow,
         combine(_selectedTab, _sortOrder, _searchQuery, _isScanning, _lastScanMessage) { tab, sort, query, scanning, msg ->
             FilterTuple(tab, sort, query, scanning, msg)
         },
         artworkManager.artworkRevision
-    ) { tracks, favorites, playlists, filters, revision ->
+    ) { userLib, filters, revision ->
         LibraryState(
-            tracks = tracks,
-            favoriteTrackIds = favorites,
-            playlists = playlists,
+            tracks = userLib.tracks,
+            favoriteTrackIds = userLib.favorites,
+            recentlyPlayedIds = userLib.recentlyPlayed,
+            playlists = userLib.playlists,
             selectedTab = filters.tab,
             sortOrder = filters.sort,
             searchQuery = filters.query,
@@ -180,6 +234,20 @@ class MusicLibraryRepository(
             lastScanMessage = filters.message,
             artworkRevision = revision
         )
+    }
+
+    suspend fun restoreRecentlyPlayed() {
+        val loaded = settingsRepository?.loadRecentlyPlayedIds().orEmpty()
+        if (loaded.isNotEmpty()) {
+            _recentlyPlayedIds.value = loaded
+        }
+    }
+
+    suspend fun recordRecentlyPlayed(trackId: String) {
+        if (trackId.isBlank()) return
+        val updated = (listOf(trackId) + _recentlyPlayedIds.value.filterNot { it == trackId }).take(50)
+        _recentlyPlayedIds.value = updated
+        settingsRepository?.saveRecentlyPlayedIds(updated)
     }
 
     suspend fun scanDeviceLibrary(): List<AudioTrack> {

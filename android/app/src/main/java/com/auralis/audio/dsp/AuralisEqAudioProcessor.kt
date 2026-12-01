@@ -20,6 +20,16 @@ import kotlin.math.pow
 @OptIn(UnstableApi::class)
 class AuralisEqAudioProcessor : BaseAudioProcessor() {
 
+    data class EqDiagnostics(
+        val sampleRateHz: Int = 48000,
+        val channelCount: Int = 2,
+        val encodingLabel: String = "Unconfigured",
+        val activeLeftFilterCount: Int = 0,
+        val activeRightFilterCount: Int = 0,
+        val eqPreampDb: Float = 0f,
+        val replayGainDb: Float = 0f
+    )
+
     private val lock = Any()
     private var currentState: EqualizerState = EqualizerState()
     private var replayGainOffsetDb: Float = 0f
@@ -27,6 +37,24 @@ class AuralisEqAudioProcessor : BaseAudioProcessor() {
     private var leftFilters: List<BiquadFilterNode> = emptyList()
     private var rightFilters: List<BiquadFilterNode> = emptyList()
     private var activeSampleRateHz: Double = 48000.0
+    private var activeChannelCount: Int = 2
+    private var activeEncoding: Int = C.ENCODING_PCM_FLOAT
+
+    fun getDiagnostics(): EqDiagnostics = synchronized(lock) {
+        EqDiagnostics(
+            sampleRateHz = activeSampleRateHz.toInt(),
+            channelCount = activeChannelCount,
+            encodingLabel = when (activeEncoding) {
+                C.ENCODING_PCM_16BIT -> "PCM 16-bit"
+                C.ENCODING_PCM_FLOAT -> "PCM 32-bit Float"
+                else -> "Unconfigured"
+            },
+            activeLeftFilterCount = if (currentState.enabled) leftFilters.size else 0,
+            activeRightFilterCount = if (currentState.enabled) rightFilters.size else 0,
+            eqPreampDb = if (currentState.enabled) currentState.preampDb else 0f,
+            replayGainDb = replayGainOffsetDb
+        )
+    }
 
     fun updateState(state: EqualizerState) {
         synchronized(lock) {
@@ -104,6 +132,8 @@ class AuralisEqAudioProcessor : BaseAudioProcessor() {
         }
         synchronized(lock) {
             activeSampleRateHz = inputAudioFormat.sampleRate.toDouble()
+            activeChannelCount = inputAudioFormat.channelCount
+            activeEncoding = inputAudioFormat.encoding
             rebuildFiltersLocked()
         }
         return inputAudioFormat
@@ -145,15 +175,15 @@ class AuralisEqAudioProcessor : BaseAudioProcessor() {
                     while (inputBuffer.remaining() >= 2 * channels) {
                         val leftIn = inputBuffer.short.toDouble() / 32768.0
                         val leftScaled = leftIn * preampLinear
-                        val leftOut = (if (applyFilters) processChannel(leftScaled, leftFilters) else leftScaled)
-                            .coerceIn(-1.0, 1.0)
+                        val leftFiltered = if (applyFilters) processChannel(leftScaled, leftFilters) else leftScaled
+                        val leftOut = (if (leftFiltered.isFinite()) leftFiltered else 0.0).coerceIn(-1.0, 1.0)
                         outputBuffer.putShort((leftOut * 32767.0).toInt().toShort())
 
                         if (channels == 2) {
                             val rightIn = inputBuffer.short.toDouble() / 32768.0
                             val rightScaled = rightIn * preampLinear
-                            val rightOut = (if (applyFilters) processChannel(rightScaled, rightFilters) else rightScaled)
-                                .coerceIn(-1.0, 1.0)
+                            val rightFiltered = if (applyFilters) processChannel(rightScaled, rightFilters) else rightScaled
+                            val rightOut = (if (rightFiltered.isFinite()) rightFiltered else 0.0).coerceIn(-1.0, 1.0)
                             outputBuffer.putShort((rightOut * 32767.0).toInt().toShort())
                         }
                     }
@@ -162,13 +192,15 @@ class AuralisEqAudioProcessor : BaseAudioProcessor() {
                     while (inputBuffer.remaining() >= 4 * channels) {
                         val leftIn = inputBuffer.float.toDouble()
                         val leftScaled = leftIn * preampLinear
-                        val leftOut = if (applyFilters) processChannel(leftScaled, leftFilters) else leftScaled
+                        val leftFiltered = if (applyFilters) processChannel(leftScaled, leftFilters) else leftScaled
+                        val leftOut = if (leftFiltered.isFinite()) leftFiltered else 0.0
                         outputBuffer.putFloat(leftOut.toFloat())
 
                         if (channels == 2) {
                             val rightIn = inputBuffer.float.toDouble()
                             val rightScaled = rightIn * preampLinear
-                            val rightOut = if (applyFilters) processChannel(rightScaled, rightFilters) else rightScaled
+                            val rightFiltered = if (applyFilters) processChannel(rightScaled, rightFilters) else rightScaled
+                            val rightOut = if (rightFiltered.isFinite()) rightFiltered else 0.0
                             outputBuffer.putFloat(rightOut.toFloat())
                         }
                     }

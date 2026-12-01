@@ -80,6 +80,8 @@ class AppContainer(context: Context) {
             audioSessionRepository.restorePersistedEqualizer()
             audioSessionRepository.restorePersistedEffects()
             audioSessionRepository.restorePersistedVisualizer()
+            audioSessionRepository.restorePersistedPlaybackParameters()
+            musicLibraryRepository.restoreRecentlyPlayed()
             musicLibraryRepository.restoreSafTracks()
             if (LocalMusicScanner.hasAudioPermission(context)) {
                 musicLibraryRepository.scanDeviceLibrary()
@@ -91,6 +93,16 @@ class AppContainer(context: Context) {
                 .distinctUntilChanged()
                 .collect { enabled ->
                     playbackController.setReplayGainEnabled(enabled)
+                }
+        }
+        applicationScope.launch {
+            playbackController.playbackState
+                .map { it.currentTrack?.id }
+                .distinctUntilChanged()
+                .collect { trackId ->
+                    if (!trackId.isNullOrBlank()) {
+                        musicLibraryRepository.recordRecentlyPlayed(trackId)
+                    }
                 }
         }
     }

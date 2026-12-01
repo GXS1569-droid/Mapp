@@ -9,6 +9,7 @@ data class AudioTrack(
     val artist: String,
     val album: String,
     val durationMs: Long,
+    val genre: String = "Unknown Genre",
     val contentUri: String? = null,
     val sampleRateHz: Int? = null,
     val bitDepth: Int? = null,
@@ -36,9 +37,11 @@ enum class LibraryTab(val label: String) {
     SONGS("Songs"),
     ALBUMS("Albums"),
     ARTISTS("Artists"),
+    GENRES("Genres"),
     FOLDERS("Folders"),
     PLAYLISTS("Playlists"),
-    FAVORITES("Favorites")
+    FAVORITES("Favorites"),
+    RECENT("Recent")
 }
 
 enum class LibrarySortOrder(val label: String) {
@@ -62,6 +65,12 @@ data class AudioArtist(
     val artistName: String,
     val trackCount: Int,
     val albumCount: Int,
+    val representativeTrack: AudioTrack
+)
+
+data class AudioGenre(
+    val genreName: String,
+    val trackCount: Int,
     val representativeTrack: AudioTrack
 )
 
@@ -114,6 +123,8 @@ data class PlaybackState(
     val positionMs: Long = 0L,
     val repeatMode: RepeatMode = RepeatMode.OFF,
     val shuffleEnabled: Boolean = false,
+    val playbackSpeed: Float = 1.0f,
+    val playbackPitch: Float = 1.0f,
     val isMediaEngineConnected: Boolean = false,
     val isBackgroundServiceActive: Boolean = false,
     val engineStatusNote: String = "Media3 ExoPlayer & MediaSessionService ready"

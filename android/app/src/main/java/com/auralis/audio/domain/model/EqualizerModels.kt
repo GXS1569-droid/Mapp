@@ -24,7 +24,8 @@ enum class EqChannelAssignment(val label: String, val shortLabel: String) {
 data class GraphicEqBand(
     val index: Int,
     val centerFrequencyHz: Float,
-    val gainDb: Float = 0f
+    val gainDb: Float = 0f,
+    val enabled: Boolean = true
 )
 
 data class ParametricEqBand(

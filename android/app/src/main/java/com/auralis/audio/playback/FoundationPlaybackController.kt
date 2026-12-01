@@ -107,6 +107,17 @@ class FoundationPlaybackController : PlaybackController {
         _playbackState.update { it.copy(shuffleEnabled = enabled) }
     }
 
+    override suspend fun setPlaybackParameters(speed: Float, pitch: Float) {
+        val clampedSpeed = speed.coerceIn(0.5f, 2.0f)
+        val clampedPitch = pitch.coerceIn(0.5f, 2.0f)
+        _playbackState.update {
+            it.copy(
+                playbackSpeed = clampedSpeed,
+                playbackPitch = clampedPitch
+            )
+        }
+    }
+
     override suspend fun setGaplessPlayback(enabled: Boolean) = Unit
     override suspend fun setReplayGainEnabled(enabled: Boolean) = Unit
 

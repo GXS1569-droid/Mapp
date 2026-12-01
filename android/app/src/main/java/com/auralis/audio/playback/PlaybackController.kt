@@ -27,6 +27,7 @@ interface PlaybackController {
     suspend fun skipToPrevious()
     suspend fun setRepeatMode(mode: RepeatMode)
     suspend fun setShuffleEnabled(enabled: Boolean)
+    suspend fun setPlaybackParameters(speed: Float, pitch: Float)
     suspend fun setGaplessPlayback(enabled: Boolean)
     suspend fun setReplayGainEnabled(enabled: Boolean)
     suspend fun release()

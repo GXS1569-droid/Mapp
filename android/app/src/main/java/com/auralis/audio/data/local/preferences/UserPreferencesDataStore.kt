@@ -61,6 +61,9 @@ class UserPreferencesDataStore(private val context: Context) {
         val VIS_AUTO_SWITCH_INTERVAL = intPreferencesKey("vis_auto_switch_interval")
         val VIS_ACTIVE_PRESET_ID = stringPreferencesKey("vis_active_preset_id")
         val SAF_TRACK_URIS = stringSetPreferencesKey("saf_track_uris")
+        val RECENTLY_PLAYED_IDS = stringPreferencesKey("recently_played_ids")
+        val PLAYBACK_SPEED = floatPreferencesKey("playback_speed")
+        val PLAYBACK_PITCH = floatPreferencesKey("playback_pitch")
     }
 
     val equalizerSnapshotFlow: Flow<String?> = context.auralisPreferencesDataStore.data.map { prefs ->
@@ -73,6 +76,19 @@ class UserPreferencesDataStore(private val context: Context) {
 
     val safTrackUrisFlow: Flow<Set<String>> = context.auralisPreferencesDataStore.data.map { prefs ->
         prefs[Keys.SAF_TRACK_URIS] ?: emptySet()
+    }
+
+    val recentlyPlayedIdsFlow: Flow<List<String>> = context.auralisPreferencesDataStore.data.map { prefs ->
+        prefs[Keys.RECENTLY_PLAYED_IDS]
+            ?.split("|")
+            ?.filter { it.isNotBlank() }
+            ?: emptyList()
+    }
+
+    val playbackParametersFlow: Flow<Pair<Float, Float>> = context.auralisPreferencesDataStore.data.map { prefs ->
+        val speed = (prefs[Keys.PLAYBACK_SPEED] ?: 1.0f).coerceIn(0.5f, 2.0f)
+        val pitch = (prefs[Keys.PLAYBACK_PITCH] ?: 1.0f).coerceIn(0.5f, 2.0f)
+        speed to pitch
     }
 
     val visualizerSettingsFlow: Flow<PersistedVisualizerSettings> =
@@ -210,6 +226,24 @@ class UserPreferencesDataStore(private val context: Context) {
             } else {
                 prefs[Keys.SAF_TRACK_URIS] = uris
             }
+        }
+    }
+
+    suspend fun saveRecentlyPlayedIds(trackIds: List<String>) {
+        context.auralisPreferencesDataStore.edit { prefs ->
+            val trimmed = trackIds.filter { it.isNotBlank() }.distinct().take(50)
+            if (trimmed.isEmpty()) {
+                prefs.remove(Keys.RECENTLY_PLAYED_IDS)
+            } else {
+                prefs[Keys.RECENTLY_PLAYED_IDS] = trimmed.joinToString("|")
+            }
+        }
+    }
+
+    suspend fun savePlaybackParameters(speed: Float, pitch: Float) {
+        context.auralisPreferencesDataStore.edit { prefs ->
+            prefs[Keys.PLAYBACK_SPEED] = speed.coerceIn(0.5f, 2.0f)
+            prefs[Keys.PLAYBACK_PITCH] = pitch.coerceIn(0.5f, 2.0f)
         }
     }
 }

@@ -1,7 +1,9 @@
 package com.auralis.audio.visualization
 
+import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor
+import androidx.media3.common.util.UnstableApi
 import com.auralis.audio.domain.model.MilkDropCompatibilityStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -14,6 +16,7 @@ import java.nio.ByteOrder
 import kotlin.math.PI
 import kotlin.math.sin
 
+@OptIn(UnstableApi::class)
 class MilkDropEngineAndParserTest {
 
     @Test

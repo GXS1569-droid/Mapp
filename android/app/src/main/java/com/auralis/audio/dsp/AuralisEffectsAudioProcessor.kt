@@ -30,9 +30,20 @@ import kotlin.math.tanh
 @OptIn(UnstableApi::class)
 class AuralisEffectsAudioProcessor : BaseAudioProcessor() {
 
+    data class EffectsDiagnostics(
+        val sampleRateHz: Int = 48000,
+        val channelCount: Int = 2,
+        val encodingLabel: String = "Unconfigured",
+        val activeStages: List<String> = emptyList()
+    )
+
+    private val lock = Any()
+
     @Volatile
     private var state: AudioEffectsState = AudioEffectsState()
     private var sampleRateHz: Double = 48000.0
+    private var activeChannelCount: Int = 2
+    private var activeEncoding: Int = C.ENCODING_PCM_FLOAT
 
     // Tone shelf biquads (preserved across parameter updates to avoid interruptions)
     private val bassLeft = BiquadFilterNode()
@@ -62,9 +73,51 @@ class AuralisEffectsAudioProcessor : BaseAudioProcessor() {
     private var allpassFiltersL = createAllpassBank(48000.0, stereoSpread = 0)
     private var allpassFiltersR = createAllpassBank(48000.0, stereoSpread = 23)
 
+    fun getDiagnostics(): EffectsDiagnostics = synchronized(lock) {
+        val s = state
+        val stages = buildList {
+            if (!s.effectsMasterEnabled) {
+                add("Bypassed")
+            } else {
+                if (s.preampDb != 0f) add("Preamp")
+                if (s.bassBoostEnabled && s.bassBoostStrength > 0f) add("Bass Shelf")
+                if (s.trebleBoostEnabled && s.trebleBoostStrength > 0f) add("Treble Shelf")
+                if (s.stereoWidenerEnabled ||
+                    s.stereoBalance != 0f ||
+                    s.swapChannels ||
+                    s.monoSum ||
+                    s.invertLeftPhase ||
+                    s.invertRightPhase ||
+                    s.leftChannelGainDb != 0f ||
+                    s.rightChannelGainDb != 0f
+                ) {
+                    add("Stereo Matrix")
+                }
+                if (s.crossfeedEnabled && s.crossfeedAmount > 0f) add("Crossfeed")
+                if (s.compressorEnabled) add("Compressor")
+                if (s.reverbEnabled && s.reverbWetMix > 0f) add("Schroeder Reverb")
+                if (s.limiterEnabled) add("Brickwall Limiter")
+                if (s.outputGainDb != 0f) add("Output Gain")
+                if (isEmpty()) add("Unity Pass")
+            }
+        }
+        EffectsDiagnostics(
+            sampleRateHz = sampleRateHz.toInt(),
+            channelCount = activeChannelCount,
+            encodingLabel = when (activeEncoding) {
+                C.ENCODING_PCM_16BIT -> "PCM 16-bit"
+                C.ENCODING_PCM_FLOAT -> "PCM 32-bit Float"
+                else -> "Unconfigured"
+            },
+            activeStages = stages
+        )
+    }
+
     fun updateState(newState: AudioEffectsState) {
-        state = newState
-        updateToneCoefficients(newState, sampleRateHz)
+        synchronized(lock) {
+            state = newState
+            updateToneCoefficients(newState, sampleRateHz)
+        }
     }
 
     private fun updateToneCoefficients(s: AudioEffectsState, sr: Double) {
@@ -110,30 +163,36 @@ class AuralisEffectsAudioProcessor : BaseAudioProcessor() {
         if (inputAudioFormat.channelCount !in 1..2) {
             return AudioProcessor.AudioFormat.NOT_SET
         }
-        sampleRateHz = inputAudioFormat.sampleRate.toDouble().coerceAtLeast(8000.0)
-        rebuildReverbBuffers(sampleRateHz)
-        updateToneCoefficients(state, sampleRateHz)
+        synchronized(lock) {
+            sampleRateHz = inputAudioFormat.sampleRate.toDouble().coerceAtLeast(8000.0)
+            activeChannelCount = inputAudioFormat.channelCount
+            activeEncoding = inputAudioFormat.encoding
+            rebuildReverbBuffers(sampleRateHz)
+            updateToneCoefficients(state, sampleRateHz)
+        }
         return inputAudioFormat
     }
 
     override fun onFlush() {
-        bassLeft.resetState()
-        bassRight.resetState()
-        trebleLeft.resetState()
-        trebleRight.resetState()
-        crossfeedLpLeft = 0.0
-        crossfeedLpRight = 0.0
-        compEnvLeft = 0.0
-        compEnvRight = 0.0
-        compRmsSqLeft = 0.0
-        compRmsSqRight = 0.0
-        limiterGain = 1.0
-        reverbPreDelayL.fill(0.0)
-        reverbPreDelayR.fill(0.0)
-        combFiltersL.forEach { it.clear() }
-        combFiltersR.forEach { it.clear() }
-        allpassFiltersL.forEach { it.clear() }
-        allpassFiltersR.forEach { it.clear() }
+        synchronized(lock) {
+            bassLeft.resetState()
+            bassRight.resetState()
+            trebleLeft.resetState()
+            trebleRight.resetState()
+            crossfeedLpLeft = 0.0
+            crossfeedLpRight = 0.0
+            compEnvLeft = 0.0
+            compEnvRight = 0.0
+            compRmsSqLeft = 0.0
+            compRmsSqRight = 0.0
+            limiterGain = 1.0
+            reverbPreDelayL.fill(0.0)
+            reverbPreDelayR.fill(0.0)
+            combFiltersL.forEach { it.clear() }
+            combFiltersR.forEach { it.clear() }
+            allpassFiltersL.forEach { it.clear() }
+            allpassFiltersR.forEach { it.clear() }
+        }
     }
 
     override fun onReset() {
@@ -469,9 +528,11 @@ class AuralisEffectsAudioProcessor : BaseAudioProcessor() {
             if (abs(r) > ceilingLin) r = ceilingLin * tanh(r / ceilingLin)
         }
 
-        // 10. Output Gain
+        // 10. Output Gain & Finite Safety Guard
         l *= outputLin
         r *= outputLin
+        if (!l.isFinite()) l = 0.0
+        if (!r.isFinite()) r = 0.0
 
         return l to r
     }

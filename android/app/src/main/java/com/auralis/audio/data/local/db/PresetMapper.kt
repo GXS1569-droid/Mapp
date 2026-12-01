@@ -270,17 +270,18 @@ object PresetMapper {
     }
 
     private fun serializeGraphicBands(bands: List<GraphicEqBand>): String =
-        bands.joinToString(separator = ";") { "${it.index}:${it.centerFrequencyHz}:${it.gainDb}" }
+        bands.joinToString(separator = ";") { "${it.index}:${it.centerFrequencyHz}:${it.gainDb}:${it.enabled}" }
 
     private fun deserializeGraphicBands(raw: String): List<GraphicEqBand> {
         if (raw.isBlank()) return EqualizerState.defaultTenBandGraphicEq()
         val parsed = raw.split(";").mapNotNull { token ->
             val parts = token.split(":")
-            if (parts.size != 3) return@mapNotNull null
+            if (parts.size < 3) return@mapNotNull null
             val index = parts[0].toIntOrNull() ?: return@mapNotNull null
-            val freq = parts[1].toFloatOrNull() ?: return@mapNotNull null
-            val gain = parts[2].toFloatOrNull() ?: return@mapNotNull null
-            GraphicEqBand(index = index, centerFrequencyHz = freq, gainDb = gain)
+            val freq = parts[1].toFloatOrNull()?.coerceIn(20f, 20000f) ?: return@mapNotNull null
+            val gain = parts[2].toFloatOrNull()?.coerceIn(-24f, 24f) ?: return@mapNotNull null
+            val enabled = if (parts.size >= 4) parts[3].toBooleanStrictOrNull() ?: true else true
+            GraphicEqBand(index = index, centerFrequencyHz = freq, gainDb = gain, enabled = enabled)
         }
         return parsed.ifEmpty { EqualizerState.defaultTenBandGraphicEq() }
     }
@@ -295,11 +296,11 @@ object PresetMapper {
         val parsed = raw.split(";").mapNotNull { token ->
             val parts = token.split(":")
             if (parts.size < 6) return@mapNotNull null
-            val id = parts[0]
+            val id = parts[0].ifBlank { "peq_${parts.hashCode()}" }
             val enabled = parts[1].toBooleanStrictOrNull() ?: true
-            val freq = parts[2].toFloatOrNull() ?: return@mapNotNull null
-            val gain = parts[3].toFloatOrNull() ?: return@mapNotNull null
-            val q = parts[4].toFloatOrNull() ?: return@mapNotNull null
+            val freq = parts[2].toFloatOrNull()?.coerceIn(20f, 20000f) ?: return@mapNotNull null
+            val gain = parts[3].toFloatOrNull()?.coerceIn(-24f, 24f) ?: return@mapNotNull null
+            val q = parts[4].toFloatOrNull()?.coerceIn(0.2f, 12f) ?: return@mapNotNull null
             val type = runCatching { ParametricFilterType.valueOf(parts[5]) }
                 .getOrDefault(ParametricFilterType.PEAKING)
             val channel = if (parts.size >= 7) {
@@ -319,5 +320,148 @@ object PresetMapper {
             )
         }
         return parsed.ifEmpty { EqualizerState.defaultParametricEq() }
+    }
+
+    fun exportAudioPresetJson(preset: AudioPreset): String = buildString {
+        append("{\n")
+        append("  \"schema\": ").append(escapeJsonString("auralis.audio_preset.v1")).append(",\n")
+        append("  \"name\": ").append(escapeJsonString(preset.name)).append(",\n")
+        append("  \"eq\": ").append(escapeJsonString(serializeEqualizerSnapshot(preset.equalizerState))).append(",\n")
+        append("  \"fx\": ").append(escapeJsonString(serializeEffectsSnapshot(preset.effectsState))).append("\n")
+        append("}")
+    }
+
+    fun importAudioPresetJson(rawJson: String, newId: String): AudioPreset? {
+        val fields = parseFlatJsonObject(rawJson) ?: return null
+        if (fields["schema"] != "auralis.audio_preset.v1") return null
+        val name = fields["name"]?.trim()?.ifEmpty { "Imported EQ Preset" } ?: "Imported EQ Preset"
+        val eqRaw = fields["eq"] ?: return null
+        val eqState = deserializeEqualizerSnapshot(eqRaw) ?: return null
+        val fxRaw = fields["fx"].orEmpty()
+        val fxState = deserializeEffectsSnapshot(fxRaw) ?: AudioEffectsState()
+        return AudioPreset(
+            id = newId,
+            name = name,
+            isBuiltIn = false,
+            updatedAtEpochMs = System.currentTimeMillis(),
+            equalizerState = eqState.copy(activePresetId = newId, isDspEngineActive = false),
+            effectsState = fxState.copy(isDspEngineActive = false)
+        )
+    }
+
+    fun exportEffectPresetJson(preset: EffectPreset): String = buildString {
+        append("{\n")
+        append("  \"schema\": ").append(escapeJsonString("auralis.effect_preset.v1")).append(",\n")
+        append("  \"name\": ").append(escapeJsonString(preset.name)).append(",\n")
+        append("  \"fx\": ").append(escapeJsonString(serializeEffectsSnapshot(preset.effectsState))).append("\n")
+        append("}")
+    }
+
+    fun importEffectPresetJson(rawJson: String, newId: String): EffectPreset? {
+        val fields = parseFlatJsonObject(rawJson) ?: return null
+        if (fields["schema"] != "auralis.effect_preset.v1") return null
+        val name = fields["name"]?.trim()?.ifEmpty { "Imported Effect Preset" } ?: "Imported Effect Preset"
+        val fxRaw = fields["fx"] ?: return null
+        val fxState = deserializeEffectsSnapshot(fxRaw) ?: return null
+        return EffectPreset(
+            id = newId,
+            name = name,
+            isBuiltIn = false,
+            updatedAtEpochMs = System.currentTimeMillis(),
+            effectsState = fxState.copy(activeEffectPresetId = newId, isDspEngineActive = false)
+        )
+    }
+
+    private fun escapeJsonString(value: String): String = buildString(value.length + 8) {
+        append('"')
+        for (ch in value) {
+            when (ch) {
+                '\\' -> append("\\\\")
+                '"' -> append("\\\"")
+                '\n' -> append("\\n")
+                '\r' -> append("\\r")
+                '\t' -> append("\\t")
+                '\b' -> append("\\b")
+                '\u000C' -> append("\\f")
+                else -> {
+                    if (ch.code < 0x20) {
+                        append("\\u").append(ch.code.toString(16).padStart(4, '0'))
+                    } else {
+                        append(ch)
+                    }
+                }
+            }
+        }
+        append('"')
+    }
+
+    private fun parseFlatJsonObject(raw: String): Map<String, String>? {
+        val s = raw.trim()
+        if (s.length < 2 || s.first() != '{' || s.last() != '}') return null
+        val result = linkedMapOf<String, String>()
+        var idx = 1
+
+        fun skipWhitespace() {
+            while (idx < s.length && s[idx].isWhitespace()) idx++
+        }
+
+        fun readJsonString(): String? {
+            if (idx >= s.length || s[idx] != '"') return null
+            idx++
+            val sb = StringBuilder()
+            while (idx < s.length) {
+                val c = s[idx++]
+                when (c) {
+                    '"' -> return sb.toString()
+                    '\\' -> {
+                        if (idx >= s.length) return null
+                        when (val esc = s[idx++]) {
+                            '"', '\\', '/' -> sb.append(esc)
+                            'n' -> sb.append('\n')
+                            'r' -> sb.append('\r')
+                            't' -> sb.append('\t')
+                            'b' -> sb.append('\b')
+                            'f' -> sb.append('\u000C')
+                            'u' -> {
+                                if (idx + 4 > s.length) return null
+                                val code = s.substring(idx, idx + 4).toIntOrNull(16) ?: return null
+                                sb.append(code.toChar())
+                                idx += 4
+                            }
+                            else -> return null
+                        }
+                    }
+                    else -> sb.append(c)
+                }
+            }
+            return null
+        }
+
+        skipWhitespace()
+        if (idx < s.length && s[idx] == '}') {
+            return if (idx == s.lastIndex) result else null
+        }
+        while (idx < s.length) {
+            skipWhitespace()
+            val key = readJsonString() ?: return null
+            skipWhitespace()
+            if (idx >= s.length || s[idx] != ':') return null
+            idx++
+            skipWhitespace()
+            val value = readJsonString() ?: return null
+            result[key] = value
+            skipWhitespace()
+            if (idx >= s.length) return null
+            when (s[idx]) {
+                ',' -> idx++
+                '}' -> {
+                    idx++
+                    skipWhitespace()
+                    return if (idx == s.length) result else null
+                }
+                else -> return null
+            }
+        }
+        return null
     }
 }

@@ -34,6 +34,7 @@ import androidx.compose.material.icons.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.AutoGraph
+import androidx.compose.material.icons.outlined.Category
 import androidx.compose.material.icons.outlined.Clear
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -54,6 +55,7 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Shuffle
 import androidx.compose.material.icons.outlined.SkipNext
 import androidx.compose.material.icons.outlined.SkipPrevious
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -122,6 +124,7 @@ private sealed class LibraryDrillFilter {
     data object None : LibraryDrillFilter()
     data class ByAlbum(val albumKey: String, val label: String) : LibraryDrillFilter()
     data class ByArtist(val artistLower: String, val label: String) : LibraryDrillFilter()
+    data class ByGenre(val genreLower: String, val label: String) : LibraryDrillFilter()
     data class ByFolder(val folderKey: String, val label: String) : LibraryDrillFilter()
     data class ByPlaylist(val playlistId: String, val label: String) : LibraryDrillFilter()
 }
@@ -144,6 +147,9 @@ fun PlayerScreen(
     onSkipPrevious: () -> Unit,
     onToggleShuffle: () -> Unit,
     onCycleRepeat: () -> Unit,
+    onChangePlaybackSpeed: (Float) -> Unit,
+    onChangePlaybackPitch: (Float) -> Unit,
+    onResetPlaybackParameters: () -> Unit,
     onSelectLibraryTab: (LibraryTab) -> Unit,
     onSelectSortOrder: (LibrarySortOrder) -> Unit,
     onUpdateSearchQuery: (String) -> Unit,
@@ -161,6 +167,7 @@ fun PlayerScreen(
     onAssignLocalArtworkUri: (AudioTrack, Uri, ArtworkAssignmentScope) -> Unit,
     onRemoveAssignedArtwork: (AudioTrack, ArtworkAssignmentScope) -> Unit,
     onOpenEqualizer: () -> Unit,
+    onOpenEffects: () -> Unit,
     onOpenVisualizer: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -181,6 +188,7 @@ fun PlayerScreen(
         when (drillKind) {
             "ALBUM" -> LibraryDrillFilter.ByAlbum(drillKey, drillLabel)
             "ARTIST" -> LibraryDrillFilter.ByArtist(drillKey, drillLabel)
+            "GENRE" -> LibraryDrillFilter.ByGenre(drillKey, drillLabel)
             "FOLDER" -> LibraryDrillFilter.ByFolder(drillKey, drillLabel)
             "PLAYLIST" -> LibraryDrillFilter.ByPlaylist(drillKey, drillLabel)
             else -> LibraryDrillFilter.None
@@ -202,6 +210,11 @@ fun PlayerScreen(
             is LibraryDrillFilter.ByArtist -> {
                 drillKind = "ARTIST"
                 drillKey = filter.artistLower
+                drillLabel = filter.label
+            }
+            is LibraryDrillFilter.ByGenre -> {
+                drillKind = "GENRE"
+                drillKey = filter.genreLower
                 drillLabel = filter.label
             }
             is LibraryDrillFilter.ByFolder -> {
@@ -412,6 +425,9 @@ fun PlayerScreen(
                                                 if (track.bitDepth != null) {
                                                     append(" ${track.bitDepth}-bit")
                                                 }
+                                                if (playback.playbackSpeed != 1.0f || playback.playbackPitch != 1.0f) {
+                                                    append(" · ${String.format("%.2fx", playback.playbackSpeed)} / P ${String.format("%.2fx", playback.playbackPitch)}")
+                                                }
                                             },
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.primary,
@@ -541,16 +557,24 @@ fun PlayerScreen(
                                     onClick = onOpenEqualizer,
                                     modifier = Modifier.weight(1f)
                                 ) {
-                                    Icon(Icons.Outlined.GraphicEq, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("EQ & FX", maxLines = 1)
+                                    Icon(Icons.Outlined.GraphicEq, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("EQ", maxLines = 1)
+                                }
+                                OutlinedButton(
+                                    onClick = onOpenEffects,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(Icons.Outlined.Tune, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Effects", maxLines = 1)
                                 }
                                 OutlinedButton(
                                     onClick = onOpenVisualizer,
                                     modifier = Modifier.weight(1f)
                                 ) {
-                                    Icon(Icons.Outlined.AutoGraph, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Icon(Icons.Outlined.AutoGraph, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
                                     Text("MilkDrop", maxLines = 1)
                                 }
                             }
@@ -587,6 +611,54 @@ fun PlayerScreen(
 
                     if (mode != ControlMode.BASIC) {
                         SectionSurfaceCard {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Speed & Pitch (${mode.displayName})",
+                                    style = MaterialTheme.typography.titleMedium
+                                )
+                                TextButton(onClick = onResetPlaybackParameters) {
+                                    Text("Reset 1.0x")
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text("Playback Speed", style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    text = "${String.format("%.2f", playback.playbackSpeed)}x",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            Slider(
+                                value = playback.playbackSpeed,
+                                onValueChange = onChangePlaybackSpeed,
+                                valueRange = 0.5f..2.0f
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text("Pitch Shift", style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    text = "${String.format("%.2f", playback.playbackPitch)}x",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            Slider(
+                                value = playback.playbackPitch,
+                                onValueChange = onChangePlaybackPitch,
+                                valueRange = 0.5f..2.0f
+                            )
+                        }
+
+                        SectionSurfaceCard {
                             Text(
                                 text = "Playback & DSP Chain (${mode.displayName})",
                                 style = MaterialTheme.typography.titleMedium
@@ -612,6 +684,10 @@ fun PlayerScreen(
                         library.filteredSortedTracks.filter { it.albumKey == activeDrill.albumKey }
                     is LibraryDrillFilter.ByArtist ->
                         library.filteredSortedTracks.filter { it.artist.trim().lowercase() == activeDrill.artistLower }
+                    is LibraryDrillFilter.ByGenre ->
+                        library.filteredSortedTracks.filter {
+                            it.genre.trim().ifBlank { "Unknown Genre" }.lowercase() == activeDrill.genreLower
+                        }
                     is LibraryDrillFilter.ByFolder ->
                         library.filteredSortedTracks.filter { it.folderPath.ifBlank { it.folderName } == activeDrill.folderKey }
                     is LibraryDrillFilter.ByPlaylist -> {
@@ -676,7 +752,7 @@ fun PlayerScreen(
                             OutlinedTextField(
                                 value = library.searchQuery,
                                 onValueChange = onUpdateSearchQuery,
-                                placeholder = { Text("Search songs, artists, albums, folders...") },
+                                placeholder = { Text("Search songs, artists, albums, genres...") },
                                 leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
                                 trailingIcon = {
                                     if (library.searchQuery.isNotEmpty()) {
@@ -738,6 +814,7 @@ fun PlayerScreen(
                         val activeLabel = when (activeDrill) {
                             is LibraryDrillFilter.ByAlbum -> activeDrill.label
                             is LibraryDrillFilter.ByArtist -> activeDrill.label
+                            is LibraryDrillFilter.ByGenre -> activeDrill.label
                             is LibraryDrillFilter.ByFolder -> activeDrill.label
                             is LibraryDrillFilter.ByPlaylist -> activeDrill.label
                             LibraryDrillFilter.None -> ""
@@ -809,7 +886,7 @@ fun PlayerScreen(
                         }
                     } else {
                         when (library.selectedTab) {
-                            LibraryTab.SONGS, LibraryTab.FAVORITES -> {
+                            LibraryTab.SONGS, LibraryTab.FAVORITES, LibraryTab.RECENT -> {
                                 val list = library.filteredSortedTracks
                                 item(key = "songs_header") {
                                     SectionSurfaceCard {
@@ -834,10 +911,13 @@ fun PlayerScreen(
                                         if (list.isEmpty()) {
                                             Spacer(modifier = Modifier.height(6.dp))
                                             Text(
-                                                text = if (library.selectedTab == LibraryTab.FAVORITES) {
-                                                    "No favorite tracks yet. Tap the heart icon on any song."
-                                                } else {
-                                                    "No tracks loaded yet. Tap Scan Device or SAF Files."
+                                                text = when (library.selectedTab) {
+                                                    LibraryTab.FAVORITES ->
+                                                        "No favorite tracks yet. Tap the heart icon on any song."
+                                                    LibraryTab.RECENT ->
+                                                        "No recently played tracks yet. Play any song to build your listening history."
+                                                    else ->
+                                                        "No tracks loaded yet. Tap Scan Device or SAF Files."
                                                 },
                                                 style = MaterialTheme.typography.bodyMedium,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -965,6 +1045,50 @@ fun PlayerScreen(
                                                 Text(artist.artistName, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                                 Text(
                                                     "${artist.albumCount} album(s) · ${artist.trackCount} track(s)",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            LibraryTab.GENRES -> {
+                                item(key = "genres_header") {
+                                    SectionSurfaceCard {
+                                        Text("Genres (${library.genres.size})", style = MaterialTheme.typography.titleMedium)
+                                        if (library.genres.isEmpty()) {
+                                            Spacer(modifier = Modifier.height(6.dp))
+                                            Text("No genres indexed yet.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                    }
+                                }
+                                itemsIndexed(library.genres, key = { idx, genre -> "genre_${idx}_${genre.genreName}" }) { _, genre ->
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = MaterialTheme.colorScheme.surface
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable {
+                                                    setDrillFilter(
+                                                        LibraryDrillFilter.ByGenre(
+                                                            genre.genreName.trim().lowercase(),
+                                                            genre.genreName
+                                                        )
+                                                    )
+                                                }
+                                                .padding(horizontal = 12.dp, vertical = 12.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                        ) {
+                                            Icon(Icons.Outlined.Category, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(genre.genreName, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                Text(
+                                                    "${genre.trackCount} track(s)",
                                                     style = MaterialTheme.typography.bodySmall,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )

@@ -147,6 +147,9 @@ fun AuralisRootScaffold(
                         }
                         viewModel.setRepeatMode(next)
                     },
+                    onChangePlaybackSpeed = viewModel::setPlaybackSpeed,
+                    onChangePlaybackPitch = viewModel::setPlaybackPitch,
+                    onResetPlaybackParameters = viewModel::resetPlaybackParameters,
                     onSelectLibraryTab = viewModel::setLibraryTab,
                     onSelectSortOrder = viewModel::setLibrarySortOrder,
                     onUpdateSearchQuery = viewModel::setLibrarySearchQuery,
@@ -164,6 +167,7 @@ fun AuralisRootScaffold(
                     onAssignLocalArtworkUri = viewModel::assignLocalArtworkUri,
                     onRemoveAssignedArtwork = viewModel::removeAssignedArtwork,
                     onOpenEqualizer = { navigateTo(AuralisDestination.EQUALIZER) },
+                    onOpenEffects = { navigateTo(AuralisDestination.EFFECTS) },
                     onOpenVisualizer = { navigateTo(AuralisDestination.VISUALIZER) }
                 )
             }
@@ -182,6 +186,7 @@ fun AuralisRootScaffold(
                     onAddParametricBand = viewModel::addParametricBand,
                     onRemoveParametricBand = viewModel::removeParametricBand,
                     onChangeGraphicBand = viewModel::setGraphicBandGain,
+                    onToggleGraphicBand = viewModel::setGraphicBandEnabled,
                     onUpdateParametricBand = { bandId, enabled, freq, gain, q, filterType, channel ->
                         viewModel.updateParametricBand(
                             bandId = bandId,
@@ -198,6 +203,10 @@ fun AuralisRootScaffold(
                     onSavePreset = viewModel::saveCustomPreset,
                     onUpdatePreset = viewModel::updateCustomPreset,
                     onRenamePreset = viewModel::renameCustomPreset,
+                    onDuplicatePreset = viewModel::duplicateCustomPreset,
+                    onExportPreset = viewModel::exportAudioPreset,
+                    onImportPresetJson = viewModel::importAudioPresetJson,
+                    onClearTransferStatus = viewModel::clearPresetTransferStatus,
                     onDeletePreset = viewModel::deleteCustomPreset
                 )
             }
@@ -213,6 +222,9 @@ fun AuralisRootScaffold(
                     onUpdateEffectPreset = viewModel::updateCustomEffectPreset,
                     onRenameEffectPreset = viewModel::renameCustomEffectPreset,
                     onDuplicateEffectPreset = viewModel::duplicateEffectPreset,
+                    onExportEffectPreset = viewModel::exportEffectPreset,
+                    onImportEffectPresetJson = viewModel::importEffectPresetJson,
+                    onClearTransferStatus = viewModel::clearPresetTransferStatus,
                     onDeleteEffectPreset = viewModel::deleteCustomEffectPreset
                 )
             }

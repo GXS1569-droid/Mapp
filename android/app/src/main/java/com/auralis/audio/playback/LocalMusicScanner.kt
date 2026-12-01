@@ -52,6 +52,9 @@ object LocalMusicScanner {
             add(MediaStore.Audio.Media.DURATION)
             add(MediaStore.Audio.Media.DATE_ADDED)
             add(MediaStore.Audio.Media.DISPLAY_NAME)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                add(MediaStore.Audio.Media.GENRE)
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 add(MediaStore.Audio.Media.RELATIVE_PATH)
             }
@@ -78,6 +81,11 @@ object LocalMusicScanner {
                 val durationCol = cursor.getColumnIndex(MediaStore.Audio.Media.DURATION)
                 val dateCol = cursor.getColumnIndex(MediaStore.Audio.Media.DATE_ADDED)
                 val displayCol = cursor.getColumnIndex(MediaStore.Audio.Media.DISPLAY_NAME)
+                val genreCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    cursor.getColumnIndex(MediaStore.Audio.Media.GENRE)
+                } else {
+                    -1
+                }
                 val relPathCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     cursor.getColumnIndex(MediaStore.Audio.Media.RELATIVE_PATH)
                 } else {
@@ -115,6 +123,13 @@ object LocalMusicScanner {
                     } else {
                         "Unknown Album"
                     }
+                    val genre = if (genreCol >= 0) {
+                        cursor.getString(genreCol)
+                            ?.takeUnless { it.isBlank() || it == "<unknown>" }
+                            ?: "Unknown Genre"
+                    } else {
+                        "Unknown Genre"
+                    }
                     val albumId = if (albumIdCol >= 0) cursor.getLong(albumIdCol).takeIf { it > 0L } else null
                     val dateAdded = if (dateCol >= 0) cursor.getLong(dateCol) else 0L
 
@@ -134,6 +149,7 @@ object LocalMusicScanner {
                         artist = artist,
                         album = album,
                         durationMs = durationMs,
+                        genre = genre,
                         contentUri = contentUri.toString(),
                         albumId = albumId,
                         folderName = folderName,

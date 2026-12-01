@@ -9,13 +9,17 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Save
+import androidx.compose.material.icons.outlined.Upload
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -39,6 +43,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import com.auralis.audio.domain.model.AudioPreset
 import com.auralis.audio.domain.model.ControlMode
@@ -70,6 +76,7 @@ fun EqualizerScreen(
     onAddParametricBand: () -> Unit,
     onRemoveParametricBand: (String) -> Unit,
     onChangeGraphicBand: (Int, Float) -> Unit,
+    onToggleGraphicBand: (Int, Boolean) -> Unit,
     onUpdateParametricBand: (
         bandId: String,
         enabled: Boolean?,
@@ -84,16 +91,25 @@ fun EqualizerScreen(
     onSavePreset: (String) -> Unit,
     onUpdatePreset: (String) -> Unit,
     onRenamePreset: (String, String) -> Unit,
+    onDuplicatePreset: (String) -> Unit,
+    onExportPreset: (String, (String) -> Unit) -> Unit,
+    onImportPresetJson: (String) -> Unit,
+    onClearTransferStatus: () -> Unit,
     onDeletePreset: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val eq = uiState.equalizer
     val mode = uiState.settings.controlMode
     val activePreset = uiState.presets.find { it.id == eq.activePresetId }
+    val clipboardManager = LocalClipboardManager.current
 
     var newPresetName by remember { mutableStateOf("") }
     var renameTarget by remember { mutableStateOf<AudioPreset?>(null) }
     var renameText by remember { mutableStateOf("") }
+    var exportedJsonPayload by remember { mutableStateOf<String?>(null) }
+    var exportedPresetTitle by remember { mutableStateOf("") }
+    var showImportDialog by remember { mutableStateOf(false) }
+    var importJsonInput by remember { mutableStateOf("") }
 
     renameTarget?.let { target ->
         AlertDialog(
@@ -121,6 +137,73 @@ fun EqualizerScreen(
             },
             dismissButton = {
                 TextButton(onClick = { renameTarget = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    exportedJsonPayload?.let { payload ->
+        AlertDialog(
+            onDismissRequest = { exportedJsonPayload = null },
+            title = { Text("Export Preset: $exportedPresetTitle") },
+            text = {
+                OutlinedTextField(
+                    value = payload,
+                    onValueChange = {},
+                    readOnly = true,
+                    maxLines = 8,
+                    label = { Text("Auralis Preset JSON") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        clipboardManager.setText(AnnotatedString(payload))
+                        exportedJsonPayload = null
+                    }
+                ) {
+                    Text("Copy JSON")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { exportedJsonPayload = null }) {
+                    Text("Close")
+                }
+            }
+        )
+    }
+
+    if (showImportDialog) {
+        AlertDialog(
+            onDismissRequest = { showImportDialog = false },
+            title = { Text("Import EQ Preset JSON") },
+            text = {
+                OutlinedTextField(
+                    value = importJsonInput,
+                    onValueChange = { importJsonInput = it },
+                    label = { Text("Paste exported JSON payload") },
+                    minLines = 4,
+                    maxLines = 8,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (importJsonInput.isNotBlank()) {
+                            onImportPresetJson(importJsonInput)
+                            importJsonInput = ""
+                            showImportDialog = false
+                        }
+                    }
+                ) {
+                    Text("Import & Apply")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showImportDialog = false }) {
                     Text("Cancel")
                 }
             }
@@ -307,22 +390,40 @@ fun EqualizerScreen(
                 visibleBands.forEach { band ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = formatFrequency(band.centerFrequencyHz),
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                        Text(
-                            text = "${formatDb(band.gainDb)} dB",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = formatFrequency(band.centerFrequencyHz),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (band.enabled) {
+                                    MaterialTheme.colorScheme.onSurface
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                            )
+                            Text(
+                                text = if (band.enabled) "${formatDb(band.gainDb)} dB" else "Bypassed (${formatDb(band.gainDb)} dB)",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (band.enabled) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                            )
+                        }
+                        FilterChip(
+                            selected = band.enabled,
+                            onClick = { onToggleGraphicBand(band.index, !band.enabled) },
+                            label = { Text(if (band.enabled) "Active" else "Off", maxLines = 1) }
                         )
                     }
                     Slider(
                         value = band.gainDb,
                         onValueChange = { onChangeGraphicBand(band.index, it) },
-                        valueRange = -eq.gainRangeDb..eq.gainRangeDb
+                        valueRange = -eq.gainRangeDb..eq.gainRangeDb,
+                        enabled = band.enabled
                     )
                 }
             } else {
@@ -345,6 +446,7 @@ fun EqualizerScreen(
                             enabled = eq.parametricBands.size < EqualizerState.MAX_PARAMETRIC_BANDS
                         ) {
                             Icon(Icons.Outlined.Add, contentDescription = "Add band")
+                            Spacer(modifier = Modifier.width(6.dp))
                             Text("Add")
                         }
                     }
@@ -521,12 +623,59 @@ fun EqualizerScreen(
             }
         }
 
-        // Preset Management (Create, Edit/Update, Rename, Delete, Apply)
+        if (mode == ControlMode.EXPERT) {
+            val diag = uiState.eqDiagnostics
+            SectionSurfaceCard {
+                Text(
+                    text = "Live EQ DSP Diagnostics (Expert)",
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Format: ${diag.sampleRateHz} Hz · ${diag.channelCount}ch · ${diag.encodingLabel}\n" +
+                        "Active Biquads: L=${diag.activeLeftFilterCount} / R=${diag.activeRightFilterCount} · " +
+                        "Preamp ${formatDb(diag.eqPreampDb)} dB · ReplayGain ${formatDb(diag.replayGainDb)} dB",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        // Preset Management (Create, Edit/Update, Rename, Duplicate, Export/Import, Delete, Apply)
         SectionSurfaceCard {
-            Text(
-                text = "EQ Preset Manager (Room Persistence)",
-                style = MaterialTheme.typography.titleMedium
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "EQ Preset Manager (Room)",
+                    style = MaterialTheme.typography.titleMedium
+                )
+                OutlinedButton(onClick = { showImportDialog = true }) {
+                    Icon(Icons.Outlined.Upload, contentDescription = null)
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Import")
+                }
+            }
+            uiState.presetTransferStatus?.let { status ->
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = status,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = onClearTransferStatus) {
+                        Text("Dismiss")
+                    }
+                }
+            }
             Spacer(modifier = Modifier.height(8.dp))
 
             Row(
@@ -578,6 +727,19 @@ fun EqualizerScreen(
                         )
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = { onDuplicatePreset(preset.id) }) {
+                            Icon(Icons.Outlined.ContentCopy, contentDescription = "Duplicate preset")
+                        }
+                        IconButton(
+                            onClick = {
+                                exportedPresetTitle = preset.name
+                                onExportPreset(preset.id) { json ->
+                                    exportedJsonPayload = json
+                                }
+                            }
+                        ) {
+                            Icon(Icons.Outlined.Download, contentDescription = "Export preset JSON")
+                        }
                         if (!preset.isBuiltIn) {
                             IconButton(onClick = { onUpdatePreset(preset.id) }) {
                                 Icon(Icons.Outlined.Save, contentDescription = "Overwrite preset with current EQ")
