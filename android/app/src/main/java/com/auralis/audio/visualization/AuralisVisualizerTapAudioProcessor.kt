@@ -28,6 +28,9 @@ class AuralisVisualizerTapAudioProcessor(
     override fun onConfigure(
         inputAudioFormat: AudioProcessor.AudioFormat
     ): AudioProcessor.AudioFormat {
+        if (inputAudioFormat.sampleRate <= 0) {
+            return AudioProcessor.AudioFormat.NOT_SET
+        }
         if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT &&
             inputAudioFormat.encoding != C.ENCODING_PCM_FLOAT
         ) {
@@ -53,13 +56,15 @@ class AuralisVisualizerTapAudioProcessor(
         if (!tapEnabled) return
 
         val format = inputAudioFormat
-        val channels = format.channelCount.coerceIn(1, 2)
-        val sampleRate = format.sampleRate.coerceAtLeast(8000)
+        if (format.channelCount !in 1..2 || format.sampleRate <= 0) return
+        val channels = format.channelCount
+        val sampleRate = format.sampleRate
 
         when (format.encoding) {
             C.ENCODING_PCM_16BIT -> {
                 val shortBuf = duplicate.asShortBuffer()
                 val count = shortBuf.remaining()
+                if (count <= 0) return
                 if (count > scratchShorts.size) {
                     scratchShorts = ShortArray(count)
                 }
@@ -70,6 +75,7 @@ class AuralisVisualizerTapAudioProcessor(
             C.ENCODING_PCM_FLOAT -> {
                 val floatBuf = duplicate.asFloatBuffer()
                 val count = floatBuf.remaining()
+                if (count <= 0) return
                 if (count > scratchFloats.size) {
                     scratchFloats = FloatArray(count)
                 }

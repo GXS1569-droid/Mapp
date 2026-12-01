@@ -547,6 +547,17 @@ fun PlayerScreen(
                                 }
                             }
 
+                            playback.errorMessage?.takeIf { it.isNotBlank() }?.let { errMsg ->
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = errMsg,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
                             Spacer(modifier = Modifier.height(10.dp))
 
                             Row(

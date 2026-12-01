@@ -127,5 +127,6 @@ data class PlaybackState(
     val playbackPitch: Float = 1.0f,
     val isMediaEngineConnected: Boolean = false,
     val isBackgroundServiceActive: Boolean = false,
-    val engineStatusNote: String = "Media3 ExoPlayer & MediaSessionService ready"
+    val engineStatusNote: String = "Media3 ExoPlayer & MediaSessionService ready",
+    val errorMessage: String? = null
 )

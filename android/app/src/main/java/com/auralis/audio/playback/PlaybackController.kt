@@ -22,6 +22,7 @@ interface PlaybackController {
     suspend fun playTrackAt(index: Int)
     suspend fun play()
     suspend fun pause()
+    suspend fun stop()
     suspend fun seekTo(positionMs: Long)
     suspend fun skipToNext()
     suspend fun skipToPrevious()

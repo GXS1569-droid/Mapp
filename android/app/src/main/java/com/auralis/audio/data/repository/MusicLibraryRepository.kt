@@ -275,6 +275,8 @@ class MusicLibraryRepository(
             val uriStrings = resolved.mapNotNull { it.contentUri }.toSet()
             settingsRepository?.addSafTrackUris(uriStrings)
             _lastScanMessage.value = "Added ${resolved.size} track${if (resolved.size == 1) "" else "s"} from storage"
+        } else if (uris.isNotEmpty()) {
+            _lastScanMessage.value = "Selected audio file(s) could not be read or permission was denied."
         }
         return resolved
     }

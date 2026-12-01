@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
+import android.util.Log
 import androidx.core.content.ContextCompat
 import com.auralis.audio.domain.model.AudioTrack
 import kotlinx.coroutines.Dispatchers
@@ -19,6 +20,8 @@ import java.io.File
  * `READ_EXTERNAL_STORAGE` on Android 8–12).
  */
 object LocalMusicScanner {
+
+    private const val TAG = "LocalMusicScanner"
 
     fun requiredAudioPermission(): String =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -100,7 +103,7 @@ object LocalMusicScanner {
                     if (durationMs in 1L..2_000L) continue // Skip ultra-short notification/UI chimes
 
                     val contentUri: Uri = ContentUris.withAppendedId(
-                        MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                        collection,
                         mediaId
                     )
                     val rawTitle = if (titleCol >= 0) cursor.getString(titleCol) else null
@@ -158,6 +161,8 @@ object LocalMusicScanner {
                     )
                 }
             }
+        }.onFailure { err ->
+            Log.w(TAG, "Failed to scan MediaStore audio library", err)
         }
         tracks
     }

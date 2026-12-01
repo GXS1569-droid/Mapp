@@ -147,6 +147,15 @@ fun DashboardScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                        uiState.playback.errorMessage?.takeIf { it.isNotBlank() }?.let { errMsg ->
+                            Text(
+                                text = errMsg,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                     FilledIconButton(onClick = onTogglePlayPause) {
                         Icon(

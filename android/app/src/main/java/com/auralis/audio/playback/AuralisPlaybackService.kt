@@ -3,9 +3,11 @@ package com.auralis.audio.playback
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
@@ -17,10 +19,12 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.auralis.audio.AuralisApplication
 import com.auralis.audio.MainActivity
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -36,9 +40,17 @@ import kotlinx.coroutines.launch
 @OptIn(UnstableApi::class)
 class AuralisPlaybackService : MediaSessionService() {
 
+    companion object {
+        private const val TAG = "AuralisPlaybackService"
+    }
+
     private var mediaSession: MediaSession? = null
     private var exoPlayer: ExoPlayer? = null
-    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var playerListener: Player.Listener? = null
+    private val serviceExceptionHandler = CoroutineExceptionHandler { _, throwable ->
+        Log.e(TAG, "Unhandled coroutine error in playback service", throwable)
+    }
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + serviceExceptionHandler)
 
     override fun onCreate() {
         super.onCreate()
@@ -70,7 +82,32 @@ class AuralisPlaybackService : MediaSessionService() {
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
 
+        val listener = object : Player.Listener {
+            override fun onAudioSessionIdChanged(audioSessionId: Int) {
+                if (audioSessionId != C.AUDIO_SESSION_ID_UNSET && audioSessionId != 0) {
+                    serviceScope.launch {
+                        runCatching { dspEngine.attachToAudioSession(audioSessionId) }
+                            .onFailure { Log.e(TAG, "Failed to attach DSP to audio session $audioSessionId", it) }
+                    }
+                }
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                Log.e(TAG, "ExoPlayer error [${error.errorCodeName} (${error.errorCode})]: ${error.message}", error)
+            }
+        }
+        player.addListener(listener)
+        playerListener = listener
         exoPlayer = player
+
+        val initialSessionId = player.audioSessionId
+        if (initialSessionId != C.AUDIO_SESSION_ID_UNSET && initialSessionId != 0) {
+            serviceScope.launch {
+                runCatching { dspEngine.attachToAudioSession(initialSessionId) }
+                    .onFailure { Log.e(TAG, "Failed initial DSP audio session attach ($initialSessionId)", it) }
+            }
+        }
+
         val launchIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
@@ -83,13 +120,20 @@ class AuralisPlaybackService : MediaSessionService() {
         mediaSession = MediaSession.Builder(this, player)
             .setSessionActivity(sessionActivityPendingIntent)
             .build()
-        setMediaNotificationProvider(DefaultMediaNotificationProvider.Builder(this).build())
+        runCatching {
+            setMediaNotificationProvider(DefaultMediaNotificationProvider.Builder(this).build())
+        }.onFailure { err ->
+            Log.e(TAG, "Failed to configure DefaultMediaNotificationProvider", err)
+        }
 
         // Sync gapless playback preference directly to ExoPlayer
         serviceScope.launch {
             container.settingsRepository.settings
                 .map { it.gaplessPlayback }
                 .distinctUntilChanged()
+                .catch { err ->
+                    Log.e(TAG, "Error observing gapless playback setting", err)
+                }
                 .collect { gapless ->
                     player.pauseAtEndOfMediaItems = !gapless
                 }
@@ -106,10 +150,19 @@ class AuralisPlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        val appContainer = (application as? AuralisApplication)?.container
+        CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
+            runCatching { appContainer?.dspEngine?.detach() }
+                .onFailure { Log.w(TAG, "Failed to detach DSP on service destroy", it) }
+        }
         serviceScope.cancel()
+        playerListener?.let { listener ->
+            runCatching { exoPlayer?.removeListener(listener) }
+        }
+        playerListener = null
         mediaSession?.run {
-            player.release()
-            release()
+            runCatching { player.release() }
+            runCatching { release() }
         }
         mediaSession = null
         exoPlayer = null

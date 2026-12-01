@@ -1,5 +1,8 @@
 package com.auralis.audio.dsp
 
+import android.util.Log
+import androidx.annotation.OptIn
+import androidx.media3.common.util.UnstableApi
 import com.auralis.audio.domain.model.AudioEffectsState
 import com.auralis.audio.domain.model.EqualizerState
 import com.auralis.audio.visualization.AudioSpectrumSink
@@ -23,6 +26,7 @@ import kotlinx.coroutines.flow.update
  * [AndroidAudioEffectBridge] is intentionally bypassed when [usePcmProcessors] is true so
  * Android system DynamicsProcessing / Equalizer never applies duplicate EQ, gain, or limiting.
  */
+@OptIn(UnstableApi::class)
 class AndroidDspEngine(
     spectrumSink: AudioSpectrumSink = object : AudioSpectrumSink {
         override fun submitPcmFrames(interleavedSamples: ShortArray, sampleRateHz: Int, channelCount: Int) = Unit
@@ -36,6 +40,20 @@ class AndroidDspEngine(
     private val usePcmProcessors: Boolean = true
 ) : DspEngine {
 
+    companion object {
+        private const val TAG = "AndroidDspEngine"
+
+        private fun safeLogW(msg: String, tr: Throwable? = null) {
+            runCatching { Log.w(TAG, msg, tr) }
+        }
+
+        private fun safeLogE(msg: String, tr: Throwable? = null) {
+            runCatching { Log.e(TAG, msg, tr) }
+        }
+    }
+
+    private val stateLock = Any()
+
     override val isNativeDspAttached: Boolean
         get() = usePcmProcessors || audioEffectBridge.isAttached
 
@@ -45,28 +63,47 @@ class AndroidDspEngine(
     private val _effectsState = MutableStateFlow(AudioEffectsState(isDspEngineActive = usePcmProcessors))
     override val effectsState: StateFlow<AudioEffectsState> = _effectsState.asStateFlow()
 
+    init {
+        eqAudioProcessor.updateState(_equalizerState.value)
+        effectsAudioProcessor.updateState(_effectsState.value)
+    }
+
     override suspend fun attachToAudioSession(audioSessionId: Int) {
-        if (usePcmProcessors) {
-            // Ensure system AudioEffect bridge is released so zero duplicate EQ/FX processing occurs.
-            audioEffectBridge.release()
-            _equalizerState.update { it.copy(isDspEngineActive = true) }
-            _effectsState.update { it.copy(isDspEngineActive = true) }
-            return
+        synchronized(stateLock) {
+            if (usePcmProcessors) {
+                // Ensure system AudioEffect bridge is released so zero duplicate EQ/FX processing occurs.
+                runCatching { audioEffectBridge.release() }
+                    .onFailure { safeLogW("Failed to release AndroidAudioEffectBridge", it) }
+                eqAudioProcessor.updateState(_equalizerState.value)
+                effectsAudioProcessor.updateState(_effectsState.value)
+                _equalizerState.update { it.copy(isDspEngineActive = true) }
+                _effectsState.update { it.copy(isDspEngineActive = true) }
+                return
+            }
+            runCatching {
+                audioEffectBridge.attach(
+                    audioSessionId = audioSessionId,
+                    eqState = _equalizerState.value,
+                    fxState = _effectsState.value
+                )
+            }.onFailure { err ->
+                safeLogE("Failed to attach AndroidAudioEffectBridge to session $audioSessionId", err)
+            }
+            val attached = audioEffectBridge.isAttached
+            _equalizerState.update { it.copy(isDspEngineActive = attached) }
+            _effectsState.update { it.copy(isDspEngineActive = attached) }
         }
-        audioEffectBridge.attach(
-            audioSessionId = audioSessionId,
-            eqState = _equalizerState.value,
-            fxState = _effectsState.value
-        )
-        val attached = audioEffectBridge.isAttached
-        _equalizerState.update { it.copy(isDspEngineActive = attached) }
-        _effectsState.update { it.copy(isDspEngineActive = attached) }
     }
 
     override suspend fun detach() {
-        audioEffectBridge.release()
-        _equalizerState.update { it.copy(isDspEngineActive = usePcmProcessors) }
-        _effectsState.update { it.copy(isDspEngineActive = usePcmProcessors) }
+        synchronized(stateLock) {
+            runCatching { audioEffectBridge.release() }
+            runCatching { eqAudioProcessor.flush() }
+            runCatching { effectsAudioProcessor.flush() }
+            runCatching { visualizerTapAudioProcessor.flush() }
+            _equalizerState.update { it.copy(isDspEngineActive = usePcmProcessors) }
+            _effectsState.update { it.copy(isDspEngineActive = usePcmProcessors) }
+        }
     }
 
     override fun applyReplayGainDb(gainDb: Float) {
@@ -74,74 +111,82 @@ class AndroidDspEngine(
     }
 
     override suspend fun restoreEqualizerState(state: EqualizerState) {
-        val synced = state.copy(isDspEngineActive = isNativeDspAttached)
-        _equalizerState.value = synced
-        eqAudioProcessor.updateState(synced)
-        if (!usePcmProcessors) {
-            audioEffectBridge.applyState(synced, _effectsState.value)
+        synchronized(stateLock) {
+            val synced = state.copy(isDspEngineActive = isNativeDspAttached)
+            _equalizerState.value = synced
+            eqAudioProcessor.updateState(synced)
+            if (!usePcmProcessors) {
+                audioEffectBridge.applyState(synced, _effectsState.value)
+            }
         }
     }
 
     override suspend fun restoreEffectsState(state: AudioEffectsState) {
-        val synced = state.copy(isDspEngineActive = isNativeDspAttached)
-        _effectsState.value = synced
-        effectsAudioProcessor.updateState(synced)
-        if (!usePcmProcessors) {
-            audioEffectBridge.applyEffectsState(synced, _equalizerState.value)
+        synchronized(stateLock) {
+            val synced = state.copy(isDspEngineActive = isNativeDspAttached)
+            _effectsState.value = synced
+            effectsAudioProcessor.updateState(synced)
+            if (!usePcmProcessors) {
+                audioEffectBridge.applyEffectsState(synced, _equalizerState.value)
+            }
         }
     }
 
     override suspend fun updateEqualizer(transform: (EqualizerState) -> EqualizerState) {
-        _equalizerState.update { current ->
-            val next = transform(current).copy(isDspEngineActive = isNativeDspAttached)
+        synchronized(stateLock) {
+            val next = transform(_equalizerState.value).copy(isDspEngineActive = isNativeDspAttached)
+            _equalizerState.value = next
             eqAudioProcessor.updateState(next)
             if (!usePcmProcessors) {
                 audioEffectBridge.applyState(next, _effectsState.value)
             }
-            next
         }
     }
 
     override suspend fun updateEffects(transform: (AudioEffectsState) -> AudioEffectsState) {
-        _effectsState.update { current ->
-            val next = transform(current).copy(isDspEngineActive = isNativeDspAttached)
+        synchronized(stateLock) {
+            val next = transform(_effectsState.value).copy(isDspEngineActive = isNativeDspAttached)
+            _effectsState.value = next
             effectsAudioProcessor.updateState(next)
             if (!usePcmProcessors) {
                 audioEffectBridge.applyEffectsState(next, _equalizerState.value)
             }
-            next
         }
     }
 
     override suspend fun resetEqualizer() {
-        val current = _equalizerState.value
-        val reset = EqualizerState(
-            enabled = current.enabled,
-            topology = current.topology,
-            preampDb = 0f,
-            bassDb = 0f,
-            trebleDb = 0f,
-            gainRangeDb = current.gainRangeDb,
-            stereoLinkEnabled = current.stereoLinkEnabled,
-            graphicBands = EqualizerState.defaultTenBandGraphicEq(),
-            parametricBands = EqualizerState.defaultParametricEq(),
-            selectedParametricBandId = "peq_1",
-            activePresetId = null,
-            isDspEngineActive = isNativeDspAttached
-        )
-        _equalizerState.value = reset
-        eqAudioProcessor.updateState(reset)
-        if (!usePcmProcessors) {
-            audioEffectBridge.applyState(reset, _effectsState.value)
+        synchronized(stateLock) {
+            val current = _equalizerState.value
+            val reset = EqualizerState(
+                enabled = current.enabled,
+                topology = current.topology,
+                preampDb = 0f,
+                bassDb = 0f,
+                trebleDb = 0f,
+                gainRangeDb = current.gainRangeDb,
+                stereoLinkEnabled = current.stereoLinkEnabled,
+                graphicBands = EqualizerState.defaultTenBandGraphicEq(),
+                parametricBands = EqualizerState.defaultParametricEq(),
+                selectedParametricBandId = "peq_1",
+                activePresetId = null,
+                isDspEngineActive = isNativeDspAttached
+            )
+            _equalizerState.value = reset
+            eqAudioProcessor.updateState(reset)
+            if (!usePcmProcessors) {
+                audioEffectBridge.applyState(reset, _effectsState.value)
+            }
         }
     }
 
     override suspend fun resetEffects() {
-        val reset = AudioEffectsState(isDspEngineActive = isNativeDspAttached)
-        _effectsState.value = reset
-        effectsAudioProcessor.updateState(reset)
-        if (!usePcmProcessors) {
-            audioEffectBridge.applyEffectsState(reset, _equalizerState.value)
+        synchronized(stateLock) {
+            val reset = AudioEffectsState(isDspEngineActive = isNativeDspAttached)
+            _effectsState.value = reset
+            effectsAudioProcessor.updateState(reset)
+            if (!usePcmProcessors) {
+                audioEffectBridge.applyEffectsState(reset, _equalizerState.value)
+            }
         }
     }
 }

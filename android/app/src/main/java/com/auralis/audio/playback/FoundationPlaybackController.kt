@@ -29,29 +29,38 @@ class FoundationPlaybackController : PlaybackController {
     override val playbackState: StateFlow<PlaybackState> = _playbackState.asStateFlow()
 
     override suspend fun loadTrack(track: AudioTrack) {
-        _playbackState.update { state ->
-            state.copy(
-                currentTrack = track,
-                queue = listOf(track),
-                positionMs = 0L,
-                isPlaying = false
-            )
-        }
+        loadQueue(listOf(track), startIndex = 0, autoPlay = true)
     }
 
     override suspend fun loadQueue(tracks: List<AudioTrack>, startIndex: Int, autoPlay: Boolean) {
-        val target = tracks.getOrNull(startIndex) ?: tracks.firstOrNull()
+        val valid = tracks.filter { !it.contentUri.isNullOrBlank() }
+        if (valid.isEmpty()) {
+            _playbackState.update { state ->
+                state.copy(
+                    isPlaying = false,
+                    errorMessage = "No valid audio URI found to play.",
+                    engineStatusNote = "Playback error: Empty or invalid track URI"
+                )
+            }
+            return
+        }
+        val clampedIndex = startIndex.coerceIn(0, valid.lastIndex)
+        val target = valid[clampedIndex]
         _playbackState.update { state ->
             state.copy(
-                queue = tracks,
+                queue = valid,
                 currentTrack = target,
+                currentIndex = clampedIndex,
                 positionMs = 0L,
-                isPlaying = false
+                isPlaying = autoPlay,
+                errorMessage = null,
+                engineStatusNote = "Test playback controller"
             )
         }
     }
 
     override suspend fun addToQueue(track: AudioTrack) {
+        if (track.contentUri.isNullOrBlank()) return
         _playbackState.update { it.copy(queue = it.queue + track) }
     }
 
@@ -59,7 +68,13 @@ class FoundationPlaybackController : PlaybackController {
         _playbackState.update { state ->
             if (index !in state.queue.indices) return@update state
             val updated = state.queue.toMutableList().apply { removeAt(index) }
-            state.copy(queue = updated, currentTrack = updated.firstOrNull())
+            val nextIdx = if (updated.isEmpty()) -1 else state.currentIndex.coerceIn(0, updated.lastIndex)
+            state.copy(
+                queue = updated,
+                currentIndex = nextIdx,
+                currentTrack = updated.getOrNull(nextIdx),
+                isPlaying = if (updated.isEmpty()) false else state.isPlaying
+            )
         }
     }
 
@@ -74,22 +89,55 @@ class FoundationPlaybackController : PlaybackController {
     }
 
     override suspend fun clearQueue() {
-        _playbackState.update { it.copy(queue = emptyList(), currentTrack = null, isPlaying = false, positionMs = 0L) }
+        _playbackState.update {
+            it.copy(
+                queue = emptyList(),
+                currentTrack = null,
+                currentIndex = -1,
+                isPlaying = false,
+                positionMs = 0L,
+                errorMessage = null
+            )
+        }
     }
 
     override suspend fun playTrackAt(index: Int) {
         _playbackState.update { state ->
             val track = state.queue.getOrNull(index) ?: return@update state
-            state.copy(currentTrack = track, currentIndex = index, positionMs = 0L)
+            state.copy(
+                currentTrack = track,
+                currentIndex = index,
+                positionMs = 0L,
+                isPlaying = true,
+                errorMessage = null
+            )
         }
     }
 
     override suspend fun play() {
-        _playbackState.update { it.copy(isPlaying = false) }
+        _playbackState.update { state ->
+            val target = state.currentTrack ?: state.queue.getOrNull(state.currentIndex.coerceAtLeast(0))
+            if (target == null || target.contentUri.isNullOrBlank()) {
+                state.copy(
+                    isPlaying = false,
+                    errorMessage = "No track loaded to play."
+                )
+            } else {
+                state.copy(
+                    currentTrack = target,
+                    isPlaying = true,
+                    errorMessage = null
+                )
+            }
+        }
     }
 
     override suspend fun pause() {
         _playbackState.update { it.copy(isPlaying = false) }
+    }
+
+    override suspend fun stop() {
+        _playbackState.update { it.copy(isPlaying = false, positionMs = 0L, errorMessage = null) }
     }
 
     override suspend fun seekTo(positionMs: Long) {

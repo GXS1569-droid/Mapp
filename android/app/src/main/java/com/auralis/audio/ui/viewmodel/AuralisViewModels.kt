@@ -1,6 +1,7 @@
 package com.auralis.audio.ui.viewmodel
 
 import android.net.Uri
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -36,6 +37,7 @@ import com.auralis.audio.domain.model.VisualizerState
 import com.auralis.audio.dsp.AuralisEffectsAudioProcessor
 import com.auralis.audio.dsp.AuralisEqAudioProcessor
 import com.auralis.audio.visualization.AuralisMilkDropGlRenderer
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -84,6 +86,14 @@ class AuralisMainViewModel(
     private val settingsRepository: SettingsRepository
 ) : ViewModel() {
 
+    companion object {
+        private const val TAG = "AuralisMainViewModel"
+
+        private fun safeLogE(msg: String, tr: Throwable) {
+            runCatching { Log.e(TAG, msg, tr) }
+        }
+    }
+
     val milkDropRenderer: AuralisMilkDropGlRenderer?
         get() = audioSessionRepository.glRenderer
 
@@ -92,6 +102,30 @@ class AuralisMainViewModel(
 
     private val _artworkSearch = MutableStateFlow(OnlineArtworkSearchUiState())
     private val _presetTransferStatus = MutableStateFlow<String?>(null)
+    private val _playbackErrorOverride = MutableStateFlow<String?>(null)
+
+    private fun launchSafe(
+        actionName: String,
+        isPlaybackAction: Boolean = false,
+        block: suspend () -> Unit
+    ) {
+        viewModelScope.launch {
+            try {
+                if (isPlaybackAction) {
+                    _playbackErrorOverride.value = null
+                }
+                block()
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                safeLogE("Action '$actionName' failed", t)
+                if (isPlaybackAction) {
+                    _playbackErrorOverride.value =
+                        "Playback failed: ${t.message ?: t.javaClass.simpleName}"
+                }
+            }
+        }
+    }
 
     private data class CoreAudioTuple(
         val settings: AppSettings,
@@ -106,7 +140,8 @@ class AuralisMainViewModel(
         val artworkSearch: OnlineArtworkSearchUiState,
         val presets: List<AudioPreset>,
         val effectPresets: List<EffectPreset>,
-        val presetTransferStatus: String?
+        val presetTransferStatus: String?,
+        val playbackErrorOverride: String?
     )
 
     val uiState: StateFlow<AuralisUiState> = combine(
@@ -124,14 +159,29 @@ class AuralisMainViewModel(
             _artworkSearch,
             presetRepository.presets,
             presetRepository.effectPresets,
-            _presetTransferStatus
-        ) { visualizer, artSearch, presets, effectPresets, transferStatus ->
-            ExtraStateTuple(visualizer, artSearch, presets, effectPresets, transferStatus)
+            _presetTransferStatus,
+            _playbackErrorOverride
+        ) { values ->
+            @Suppress("UNCHECKED_CAST")
+            ExtraStateTuple(
+                visualizer = values[0] as VisualizerState,
+                artworkSearch = values[1] as OnlineArtworkSearchUiState,
+                presets = values[2] as List<AudioPreset>,
+                effectPresets = values[3] as List<EffectPreset>,
+                presetTransferStatus = values[4] as String?,
+                playbackErrorOverride = values[5] as String?
+            )
         }
     ) { core, extra ->
+        val mergedError = extra.playbackErrorOverride ?: core.playback.errorMessage
+        val mergedPlayback = if (mergedError != core.playback.errorMessage) {
+            core.playback.copy(isPlaying = false, errorMessage = mergedError)
+        } else {
+            core.playback
+        }
         AuralisUiState(
             settings = core.settings,
-            playback = core.playback,
+            playback = mergedPlayback,
             library = core.library,
             artworkSearch = extra.artworkSearch,
             equalizer = core.equalizer,
@@ -179,40 +229,42 @@ class AuralisMainViewModel(
 
     // Library & Playback actions
     fun scanDeviceMusic() {
-        viewModelScope.launch { musicLibraryRepository.scanDeviceLibrary() }
+        launchSafe("scanDeviceMusic") { musicLibraryRepository.scanDeviceLibrary() }
     }
 
     fun loadAudioUris(uris: List<Uri>) {
         if (uris.isEmpty()) return
-        viewModelScope.launch {
+        launchSafe("loadAudioUris", isPlaybackAction = true) {
             val tracks = musicLibraryRepository.addSafTracks(uris)
             if (tracks.isNotEmpty()) {
                 audioSessionRepository.loadQueue(tracks, startIndex = 0, autoPlay = true)
+            } else {
+                _playbackErrorOverride.value = "Selected audio file(s) could not be read or permission was denied."
             }
         }
     }
 
     fun playLibraryTracks(tracks: List<AudioTrack>, startIndex: Int = 0) {
         if (tracks.isEmpty()) return
-        viewModelScope.launch {
+        launchSafe("playLibraryTracks", isPlaybackAction = true) {
             audioSessionRepository.loadQueue(tracks, startIndex = startIndex, autoPlay = true)
         }
     }
 
     fun addTrackToQueue(track: AudioTrack) {
-        viewModelScope.launch { audioSessionRepository.addToQueue(track) }
+        launchSafe("addTrackToQueue", isPlaybackAction = true) { audioSessionRepository.addToQueue(track) }
     }
 
     fun removeFromQueue(index: Int) {
-        viewModelScope.launch { audioSessionRepository.removeFromQueue(index) }
+        launchSafe("removeFromQueue", isPlaybackAction = true) { audioSessionRepository.removeFromQueue(index) }
     }
 
     fun moveQueueItem(fromIndex: Int, toIndex: Int) {
-        viewModelScope.launch { audioSessionRepository.moveQueueItem(fromIndex, toIndex) }
+        launchSafe("moveQueueItem", isPlaybackAction = true) { audioSessionRepository.moveQueueItem(fromIndex, toIndex) }
     }
 
     fun clearQueue() {
-        viewModelScope.launch { audioSessionRepository.clearQueue() }
+        launchSafe("clearQueue", isPlaybackAction = true) { audioSessionRepository.clearQueue() }
     }
 
     fun setLibraryTab(tab: LibraryTab) {
@@ -362,12 +414,12 @@ class AuralisMainViewModel(
     }
 
     fun playTrackAt(index: Int) {
-        viewModelScope.launch { audioSessionRepository.playTrackAt(index) }
+        launchSafe("playTrackAt", isPlaybackAction = true) { audioSessionRepository.playTrackAt(index) }
     }
 
     fun togglePlayPause() {
-        viewModelScope.launch {
-            if (uiState.value.playback.isPlaying) {
+        launchSafe("togglePlayPause", isPlaybackAction = true) {
+            if (audioSessionRepository.playbackState.value.isPlaying) {
                 audioSessionRepository.pause()
             } else {
                 audioSessionRepository.play()
@@ -375,36 +427,42 @@ class AuralisMainViewModel(
         }
     }
 
+    fun stopPlayback() {
+        launchSafe("stopPlayback", isPlaybackAction = true) {
+            audioSessionRepository.stop()
+        }
+    }
+
     fun seekTo(positionMs: Long) {
-        viewModelScope.launch { audioSessionRepository.seekTo(positionMs) }
+        launchSafe("seekTo", isPlaybackAction = true) { audioSessionRepository.seekTo(positionMs) }
     }
 
     fun skipToNext() {
-        viewModelScope.launch { audioSessionRepository.skipToNext() }
+        launchSafe("skipToNext", isPlaybackAction = true) { audioSessionRepository.skipToNext() }
     }
 
     fun skipToPrevious() {
-        viewModelScope.launch { audioSessionRepository.skipToPrevious() }
+        launchSafe("skipToPrevious", isPlaybackAction = true) { audioSessionRepository.skipToPrevious() }
     }
 
     fun setRepeatMode(mode: RepeatMode) {
-        viewModelScope.launch { audioSessionRepository.setRepeatMode(mode) }
+        launchSafe("setRepeatMode", isPlaybackAction = true) { audioSessionRepository.setRepeatMode(mode) }
     }
 
     fun setShuffleEnabled(enabled: Boolean) {
-        viewModelScope.launch { audioSessionRepository.setShuffleEnabled(enabled) }
+        launchSafe("setShuffleEnabled", isPlaybackAction = true) { audioSessionRepository.setShuffleEnabled(enabled) }
     }
 
     fun setPlaybackSpeed(speed: Float) {
-        viewModelScope.launch { audioSessionRepository.setPlaybackSpeed(speed) }
+        launchSafe("setPlaybackSpeed", isPlaybackAction = true) { audioSessionRepository.setPlaybackSpeed(speed) }
     }
 
     fun setPlaybackPitch(pitch: Float) {
-        viewModelScope.launch { audioSessionRepository.setPlaybackPitch(pitch) }
+        launchSafe("setPlaybackPitch", isPlaybackAction = true) { audioSessionRepository.setPlaybackPitch(pitch) }
     }
 
     fun resetPlaybackParameters() {
-        viewModelScope.launch { audioSessionRepository.resetPlaybackParameters() }
+        launchSafe("resetPlaybackParameters", isPlaybackAction = true) { audioSessionRepository.resetPlaybackParameters() }
     }
 
     // Equalizer state actions (shared across Basic, Advanced, Expert and Graphic/Parametric)

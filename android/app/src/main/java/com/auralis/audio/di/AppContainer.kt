@@ -1,6 +1,7 @@
 package com.auralis.audio.di
 
 import android.content.Context
+import android.util.Log
 import com.auralis.audio.artwork.AlbumArtworkManager
 import com.auralis.audio.artwork.OnlineArtworkRepository
 import com.auralis.audio.data.local.db.AuralisDatabase
@@ -17,9 +18,11 @@ import com.auralis.audio.playback.LocalMusicScanner
 import com.auralis.audio.playback.PlaybackController
 import com.auralis.audio.visualization.AuralisMilkDropEngine
 import com.auralis.audio.visualization.MilkDropEngine
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -30,7 +33,14 @@ import kotlinx.coroutines.launch
  * and Room/DataStore persistence.
  */
 class AppContainer(context: Context) {
-    private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    companion object {
+        private const val TAG = "AuralisAppContainer"
+    }
+
+    private val exceptionHandler = CoroutineExceptionHandler { _, throwable ->
+        Log.e(TAG, "Unhandled coroutine exception in AppContainer", throwable)
+    }
+    private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO + exceptionHandler)
 
     private val database: AuralisDatabase = AuralisDatabase.create(context)
     private val preferencesDataStore: UserPreferencesDataStore = UserPreferencesDataStore(context)
@@ -76,32 +86,44 @@ class AppContainer(context: Context) {
 
     init {
         applicationScope.launch {
-            presetRepository.ensureSeededDefaults()
-            audioSessionRepository.restorePersistedEqualizer()
-            audioSessionRepository.restorePersistedEffects()
-            audioSessionRepository.restorePersistedVisualizer()
-            audioSessionRepository.restorePersistedPlaybackParameters()
-            musicLibraryRepository.restoreRecentlyPlayed()
-            musicLibraryRepository.restoreSafTracks()
+            runCatching { presetRepository.ensureSeededDefaults() }
+                .onFailure { Log.e(TAG, "Failed seeding presets", it) }
+            runCatching { audioSessionRepository.restorePersistedEqualizer() }
+                .onFailure { Log.e(TAG, "Failed restoring equalizer", it) }
+            runCatching { audioSessionRepository.restorePersistedEffects() }
+                .onFailure { Log.e(TAG, "Failed restoring effects", it) }
+            runCatching { audioSessionRepository.restorePersistedVisualizer() }
+                .onFailure { Log.e(TAG, "Failed restoring visualizer", it) }
+            runCatching { audioSessionRepository.restorePersistedPlaybackParameters() }
+                .onFailure { Log.e(TAG, "Failed restoring playback parameters", it) }
+            runCatching { musicLibraryRepository.restoreRecentlyPlayed() }
+                .onFailure { Log.e(TAG, "Failed restoring recently played", it) }
+            runCatching { musicLibraryRepository.restoreSafTracks() }
+                .onFailure { Log.e(TAG, "Failed restoring SAF tracks", it) }
             if (LocalMusicScanner.hasAudioPermission(context)) {
-                musicLibraryRepository.scanDeviceLibrary()
+                runCatching { musicLibraryRepository.scanDeviceLibrary() }
+                    .onFailure { Log.e(TAG, "Failed scanning device library", it) }
             }
         }
         applicationScope.launch {
             settingsRepository.settings
                 .map { it.replayGainEnabled }
                 .distinctUntilChanged()
+                .catch { Log.e(TAG, "Failed observing replayGain setting", it) }
                 .collect { enabled ->
-                    playbackController.setReplayGainEnabled(enabled)
+                    runCatching { playbackController.setReplayGainEnabled(enabled) }
+                        .onFailure { Log.w(TAG, "Failed applying replayGain", it) }
                 }
         }
         applicationScope.launch {
             playbackController.playbackState
                 .map { it.currentTrack?.id }
                 .distinctUntilChanged()
+                .catch { Log.e(TAG, "Failed observing current track for history", it) }
                 .collect { trackId ->
                     if (!trackId.isNullOrBlank()) {
-                        musicLibraryRepository.recordRecentlyPlayed(trackId)
+                        runCatching { musicLibraryRepository.recordRecentlyPlayed(trackId) }
+                            .onFailure { Log.w(TAG, "Failed recording recently played track $trackId", it) }
                     }
                 }
         }

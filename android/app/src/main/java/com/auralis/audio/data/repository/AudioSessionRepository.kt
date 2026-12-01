@@ -1,6 +1,7 @@
 package com.auralis.audio.data.repository
 
 import android.net.Uri
+import android.util.Log
 import com.auralis.audio.data.local.preferences.PersistedVisualizerSettings
 import com.auralis.audio.domain.model.AudioEffectsState
 import com.auralis.audio.domain.model.AudioPreset
@@ -25,12 +26,15 @@ import com.auralis.audio.playback.PlaybackController
 import com.auralis.audio.visualization.AuralisMilkDropEngine
 import com.auralis.audio.visualization.AuralisMilkDropGlRenderer
 import com.auralis.audio.visualization.MilkDropEngine
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -48,7 +52,18 @@ class AudioSessionRepository(
     private val milkDropPresetRepository: MilkDropPresetRepository,
     private val settingsRepository: SettingsRepository
 ) {
-    private val repoScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    companion object {
+        private const val TAG = "AudioSessionRepository"
+
+        private fun safeLogW(msg: String, tr: Throwable? = null) {
+            runCatching { Log.w(TAG, msg, tr) }
+        }
+    }
+
+    private val repoExceptionHandler = CoroutineExceptionHandler { _, throwable ->
+        safeLogW("Unhandled coroutine exception in AudioSessionRepository", throwable)
+    }
+    private val repoScope = CoroutineScope(SupervisorJob() + Dispatchers.Default + repoExceptionHandler)
     private var autoSwitchJob: Job? = null
 
     val playbackState: StateFlow<PlaybackState> = playbackController.playbackState
@@ -70,12 +85,15 @@ class AudioSessionRepository(
 
     init {
         repoScope.launch {
-            milkDropPresetRepository.presets.collect { list ->
-                milkDropEngine.setPresetCatalog(list)
-                if (milkDropEngine.visualizerState.value.activePreset == null && list.isNotEmpty()) {
-                    selectMilkDropPreset(list.first())
+            milkDropPresetRepository.presets
+                .catch { err -> safeLogW("Failed observing MilkDrop presets", err) }
+                .collect { list ->
+                    milkDropEngine.setPresetCatalog(list)
+                    if (milkDropEngine.visualizerState.value.activePreset == null && list.isNotEmpty()) {
+                        runCatching { selectMilkDropPreset(list.first()) }
+                            .onFailure { safeLogW("Failed selecting initial MilkDrop preset", it) }
+                    }
                 }
-            }
         }
     }
 
@@ -139,6 +157,7 @@ class AudioSessionRepository(
     suspend fun playTrackAt(index: Int) = playbackController.playTrackAt(index)
     suspend fun play() = playbackController.play()
     suspend fun pause() = playbackController.pause()
+    suspend fun stop() = playbackController.stop()
     suspend fun seekTo(positionMs: Long) = playbackController.seekTo(positionMs)
     suspend fun skipToNext() = playbackController.skipToNext()
     suspend fun skipToPrevious() = playbackController.skipToPrevious()
@@ -628,7 +647,13 @@ class AudioSessionRepository(
                 delay(intervalMs)
                 val current = milkDropEngine.visualizerState.value
                 if (current.enabled && current.autoSwitchEnabled && current.availablePresets.size > 1) {
-                    nextMilkDropPreset()
+                    try {
+                        nextMilkDropPreset()
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (t: Throwable) {
+                        safeLogW("Auto-switch preset failed", t)
+                    }
                 }
             }
         }

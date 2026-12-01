@@ -122,6 +122,9 @@ class AuralisEqAudioProcessor : BaseAudioProcessor() {
     override fun onConfigure(
         inputAudioFormat: AudioProcessor.AudioFormat
     ): AudioProcessor.AudioFormat {
+        if (inputAudioFormat.sampleRate <= 0) {
+            return AudioProcessor.AudioFormat.NOT_SET
+        }
         if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT &&
             inputAudioFormat.encoding != C.ENCODING_PCM_FLOAT
         ) {
@@ -159,6 +162,12 @@ class AuralisEqAudioProcessor : BaseAudioProcessor() {
 
         val outputBuffer = replaceOutputBuffer(remaining)
         val channels = inputAudioFormat.channelCount
+        val encoding = inputAudioFormat.encoding
+        if (channels !in 1..2 || (encoding != C.ENCODING_PCM_16BIT && encoding != C.ENCODING_PCM_FLOAT)) {
+            outputBuffer.put(inputBuffer)
+            outputBuffer.flip()
+            return
+        }
 
         synchronized(lock) {
             val eqBypassed = !currentState.enabled || (leftFilters.isEmpty() && rightFilters.isEmpty())
@@ -170,7 +179,7 @@ class AuralisEqAudioProcessor : BaseAudioProcessor() {
 
             val applyFilters = currentState.enabled && (leftFilters.isNotEmpty() || rightFilters.isNotEmpty())
 
-            when (inputAudioFormat.encoding) {
+            when (encoding) {
                 C.ENCODING_PCM_16BIT -> {
                     while (inputBuffer.remaining() >= 2 * channels) {
                         val leftIn = inputBuffer.short.toDouble() / 32768.0
