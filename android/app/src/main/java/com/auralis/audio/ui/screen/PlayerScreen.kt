@@ -2,6 +2,7 @@ package com.auralis.audio.ui.screen
 
 import android.net.Uri
 import android.os.Build
+import android.webkit.MimeTypeMap
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -53,10 +54,10 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
-import androidx.compose.material3.FilledIconButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -102,6 +103,8 @@ import com.auralis.audio.ui.components.SectionSurfaceCard
 import com.auralis.audio.ui.components.formatTrackDurationMs
 import com.auralis.audio.ui.components.rememberTrackArtwork
 import com.auralis.audio.ui.viewmodel.AuralisUiState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -170,6 +173,30 @@ fun PlayerScreen(
         artworkRevision = library.artworkRevision,
         maxDimensionPx = 900
     )
+
+    val resolvedMimeType by produceState<String?>(
+        initialValue = null,
+        key1 = track?.id,
+        key2 = track?.contentUri
+    ) {
+        val uriString = track?.contentUri
+        value = if (uriString.isNullOrBlank()) {
+            null
+        } else {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val parsedUri = Uri.parse(uriString)
+                    context.contentResolver.getType(parsedUri)
+                        ?: MimeTypeMap.getFileExtensionFromUrl(uriString)
+                            ?.takeIf { it.isNotBlank() }
+                            ?.let { extension ->
+                                MimeTypeMap.getSingleton()
+                                    .getMimeTypeFromExtension(extension.lowercase())
+                            }
+                }.getOrNull()
+            }
+        }
+    }
 
     val blurBmp = resolvedNowPlayingArtwork?.bitmap
     val blurImageBitmap = remember(blurBmp) {
@@ -292,7 +319,7 @@ fun PlayerScreen(
                     if (track != null) {
                         Spacer(modifier = Modifier.height(4.dp))
                         val formatBadge = buildString {
-                            val ext = track.mimeType.substringAfter('/', "").uppercase()
+                            val ext = resolvedMimeType?.substringAfter('/', "")?.uppercase().orEmpty()
                             if (ext.isNotBlank()) append(ext)
                             if (track.sampleRateHz != null) {
                                 if (isNotEmpty()) append(" · ")
@@ -405,7 +432,7 @@ fun PlayerScreen(
                     modifier = Modifier.size(66.dp),
                     shape = CircleShape,
                     enabled = track != null,
-                    colors = FilledIconButtonDefaults.filledIconButtonColors(
+                    colors = IconButtonDefaults.filledIconButtonColors(
                         containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary
                     )

@@ -519,7 +519,7 @@ fun VisualizerScreen(
                                 Text(
                                     text = summary.message,
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = if (summary.failedCount > 0 && summary.importedCount == 0) {
+                                    color = if (summary.skippedCount > 0 && summary.importedCount == 0) {
                                         MaterialTheme.colorScheme.error
                                     } else {
                                         MaterialTheme.colorScheme.primary
