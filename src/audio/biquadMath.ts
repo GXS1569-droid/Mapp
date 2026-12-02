@@ -23,6 +23,24 @@ export const UNITY_BIQUAD_COEFFS: BiquadCoeffs = {
   a2: 0,
 };
 
+export const UNITY_COEFFS: BiquadCoeffs = UNITY_BIQUAD_COEFFS;
+
+export function isUnityCoeffs(c: BiquadCoeffs): boolean {
+  return c.b0 === 1 && c.b1 === 0 && c.b2 === 0 && c.a1 === 0 && c.a2 === 0;
+}
+
+export function isStableAndFiniteCoeffs(c: BiquadCoeffs): boolean {
+  return (
+    Number.isFinite(c.b0) &&
+    Number.isFinite(c.b1) &&
+    Number.isFinite(c.b2) &&
+    Number.isFinite(c.a1) &&
+    Number.isFinite(c.a2) &&
+    Math.abs(c.a2) < 1.0 &&
+    Math.abs(c.a1) < 1.0 + c.a2
+  );
+}
+
 const GRAPHIC_EQ_Q = Math.SQRT2;
 const GRAPHIC_EQ_BW_OCTAVES = 1.0;
 export const GLOBAL_BASS_FREQ_HZ = 85;
@@ -305,4 +323,55 @@ export function computeEqResponseCurve(
     });
   }
   return points;
+}
+
+export interface GraphicBandPlanEntry {
+  bandIndex: number;
+  centerFrequencyHz: number;
+  gainDb: number;
+  coefficients: BiquadCoeffs;
+}
+
+export function buildGraphicBandPlan(
+  state: EqualizerState,
+  sampleRateHz: number = 48000
+): GraphicBandPlanEntry[] {
+  if (!Number.isFinite(sampleRateHz) || sampleRateHz <= 0) return [];
+  return (state.graphicBands ?? []).map((band, idx) => {
+    const bandIndex = Number.isInteger(band.index) ? band.index : idx;
+    const isActive =
+      state.enabled &&
+      band.enabled !== false &&
+      Number.isFinite(band.gainDb) &&
+      Math.abs(band.gainDb) > 1e-4;
+    const coefficients = isActive
+      ? computeBiquadCoefficients(
+          'PEAKING',
+          band.centerFrequencyHz,
+          band.gainDb,
+          computeGraphicEqQ(band.centerFrequencyHz, sampleRateHz),
+          sampleRateHz
+        )
+      : UNITY_BIQUAD_COEFFS;
+    return {
+      bandIndex,
+      centerFrequencyHz: band.centerFrequencyHz,
+      gainDb: band.gainDb,
+      coefficients,
+    };
+  });
+}
+
+export function estimateMaxPositiveBoostDb(
+  state: EqualizerState,
+  sampleRateHz: number = 48000
+): number {
+  if (!state.enabled) return 0;
+  const curve = computeEqResponseCurve({ ...state, preampDb: 0 }, 120, sampleRateHz);
+  let maxDb = 0;
+  for (const pt of curve) {
+    if (pt.leftGainDb > maxDb) maxDb = pt.leftGainDb;
+    if (pt.rightGainDb > maxDb) maxDb = pt.rightGainDb;
+  }
+  return maxDb;
 }

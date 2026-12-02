@@ -12,7 +12,7 @@ import {
   computeGraphicEqQ,
 } from './biquadMath';
 
-function mapFilterType(type: ParametricFilterType): BiquadFilterType {
+export function mapFilterType(type: ParametricFilterType): BiquadFilterType {
   switch (type) {
     case 'LOW_SHELF':
       return 'lowshelf';
@@ -77,6 +77,10 @@ function toWebAudioQ(type: ParametricFilterType, qLinear: number): number {
     return 20 * Math.log10(clampedQ);
   }
   return clampedQ;
+}
+
+export function mapWebAudioQ(type: ParametricFilterType, qLinear: number): number {
+  return toWebAudioQ(type, qLinear);
 }
 
 /**
