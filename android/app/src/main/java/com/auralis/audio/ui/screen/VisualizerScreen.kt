@@ -115,6 +115,7 @@ fun VisualizerScreen(
     onImportFolder: (Uri) -> Unit,
     onInspectPresetCompatibility: suspend (MilkDropPresetInfo) -> List<String>,
     onTogglePlayPause: () -> Unit,
+    onSurfaceActiveChanged: (String, Boolean) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val vis = uiState.visualizer
@@ -149,7 +150,8 @@ fun VisualizerScreen(
             onToggleFavorite = onToggleFavorite,
             onTogglePlayPause = onTogglePlayPause,
             onUpdateBrightness = onUpdateBrightness,
-            onUpdateSensitivity = onUpdateSensitivity
+            onUpdateSensitivity = onUpdateSensitivity,
+            onSurfaceActiveChanged = onSurfaceActiveChanged
         )
         return
     }
@@ -255,6 +257,7 @@ fun VisualizerScreen(
                         isEnabled = vis.enabled,
                         onTouchInput = onTouchInput,
                         onTapSurface = { onSetFullScreen(true) },
+                        onSurfaceActiveChanged = onSurfaceActiveChanged,
                         modifier = Modifier.fillMaxSize()
                     )
                 }
@@ -744,7 +747,8 @@ private fun FullScreenMilkDropOverlay(
     onToggleFavorite: (String) -> Unit,
     onTogglePlayPause: () -> Unit,
     onUpdateBrightness: (Float) -> Unit,
-    onUpdateSensitivity: (Float, Float) -> Unit
+    onUpdateSensitivity: (Float, Float) -> Unit,
+    onSurfaceActiveChanged: (String, Boolean) -> Unit
 ) {
     val vis = uiState.visualizer
     val view = LocalView.current
@@ -789,6 +793,7 @@ private fun FullScreenMilkDropOverlay(
                 isEnabled = vis.enabled,
                 onTouchInput = onTouchInput,
                 onTapSurface = { showHud = !showHud },
+                onSurfaceActiveChanged = onSurfaceActiveChanged,
                 modifier = Modifier.fillMaxSize()
             )
         }

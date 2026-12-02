@@ -15,6 +15,13 @@ interface PlaybackController {
 
     suspend fun loadTrack(track: AudioTrack)
     suspend fun loadQueue(tracks: List<AudioTrack>, startIndex: Int = 0, autoPlay: Boolean = true)
+    suspend fun restoreQueueState(
+        tracks: List<AudioTrack>,
+        startIndex: Int,
+        positionMs: Long,
+        repeatMode: RepeatMode,
+        shuffleEnabled: Boolean
+    )
     suspend fun addToQueue(track: AudioTrack)
     suspend fun removeFromQueue(index: Int)
     suspend fun moveQueueItem(fromIndex: Int, toIndex: Int)

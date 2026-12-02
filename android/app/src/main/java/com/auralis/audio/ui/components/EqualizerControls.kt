@@ -13,6 +13,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -225,7 +226,9 @@ fun InteractiveEqFrequencyGraph(
     val selectedBandFill = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
     val surfaceBg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
 
-    val points = EqResponseAnalyzer.computeResponseCurve(equalizerState, pointCount = 96)
+    val points = remember(equalizerState) {
+        EqResponseAnalyzer.computeResponseCurve(equalizerState, pointCount = 96)
+    }
     val rangeDb = equalizerState.gainRangeDb
 
     Column(modifier = modifier.fillMaxWidth()) {

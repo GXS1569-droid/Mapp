@@ -71,6 +71,9 @@ class AndroidMedia3PlaybackController(
     private var controller: MediaController? = null
     private var attachedListener: Player.Listener? = null
     private var replayGainEnabled: Boolean = false
+    private var pendingRestorePositionMs: Long = 0L
+    private var pendingRestoreRepeatMode: RepeatMode? = null
+    private var pendingRestoreShuffleEnabled: Boolean? = null
 
     private val _playbackState = MutableStateFlow(
         PlaybackState(
@@ -135,12 +138,36 @@ class AndroidMedia3PlaybackController(
                 }.onFailure { err ->
                     Log.w(TAG, "Failed to restore playback parameters on controller connect", err)
                 }
+                val pendingRepeat = pendingRestoreRepeatMode
+                val pendingShuffle = pendingRestoreShuffleEnabled
+                if (connected.mediaItemCount == 0 && (pendingRepeat != null || pendingShuffle != null)) {
+                    pendingRepeat?.let { mode ->
+                        runCatching {
+                            connected.repeatMode = when (mode) {
+                                RepeatMode.OFF -> Player.REPEAT_MODE_OFF
+                                RepeatMode.ONE -> Player.REPEAT_MODE_ONE
+                                RepeatMode.ALL -> Player.REPEAT_MODE_ALL
+                            }
+                        }
+                    }
+                    pendingShuffle?.let { enabled ->
+                        runCatching { connected.shuffleModeEnabled = enabled }
+                    }
+                }
                 _playbackState.update {
                     it.copy(
                         isBackgroundServiceActive = true,
                         isPlaying = connected.isPlaying,
-                        shuffleEnabled = connected.shuffleModeEnabled,
-                        repeatMode = mapExoRepeatMode(connected.repeatMode),
+                        shuffleEnabled = if (connected.mediaItemCount == 0 && pendingShuffle != null) {
+                            pendingShuffle
+                        } else {
+                            connected.shuffleModeEnabled
+                        },
+                        repeatMode = if (connected.mediaItemCount == 0 && pendingRepeat != null) {
+                            pendingRepeat
+                        } else {
+                            mapExoRepeatMode(connected.repeatMode)
+                        },
                         errorMessage = null,
                         engineStatusNote = READY_STATUS_NOTE
                     )
@@ -372,6 +399,63 @@ class AndroidMedia3PlaybackController(
     }
 
     override suspend fun loadQueue(tracks: List<AudioTrack>, startIndex: Int, autoPlay: Boolean) {
+        pendingRestorePositionMs = 0L
+        pendingRestoreRepeatMode = null
+        pendingRestoreShuffleEnabled = null
+        loadQueueInternal(
+            tracks = tracks,
+            startIndex = startIndex,
+            initialPositionMs = 0L,
+            autoPlay = autoPlay
+        )
+    }
+
+    override suspend fun restoreQueueState(
+        tracks: List<AudioTrack>,
+        startIndex: Int,
+        positionMs: Long,
+        repeatMode: RepeatMode,
+        shuffleEnabled: Boolean
+    ) {
+        withContext(Dispatchers.Main.immediate) {
+            if (_playbackState.value.queue.isNotEmpty() || controller?.isConnected == true) return@withContext
+            val validTracks = tracks.filter { parsePlayableUri(it) != null }
+            if (validTracks.isEmpty()) {
+                pendingRestoreRepeatMode = repeatMode
+                pendingRestoreShuffleEnabled = shuffleEnabled
+                _playbackState.update {
+                    it.copy(repeatMode = repeatMode, shuffleEnabled = shuffleEnabled)
+                }
+                return@withContext
+            }
+            val clampedIndex = startIndex.coerceIn(0, validTracks.lastIndex)
+            val targetTrack = validTracks[clampedIndex]
+            val clampedPos = positionMs.coerceAtLeast(0L)
+            pendingRestorePositionMs = clampedPos
+            pendingRestoreRepeatMode = repeatMode
+            pendingRestoreShuffleEnabled = shuffleEnabled
+            applyReplayGainForTrack(targetTrack)
+            _playbackState.update {
+                it.copy(
+                    queue = validTracks,
+                    currentTrack = targetTrack,
+                    currentIndex = clampedIndex,
+                    positionMs = clampedPos,
+                    repeatMode = repeatMode,
+                    shuffleEnabled = shuffleEnabled,
+                    isPlaying = false,
+                    errorMessage = null
+                )
+            }
+        }
+    }
+
+    private suspend fun loadQueueInternal(
+        tracks: List<AudioTrack>,
+        startIndex: Int,
+        initialPositionMs: Long,
+        autoPlay: Boolean
+    ) {
         val prepared = withContext(Dispatchers.IO) {
             val paired = tracks.mapNotNull { track ->
                 val uri = parsePlayableUri(track)
@@ -408,6 +492,8 @@ class AndroidMedia3PlaybackController(
             return
         }
 
+        val safeInitialPositionMs = initialPositionMs.coerceAtLeast(0L)
+
         withContext(Dispatchers.Main.immediate) {
             val player = connectControllerOrNull("loadQueue") ?: return@withContext
             val (effectiveTracks, effectiveItems, effectiveIndex) = if (mediaItems.size > MAX_BINDER_QUEUE_WINDOW) {
@@ -423,7 +509,7 @@ class AndroidMedia3PlaybackController(
                     PlaybackParameters(currentParams.playbackSpeed, currentParams.playbackPitch)
                 )
                 try {
-                    player.setMediaItems(effectiveItems, effectiveIndex, 0L)
+                    player.setMediaItems(effectiveItems, effectiveIndex, safeInitialPositionMs)
                 } catch (binderErr: RuntimeException) {
                     if (binderErr is TransactionTooLargeException || binderErr.cause is TransactionTooLargeException) {
                         Log.w(TAG, "Queue too large for single Binder transaction; retrying with smaller window", binderErr)
@@ -433,13 +519,13 @@ class AndroidMedia3PlaybackController(
                             effectiveIndex,
                             maxSize = 50
                         )
-                        player.setMediaItems(smallerItems, smallerIdx, 0L)
+                        player.setMediaItems(smallerItems, smallerIdx, safeInitialPositionMs)
                         _playbackState.update {
                             it.copy(
                                 queue = smallerTracks,
                                 currentTrack = smallerTracks[smallerIdx],
                                 currentIndex = smallerIdx,
-                                positionMs = 0L,
+                                positionMs = safeInitialPositionMs,
                                 errorMessage = null,
                                 engineStatusNote = READY_STATUS_NOTE
                             )
@@ -455,7 +541,7 @@ class AndroidMedia3PlaybackController(
                         queue = effectiveTracks,
                         currentTrack = effectiveTracks[effectiveIndex],
                         currentIndex = effectiveIndex,
-                        positionMs = 0L,
+                        positionMs = safeInitialPositionMs,
                         errorMessage = null,
                         engineStatusNote = READY_STATUS_NOTE
                     )
@@ -564,6 +650,7 @@ class AndroidMedia3PlaybackController(
 
     override suspend fun clearQueue() {
         withContext(Dispatchers.Main.immediate) {
+            pendingRestorePositionMs = 0L
             runCatching { controller?.takeIf { it.isConnected }?.clearMediaItems() }
                 .onFailure { Log.w(TAG, "Error clearing MediaItems", it) }
             stopPositionUpdates()
@@ -584,10 +671,11 @@ class AndroidMedia3PlaybackController(
         withContext(Dispatchers.Main.immediate) {
             val queue = _playbackState.value.queue
             if (index !in queue.indices) return@withContext
+            pendingRestorePositionMs = 0L
             val player = connectControllerOrNull("playTrackAt") ?: return@withContext
             try {
                 if (player.mediaItemCount == 0 || index >= player.mediaItemCount) {
-                    loadQueue(queue, startIndex = index, autoPlay = true)
+                    loadQueueInternal(queue, startIndex = index, initialPositionMs = 0L, autoPlay = true)
                     return@withContext
                 }
                 if (player.playbackState == Player.STATE_IDLE) {
@@ -622,7 +710,16 @@ class AndroidMedia3PlaybackController(
                     val savedQueue = _playbackState.value.queue
                     if (savedQueue.isNotEmpty()) {
                         val resumeIdx = _playbackState.value.currentIndex.coerceIn(0, savedQueue.lastIndex)
-                        loadQueue(savedQueue, startIndex = resumeIdx, autoPlay = true)
+                        val resumePos = pendingRestorePositionMs.coerceAtLeast(0L)
+                        pendingRestorePositionMs = 0L
+                        pendingRestoreRepeatMode = null
+                        pendingRestoreShuffleEnabled = null
+                        loadQueueInternal(
+                            tracks = savedQueue,
+                            startIndex = resumeIdx,
+                            initialPositionMs = resumePos,
+                            autoPlay = true
+                        )
                     } else {
                         Log.w(TAG, "Play requested with empty queue")
                         reportPlaybackError("No track loaded to play. Select a song from the Library.")
@@ -659,6 +756,7 @@ class AndroidMedia3PlaybackController(
 
     override suspend fun stop() {
         withContext(Dispatchers.Main.immediate) {
+            pendingRestorePositionMs = 0L
             runCatching {
                 controller?.takeIf { it.isConnected }?.let { player ->
                     player.stop()
@@ -681,8 +779,16 @@ class AndroidMedia3PlaybackController(
 
     override suspend fun seekTo(positionMs: Long) {
         withContext(Dispatchers.Main.immediate) {
-            val player = controller?.takeIf { it.isConnected } ?: return@withContext
             val clamped = positionMs.coerceAtLeast(0L)
+            val player = controller?.takeIf { it.isConnected }
+            if (player == null) {
+                if (_playbackState.value.queue.isNotEmpty()) {
+                    pendingRestorePositionMs = clamped
+                    _playbackState.update { it.copy(positionMs = clamped) }
+                }
+                return@withContext
+            }
+            pendingRestorePositionMs = 0L
             runCatching {
                 player.seekTo(clamped)
                 _playbackState.update { it.copy(positionMs = clamped) }
@@ -732,6 +838,7 @@ class AndroidMedia3PlaybackController(
 
     override suspend fun setRepeatMode(mode: RepeatMode) {
         withContext(Dispatchers.Main.immediate) {
+            pendingRestoreRepeatMode = mode
             val exoMode = when (mode) {
                 RepeatMode.OFF -> Player.REPEAT_MODE_OFF
                 RepeatMode.ONE -> Player.REPEAT_MODE_ONE
@@ -740,15 +847,22 @@ class AndroidMedia3PlaybackController(
             val player = connectControllerOrNull("setRepeatMode")
             runCatching { player?.repeatMode = exoMode }
                 .onFailure { Log.w(TAG, "Failed to update repeat mode", it) }
+            if (player != null) {
+                pendingRestoreRepeatMode = null
+            }
             _playbackState.update { it.copy(repeatMode = mode) }
         }
     }
 
     override suspend fun setShuffleEnabled(enabled: Boolean) {
         withContext(Dispatchers.Main.immediate) {
+            pendingRestoreShuffleEnabled = enabled
             val player = connectControllerOrNull("setShuffleEnabled")
             runCatching { player?.shuffleModeEnabled = enabled }
                 .onFailure { Log.w(TAG, "Failed to update shuffle mode", it) }
+            if (player != null) {
+                pendingRestoreShuffleEnabled = null
+            }
             _playbackState.update { it.copy(shuffleEnabled = enabled) }
         }
     }

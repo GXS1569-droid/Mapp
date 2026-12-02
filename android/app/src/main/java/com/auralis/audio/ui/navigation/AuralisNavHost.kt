@@ -383,7 +383,8 @@ fun AuralisRootScaffold(
                         onImportFiles = viewModel::importMilkDropFiles,
                         onImportFolder = viewModel::importMilkDropFolder,
                         onInspectPresetCompatibility = viewModel::getPresetCompatibilityNotes,
-                        onTogglePlayPause = viewModel::togglePlayPause
+                        onTogglePlayPause = viewModel::togglePlayPause,
+                        onSurfaceActiveChanged = viewModel::setVisualizerSurfaceActive
                     )
                 }
 

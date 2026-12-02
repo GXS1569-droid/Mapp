@@ -643,7 +643,12 @@ class AuralisMainViewModel(
     }
 
     fun duplicateEffectPreset(sourceId: String) {
-        viewModelScope.launch { audioSessionRepository.duplicateEffectPreset(sourceId) }
+        viewModelScope.launch {
+            val copy = audioSessionRepository.duplicateEffectPreset(sourceId)
+            if (copy != null) {
+                _presetTransferStatus.value = "Duplicated effect preset '${copy.name}'"
+            }
+        }
     }
 
     fun exportEffectPreset(presetId: String, onExported: (String) -> Unit) {
@@ -713,6 +718,10 @@ class AuralisMainViewModel(
 
     fun onVisualizerTouchInput(nx: Float, ny: Float, isPressed: Boolean) {
         audioSessionRepository.onVisualizerTouchInput(nx, ny, isPressed)
+    }
+
+    fun setVisualizerSurfaceActive(surfaceToken: String, active: Boolean) {
+        audioSessionRepository.setVisualizerSurfaceActive(surfaceToken, active)
     }
 
     fun selectMilkDropPreset(preset: MilkDropPresetInfo) {

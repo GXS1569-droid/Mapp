@@ -24,6 +24,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
@@ -104,6 +105,10 @@ class AppContainer(context: Context) {
                 runCatching { musicLibraryRepository.scanDeviceLibrary() }
                     .onFailure { Log.e(TAG, "Failed scanning device library", it) }
             }
+            runCatching {
+                val availableTracks = musicLibraryRepository.libraryState.first().tracks
+                audioSessionRepository.restorePersistedQueue(availableTracks)
+            }.onFailure { Log.e(TAG, "Failed restoring persisted playback queue", it) }
         }
         applicationScope.launch {
             settingsRepository.settings

@@ -14,6 +14,7 @@ import com.auralis.audio.domain.model.AccentColorPreset
 import com.auralis.audio.domain.model.AppSettings
 import com.auralis.audio.domain.model.AudioOutputRouting
 import com.auralis.audio.domain.model.ControlMode
+import com.auralis.audio.domain.model.RepeatMode
 import com.auralis.audio.domain.model.ThemePreference
 import com.auralis.audio.domain.model.VisualizerQuality
 import kotlinx.coroutines.flow.Flow
@@ -34,6 +35,14 @@ data class PersistedVisualizerSettings(
     val autoSwitchEnabled: Boolean = false,
     val autoSwitchIntervalSec: Int = 25,
     val activeMilkDropPresetId: String? = null
+)
+
+data class PersistedPlaybackSession(
+    val queueTrackIds: List<String> = emptyList(),
+    val currentTrackId: String? = null,
+    val positionMs: Long = 0L,
+    val repeatMode: RepeatMode = RepeatMode.OFF,
+    val shuffleEnabled: Boolean = false
 )
 
 class UserPreferencesDataStore(private val context: Context) {
@@ -67,6 +76,13 @@ class UserPreferencesDataStore(private val context: Context) {
         val RECENTLY_PLAYED_IDS = stringPreferencesKey("recently_played_ids")
         val PLAYBACK_SPEED = floatPreferencesKey("playback_speed")
         val PLAYBACK_PITCH = floatPreferencesKey("playback_pitch")
+
+        // Playback session continuity keys
+        val LAST_QUEUE_TRACK_IDS = stringPreferencesKey("last_queue_track_ids")
+        val LAST_CURRENT_TRACK_ID = stringPreferencesKey("last_current_track_id")
+        val LAST_POSITION_MS = stringPreferencesKey("last_position_ms")
+        val LAST_REPEAT_MODE = stringPreferencesKey("last_repeat_mode")
+        val LAST_SHUFFLE_ENABLED = booleanPreferencesKey("last_shuffle_enabled")
     }
 
     val equalizerSnapshotFlow: Flow<String?> = context.auralisPreferencesDataStore.data.map { prefs ->
@@ -93,6 +109,22 @@ class UserPreferencesDataStore(private val context: Context) {
         val pitch = (prefs[Keys.PLAYBACK_PITCH] ?: 1.0f).coerceIn(0.5f, 2.0f)
         speed to pitch
     }
+
+    val playbackSessionFlow: Flow<PersistedPlaybackSession> =
+        context.auralisPreferencesDataStore.data.map { prefs ->
+            PersistedPlaybackSession(
+                queueTrackIds = prefs[Keys.LAST_QUEUE_TRACK_IDS]
+                    ?.split("|")
+                    ?.filter { it.isNotBlank() }
+                    ?: emptyList(),
+                currentTrackId = prefs[Keys.LAST_CURRENT_TRACK_ID],
+                positionMs = (prefs[Keys.LAST_POSITION_MS]?.toLongOrNull() ?: 0L).coerceAtLeast(0L),
+                repeatMode = prefs[Keys.LAST_REPEAT_MODE]
+                    ?.let { runCatching { RepeatMode.valueOf(it) }.getOrNull() }
+                    ?: RepeatMode.OFF,
+                shuffleEnabled = prefs[Keys.LAST_SHUFFLE_ENABLED] ?: false
+            )
+        }
 
     val visualizerSettingsFlow: Flow<PersistedVisualizerSettings> =
         context.auralisPreferencesDataStore.data.map { prefs ->
@@ -263,6 +295,28 @@ class UserPreferencesDataStore(private val context: Context) {
         context.auralisPreferencesDataStore.edit { prefs ->
             prefs[Keys.PLAYBACK_SPEED] = speed.coerceIn(0.5f, 2.0f)
             prefs[Keys.PLAYBACK_PITCH] = pitch.coerceIn(0.5f, 2.0f)
+        }
+    }
+
+    suspend fun savePlaybackSession(session: PersistedPlaybackSession) {
+        context.auralisPreferencesDataStore.edit { prefs ->
+            val trimmedIds = session.queueTrackIds.filter { it.isNotBlank() }.take(250)
+            if (trimmedIds.isEmpty()) {
+                prefs.remove(Keys.LAST_QUEUE_TRACK_IDS)
+                prefs.remove(Keys.LAST_CURRENT_TRACK_ID)
+                prefs.remove(Keys.LAST_POSITION_MS)
+            } else {
+                prefs[Keys.LAST_QUEUE_TRACK_IDS] = trimmedIds.joinToString("|")
+                val trackId = session.currentTrackId?.takeIf { it.isNotBlank() }
+                if (trackId != null) {
+                    prefs[Keys.LAST_CURRENT_TRACK_ID] = trackId
+                } else {
+                    prefs.remove(Keys.LAST_CURRENT_TRACK_ID)
+                }
+                prefs[Keys.LAST_POSITION_MS] = session.positionMs.coerceAtLeast(0L).toString()
+            }
+            prefs[Keys.LAST_REPEAT_MODE] = session.repeatMode.name
+            prefs[Keys.LAST_SHUFFLE_ENABLED] = session.shuffleEnabled
         }
     }
 }

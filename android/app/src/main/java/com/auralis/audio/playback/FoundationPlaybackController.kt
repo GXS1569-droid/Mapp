@@ -59,6 +59,31 @@ class FoundationPlaybackController : PlaybackController {
         }
     }
 
+    override suspend fun restoreQueueState(
+        tracks: List<AudioTrack>,
+        startIndex: Int,
+        positionMs: Long,
+        repeatMode: RepeatMode,
+        shuffleEnabled: Boolean
+    ) {
+        if (tracks.isEmpty() || _playbackState.value.queue.isNotEmpty()) return
+        val valid = tracks.filter { !it.contentUri.isNullOrBlank() }
+        if (valid.isEmpty()) return
+        val clampedIndex = startIndex.coerceIn(0, valid.lastIndex)
+        _playbackState.update { state ->
+            state.copy(
+                queue = valid,
+                currentTrack = valid[clampedIndex],
+                currentIndex = clampedIndex,
+                positionMs = positionMs.coerceAtLeast(0L),
+                repeatMode = repeatMode,
+                shuffleEnabled = shuffleEnabled,
+                isPlaying = false,
+                errorMessage = null
+            )
+        }
+    }
+
     override suspend fun addToQueue(track: AudioTrack) {
         if (track.contentUri.isNullOrBlank()) return
         _playbackState.update { it.copy(queue = it.queue + track) }

@@ -404,4 +404,80 @@ class PlaybackInitializationAndErrorHandlingTest {
             lines
         )
     }
+
+    @Test
+    fun restoreQueueStatePopulatesTrackPositionRepeatAndShuffleAndResumesCleanly() {
+        runBlocking {
+            val controller = FoundationPlaybackController()
+            val track1 = sampleTrack(id = "r1", title = "Restored 1", uri = "content://media/external/audio/media/10")
+            val track2 = sampleTrack(id = "r2", title = "Restored 2", uri = "content://media/external/audio/media/11")
+
+            controller.restoreQueueState(
+                tracks = listOf(track1, track2),
+                startIndex = 1,
+                positionMs = 64_200L,
+                repeatMode = com.auralis.audio.domain.model.RepeatMode.ALL,
+                shuffleEnabled = true
+            )
+
+            val restored = controller.playbackState.value
+            assertFalse("Cold-start restore must not auto-play", restored.isPlaying)
+            assertEquals(2, restored.queue.size)
+            assertEquals("r2", restored.currentTrack?.id)
+            assertEquals(1, restored.currentIndex)
+            assertEquals(64_200L, restored.positionMs)
+            assertEquals(com.auralis.audio.domain.model.RepeatMode.ALL, restored.repeatMode)
+            assertTrue(restored.shuffleEnabled)
+
+            controller.play()
+            val playing = controller.playbackState.value
+            assertTrue(playing.isPlaying)
+            assertEquals("r2", playing.currentTrack?.id)
+            assertEquals(64_200L, playing.positionMs)
+        }
+    }
+
+    @Test
+    fun visualizerTapProcessorSkipsSinkForwardingWhenTapDisabledWhilePassingPcmBitIdentically() {
+        var forwardedCount = 0
+        val tap = AuralisVisualizerTapAudioProcessor(object : AudioSpectrumSink {
+            override fun submitPcmFrames(interleavedSamples: ShortArray, sampleRateHz: Int, channelCount: Int) {
+                forwardedCount++
+            }
+            override fun submitPcmFrames(
+                interleavedSamples: ShortArray,
+                length: Int,
+                sampleRateHz: Int,
+                channelCount: Int
+            ) {
+                forwardedCount++
+            }
+            override fun submitPcmFloatFrames(interleavedSamples: FloatArray, sampleRateHz: Int, channelCount: Int) {
+                forwardedCount++
+            }
+            override fun submitPcmFloatFrames(
+                interleavedSamples: FloatArray,
+                length: Int,
+                sampleRateHz: Int,
+                channelCount: Int
+            ) {
+                forwardedCount++
+            }
+        })
+        tap.configure(AudioProcessor.AudioFormat(48_000, 2, C.ENCODING_PCM_16BIT))
+        tap.flush()
+        tap.tapEnabled = false
+
+        val input = ByteBuffer.allocateDirect(64 * 2 * 2).order(ByteOrder.nativeOrder())
+        for (i in 0 until 64) {
+            input.putShort((i * 100).toShort())
+            input.putShort((-i * 100).toShort())
+        }
+        input.flip()
+
+        tap.queueInput(input)
+        val out = tap.getOutput()
+        assertEquals(64 * 2 * 2, out.remaining())
+        assertEquals("Offscreen tap disabled must skip spectrum forwarding", 0, forwardedCount)
+    }
 }

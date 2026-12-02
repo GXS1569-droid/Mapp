@@ -101,4 +101,13 @@ class SettingsRepository(
     suspend fun savePlaybackParameters(speed: Float, pitch: Float) {
         dataStore.savePlaybackParameters(speed, pitch)
     }
+
+    suspend fun loadPlaybackSession(): com.auralis.audio.data.local.preferences.PersistedPlaybackSession {
+        return dataStore.playbackSessionFlow.firstOrNull()
+            ?: com.auralis.audio.data.local.preferences.PersistedPlaybackSession()
+    }
+
+    suspend fun savePlaybackSession(session: com.auralis.audio.data.local.preferences.PersistedPlaybackSession) {
+        dataStore.savePlaybackSession(session)
+    }
 }

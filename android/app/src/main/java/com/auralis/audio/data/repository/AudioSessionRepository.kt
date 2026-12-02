@@ -2,6 +2,7 @@ package com.auralis.audio.data.repository
 
 import android.net.Uri
 import android.util.Log
+import com.auralis.audio.data.local.preferences.PersistedPlaybackSession
 import com.auralis.audio.data.local.preferences.PersistedVisualizerSettings
 import com.auralis.audio.domain.model.AudioEffectsState
 import com.auralis.audio.domain.model.AudioPreset
@@ -54,6 +55,8 @@ class AudioSessionRepository(
 ) {
     companion object {
         private const val TAG = "AudioSessionRepository"
+        private const val PERSIST_DEBOUNCE_MS = 250L
+        private const val POSITION_SAVE_INTERVAL_MS = 5_000L
 
         private fun safeLogW(msg: String, tr: Throwable? = null) {
             runCatching { Log.w(TAG, msg, tr) }
@@ -65,6 +68,17 @@ class AudioSessionRepository(
     }
     private val repoScope = CoroutineScope(SupervisorJob() + Dispatchers.Default + repoExceptionHandler)
     private var autoSwitchJob: Job? = null
+    private var eqPersistJob: Job? = null
+    private var effectsPersistJob: Job? = null
+    private var visualizerPersistJob: Job? = null
+
+    private val surfaceLock = Any()
+    private val activeVisualizerSurfaces = mutableSetOf<String>()
+    private val isVisualizerSurfaceActive: Boolean
+        get() = synchronized(surfaceLock) { activeVisualizerSurfaces.isNotEmpty() }
+
+    @Volatile
+    private var sessionPersistenceArmed: Boolean = false
 
     val playbackState: StateFlow<PlaybackState> = playbackController.playbackState
     val equalizerState: StateFlow<EqualizerState> = dspEngine.equalizerState
@@ -83,7 +97,16 @@ class AudioSessionRepository(
     val effectsDiagnostics: AuralisEffectsAudioProcessor.EffectsDiagnostics
         get() = dspEngine.effectsAudioProcessor.getDiagnostics()
 
+    private data class PlaybackSessionStructure(
+        val queueIds: List<String>,
+        val currentTrackId: String?,
+        val repeatMode: RepeatMode,
+        val shuffleEnabled: Boolean,
+        val isPlaying: Boolean
+    )
+
     init {
+        syncVisualizerTapState()
         repoScope.launch {
             milkDropPresetRepository.presets
                 .catch { err -> safeLogW("Failed observing MilkDrop presets", err) }
@@ -92,6 +115,46 @@ class AudioSessionRepository(
                     if (milkDropEngine.visualizerState.value.activePreset == null && list.isNotEmpty()) {
                         runCatching { selectMilkDropPreset(list.first()) }
                             .onFailure { safeLogW("Failed selecting initial MilkDrop preset", it) }
+                    }
+                }
+        }
+        repoScope.launch {
+            var lastSavedStructure: PlaybackSessionStructure? = null
+            var lastPositionSavedAtMs = 0L
+            playbackController.playbackState
+                .catch { err -> safeLogW("Failed observing playback session for persistence", err) }
+                .collect { state ->
+                    if (!sessionPersistenceArmed) {
+                        if (state.queue.isEmpty()) return@collect
+                        sessionPersistenceArmed = true
+                    }
+                    val structure = PlaybackSessionStructure(
+                        queueIds = state.queue.map { it.id },
+                        currentTrackId = state.currentTrack?.id,
+                        repeatMode = state.repeatMode,
+                        shuffleEnabled = state.shuffleEnabled,
+                        isPlaying = state.isPlaying
+                    )
+                    val now = System.currentTimeMillis()
+                    val structureChanged = structure != lastSavedStructure
+                    val periodicPositionDue = state.isPlaying &&
+                        state.queue.isNotEmpty() &&
+                        (now - lastPositionSavedAtMs) >= POSITION_SAVE_INTERVAL_MS
+
+                    if (structureChanged || periodicPositionDue) {
+                        lastSavedStructure = structure
+                        lastPositionSavedAtMs = now
+                        runCatching {
+                            settingsRepository.savePlaybackSession(
+                                PersistedPlaybackSession(
+                                    queueTrackIds = structure.queueIds,
+                                    currentTrackId = structure.currentTrackId,
+                                    positionMs = state.positionMs,
+                                    repeatMode = structure.repeatMode,
+                                    shuffleEnabled = structure.shuffleEnabled
+                                )
+                            )
+                        }.onFailure { safeLogW("Failed persisting playback session", it) }
                     }
                 }
         }
@@ -118,7 +181,6 @@ class AudioSessionRepository(
         milkDropEngine.setPresetCatalog(catalog)
 
         if (persisted != null) {
-            dspEngine.visualizerTapAudioProcessor.tapEnabled = persisted.enabled
             milkDropEngine.restoreVisualizerSettings(
                 enabled = persisted.enabled,
                 targetFps = persisted.targetFps,
@@ -136,9 +198,9 @@ class AudioSessionRepository(
                 selectMilkDropPreset(targetPreset, persist = false)
             }
         } else {
-            dspEngine.visualizerTapAudioProcessor.tapEnabled = true
             catalog.firstOrNull()?.let { selectMilkDropPreset(it, persist = false) }
         }
+        syncVisualizerTapState()
         restartAutoSwitchTimerIfNeeded()
     }
 
@@ -147,13 +209,59 @@ class AudioSessionRepository(
         playbackController.setPlaybackParameters(speed, pitch)
     }
 
-    suspend fun loadTrack(track: AudioTrack) = playbackController.loadTrack(track)
-    suspend fun loadQueue(tracks: List<AudioTrack>, startIndex: Int = 0, autoPlay: Boolean = true) =
+    suspend fun restorePersistedQueue(availableTracks: List<AudioTrack>) {
+        try {
+            if (playbackController.playbackState.value.queue.isNotEmpty()) return
+            val session = settingsRepository.loadPlaybackSession()
+            if (session.queueTrackIds.isEmpty()) {
+                if (session.repeatMode != RepeatMode.OFF || session.shuffleEnabled) {
+                    playbackController.restoreQueueState(
+                        tracks = emptyList(),
+                        startIndex = 0,
+                        positionMs = 0L,
+                        repeatMode = session.repeatMode,
+                        shuffleEnabled = session.shuffleEnabled
+                    )
+                }
+                return
+            }
+            val byId = availableTracks.associateBy { it.id }
+            val resolvedTracks = session.queueTrackIds.mapNotNull { byId[it] }
+            if (resolvedTracks.isEmpty()) return
+            val targetIdx = session.currentTrackId
+                ?.let { targetId -> resolvedTracks.indexOfFirst { it.id == targetId } }
+                ?.takeIf { it >= 0 }
+                ?: 0
+            playbackController.restoreQueueState(
+                tracks = resolvedTracks,
+                startIndex = targetIdx,
+                positionMs = session.positionMs,
+                repeatMode = session.repeatMode,
+                shuffleEnabled = session.shuffleEnabled
+            )
+        } finally {
+            sessionPersistenceArmed = true
+        }
+    }
+
+    suspend fun loadTrack(track: AudioTrack) {
+        sessionPersistenceArmed = true
+        playbackController.loadTrack(track)
+    }
+    suspend fun loadQueue(tracks: List<AudioTrack>, startIndex: Int = 0, autoPlay: Boolean = true) {
+        sessionPersistenceArmed = true
         playbackController.loadQueue(tracks, startIndex, autoPlay)
-    suspend fun addToQueue(track: AudioTrack) = playbackController.addToQueue(track)
+    }
+    suspend fun addToQueue(track: AudioTrack) {
+        sessionPersistenceArmed = true
+        playbackController.addToQueue(track)
+    }
     suspend fun removeFromQueue(index: Int) = playbackController.removeFromQueue(index)
     suspend fun moveQueueItem(fromIndex: Int, toIndex: Int) = playbackController.moveQueueItem(fromIndex, toIndex)
-    suspend fun clearQueue() = playbackController.clearQueue()
+    suspend fun clearQueue() {
+        sessionPersistenceArmed = true
+        playbackController.clearQueue()
+    }
     suspend fun playTrackAt(index: Int) = playbackController.playTrackAt(index)
     suspend fun play() = playbackController.play()
     suspend fun pause() = playbackController.pause()
@@ -183,22 +291,56 @@ class AudioSessionRepository(
         settingsRepository.savePlaybackParameters(1.0f, 1.0f)
     }
 
-    private suspend fun updateAndPersistEq(transform: (EqualizerState) -> EqualizerState) {
-        dspEngine.updateEqualizer(transform)
-        settingsRepository.saveEqualizerSnapshot(dspEngine.equalizerState.value)
+    private fun scheduleEqPersist(immediate: Boolean = false) {
+        eqPersistJob?.cancel()
+        if (immediate) {
+            eqPersistJob = repoScope.launch {
+                settingsRepository.saveEqualizerSnapshot(dspEngine.equalizerState.value)
+            }
+        } else {
+            eqPersistJob = repoScope.launch {
+                delay(PERSIST_DEBOUNCE_MS)
+                settingsRepository.saveEqualizerSnapshot(dspEngine.equalizerState.value)
+            }
+        }
     }
 
-    private suspend fun updateAndPersistEffects(transform: (AudioEffectsState) -> AudioEffectsState) {
+    private fun scheduleEffectsPersist(immediate: Boolean = false) {
+        effectsPersistJob?.cancel()
+        if (immediate) {
+            effectsPersistJob = repoScope.launch {
+                settingsRepository.saveEffectsSnapshot(dspEngine.effectsState.value)
+            }
+        } else {
+            effectsPersistJob = repoScope.launch {
+                delay(PERSIST_DEBOUNCE_MS)
+                settingsRepository.saveEffectsSnapshot(dspEngine.effectsState.value)
+            }
+        }
+    }
+
+    private suspend fun updateAndPersistEq(
+        immediate: Boolean = false,
+        transform: (EqualizerState) -> EqualizerState
+    ) {
+        dspEngine.updateEqualizer(transform)
+        scheduleEqPersist(immediate)
+    }
+
+    private suspend fun updateAndPersistEffects(
+        immediate: Boolean = false,
+        transform: (AudioEffectsState) -> AudioEffectsState
+    ) {
         dspEngine.updateEffects(transform)
-        settingsRepository.saveEffectsSnapshot(dspEngine.effectsState.value)
+        scheduleEffectsPersist(immediate)
     }
 
     suspend fun setEqualizerEnabled(enabled: Boolean) {
-        updateAndPersistEq { it.copy(enabled = enabled) }
+        updateAndPersistEq(immediate = true) { it.copy(enabled = enabled) }
     }
 
     suspend fun setEqualizerTopology(topology: EqualizerTopology) {
-        updateAndPersistEq { it.copy(topology = topology) }
+        updateAndPersistEq(immediate = true) { it.copy(topology = topology) }
     }
 
     suspend fun setPreampDb(preampDb: Float) {
@@ -332,6 +474,7 @@ class AudioSessionRepository(
     }
 
     suspend fun resetEqualizer() {
+        eqPersistJob?.cancel()
         dspEngine.resetEqualizer()
         settingsRepository.setActivePresetId(null)
         settingsRepository.saveEqualizerSnapshot(dspEngine.equalizerState.value)
@@ -344,7 +487,7 @@ class AudioSessionRepository(
     }
 
     suspend fun setReverbPreset(preset: ReverbPreset) {
-        updateAndPersistEffects { current ->
+        updateAndPersistEffects(immediate = true) { current ->
             when (preset) {
                 ReverbPreset.NONE -> current.copy(
                     reverbPreset = ReverbPreset.NONE,
@@ -405,12 +548,15 @@ class AudioSessionRepository(
     }
 
     suspend fun resetEffects() {
+        effectsPersistJob?.cancel()
         dspEngine.resetEffects()
         settingsRepository.saveEffectsSnapshot(dspEngine.effectsState.value)
     }
 
     // Combined EQ Presets
     suspend fun applyPreset(preset: AudioPreset) {
+        eqPersistJob?.cancel()
+        effectsPersistJob?.cancel()
         dspEngine.updateEqualizer { preset.equalizerState.copy(activePresetId = preset.id) }
         dspEngine.updateEffects { preset.effectsState }
         settingsRepository.setActivePresetId(preset.id)
@@ -517,10 +663,26 @@ class AudioSessionRepository(
     }
 
     // MilkDrop Visualization actions
+    fun setVisualizerSurfaceActive(surfaceToken: String, active: Boolean) {
+        val changed = synchronized(surfaceLock) {
+            if (active) activeVisualizerSurfaces.add(surfaceToken)
+            else activeVisualizerSurfaces.remove(surfaceToken)
+        }
+        if (changed) {
+            syncVisualizerTapState()
+            restartAutoSwitchTimerIfNeeded()
+        }
+    }
+
+    private fun syncVisualizerTapState() {
+        val visEnabled = milkDropEngine.visualizerState.value.enabled
+        dspEngine.visualizerTapAudioProcessor.tapEnabled = visEnabled && isVisualizerSurfaceActive
+    }
+
     suspend fun setVisualizerEnabled(enabled: Boolean) {
         milkDropEngine.setEnabled(enabled)
-        dspEngine.visualizerTapAudioProcessor.tapEnabled = enabled
-        persistVisualizerState()
+        syncVisualizerTapState()
+        persistVisualizerState(immediate = true)
         restartAutoSwitchTimerIfNeeded()
     }
 
@@ -530,32 +692,32 @@ class AudioSessionRepository(
 
     suspend fun updateVisualizerSensitivity(audio: Float, beat: Float) {
         milkDropEngine.updateSensitivity(audio, beat)
-        persistVisualizerState()
+        persistVisualizerState(immediate = false)
     }
 
     suspend fun updateVisualizerBrightness(brightness: Float) {
         milkDropEngine.updateBrightness(brightness)
-        persistVisualizerState()
+        persistVisualizerState(immediate = false)
     }
 
     suspend fun updateVisualizerTargetFps(fps: Int) {
         milkDropEngine.updateTargetFps(fps)
-        persistVisualizerState()
+        persistVisualizerState(immediate = false)
     }
 
     suspend fun updateVisualizerQuality(quality: VisualizerQuality) {
         milkDropEngine.updateQuality(quality)
-        persistVisualizerState()
+        persistVisualizerState(immediate = true)
     }
 
     suspend fun updateVisualizerTransitionDuration(durationSec: Float) {
         milkDropEngine.updateTransitionDuration(durationSec)
-        persistVisualizerState()
+        persistVisualizerState(immediate = false)
     }
 
     suspend fun updateVisualizerAutoSwitch(enabled: Boolean, intervalSec: Int) {
         milkDropEngine.updateAutoSwitch(enabled, intervalSec)
-        persistVisualizerState()
+        persistVisualizerState(immediate = true)
         restartAutoSwitchTimerIfNeeded()
     }
 
@@ -571,7 +733,7 @@ class AudioSessionRepository(
             milkDropEngine.loadPreset(preset)
         }
         if (persist) {
-            persistVisualizerState()
+            persistVisualizerState(immediate = true)
         }
     }
 
@@ -621,35 +783,46 @@ class AudioSessionRepository(
     suspend fun getPresetCompatibilityNotes(preset: MilkDropPresetInfo): List<String> =
         milkDropPresetRepository.inspectCompatibilityNotes(preset)
 
-    private suspend fun persistVisualizerState() {
-        val v = milkDropEngine.visualizerState.value
-        settingsRepository.saveVisualizerSettings(
-            PersistedVisualizerSettings(
-                enabled = v.enabled,
-                targetFps = v.targetFps,
-                quality = v.quality,
-                brightness = v.brightness,
-                audioSensitivity = v.audioSensitivity,
-                beatSensitivity = v.beatDetectionSensitivity,
-                transitionDurationSec = v.transitionDurationSec,
-                autoSwitchEnabled = v.autoSwitchEnabled,
-                autoSwitchIntervalSec = v.autoSwitchIntervalSec,
-                activeMilkDropPresetId = v.activePreset?.id
+    private fun persistVisualizerState(immediate: Boolean = false) {
+        visualizerPersistJob?.cancel()
+        val writeSnapshot: suspend () -> Unit = {
+            val v = milkDropEngine.visualizerState.value
+            settingsRepository.saveVisualizerSettings(
+                PersistedVisualizerSettings(
+                    enabled = v.enabled,
+                    targetFps = v.targetFps,
+                    quality = v.quality,
+                    brightness = v.brightness,
+                    audioSensitivity = v.audioSensitivity,
+                    beatSensitivity = v.beatDetectionSensitivity,
+                    transitionDurationSec = v.transitionDurationSec,
+                    autoSwitchEnabled = v.autoSwitchEnabled,
+                    autoSwitchIntervalSec = v.autoSwitchIntervalSec,
+                    activeMilkDropPresetId = v.activePreset?.id
+                )
             )
-        )
+        }
+        if (immediate) {
+            visualizerPersistJob = repoScope.launch { writeSnapshot() }
+        } else {
+            visualizerPersistJob = repoScope.launch {
+                delay(PERSIST_DEBOUNCE_MS)
+                writeSnapshot()
+            }
+        }
     }
 
     private fun restartAutoSwitchTimerIfNeeded() {
         autoSwitchJob?.cancel()
         val state = milkDropEngine.visualizerState.value
-        if (!state.enabled || !state.autoSwitchEnabled) return
+        if (!state.enabled || !state.autoSwitchEnabled || !isVisualizerSurfaceActive) return
         autoSwitchJob = repoScope.launch {
             while (isActive) {
                 val intervalMs = milkDropEngine.visualizerState.value.autoSwitchIntervalSec
                     .coerceIn(5, 120) * 1000L
                 delay(intervalMs)
                 val current = milkDropEngine.visualizerState.value
-                if (current.enabled && current.autoSwitchEnabled && current.availablePresets.size > 1) {
+                if (current.enabled && current.autoSwitchEnabled && isVisualizerSurfaceActive && current.availablePresets.size > 1) {
                     try {
                         nextMilkDropPreset()
                     } catch (ce: CancellationException) {
