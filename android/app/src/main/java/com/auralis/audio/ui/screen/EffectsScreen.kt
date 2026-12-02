@@ -38,12 +38,11 @@ import com.auralis.audio.domain.model.AudioEffectsState
 import com.auralis.audio.domain.model.CompressorDetectorMode
 import com.auralis.audio.domain.model.ControlMode
 import com.auralis.audio.domain.model.EffectPreset
-import com.auralis.audio.domain.model.ModuleStatus
 import com.auralis.audio.domain.model.ReverbPreset
 import com.auralis.audio.ui.components.ControlModeSelector
-import com.auralis.audio.ui.components.FoundationNoticeBanner
 import com.auralis.audio.ui.components.RotaryKnob
 import com.auralis.audio.ui.components.SectionSurfaceCard
+import com.auralis.audio.ui.components.StudioStatusHeader
 import com.auralis.audio.ui.viewmodel.AuralisUiState
 import kotlin.math.roundToInt
 
@@ -87,16 +86,21 @@ fun EffectsScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        FoundationNoticeBanner(
-            moduleTitle = "Audio Effects Engine",
-            status = if (fx.isDspEngineActive) ModuleStatus.FOUNDATION_READY else ModuleStatus.INTERFACE_DEFINED,
-            detail = if (fx.isDspEngineActive) {
-                "AuralisEffectsAudioProcessor executes real-time PCM Preamp, Bass/Treble shelves, " +
-                    "M/S Stereo Matrix, Crossfeed, Soft-Knee Compressor, Schroeder Reverb, Limiter, and Output Gain " +
-                    "after the EQ stage in Media3."
+        StudioStatusHeader(
+            title = "Audio Effects Rack",
+            subtitle = if (fx.effectsMasterEnabled) {
+                "Preamp, tone shelves, M/S stereo matrix, crossfeed, dynamics, reverb & limiter"
             } else {
-                "Real-time PCM Effects AudioProcessor is ready; awaiting Media3 playback session attachment."
-            }
+                "Master effects rack is currently bypassed"
+            },
+            badgeText = if (fx.effectsMasterEnabled && fx.isDspEngineActive) {
+                "Active"
+            } else if (fx.effectsMasterEnabled) {
+                "Ready"
+            } else {
+                "Bypassed"
+            },
+            isActive = fx.effectsMasterEnabled
         )
 
         SectionSurfaceCard {

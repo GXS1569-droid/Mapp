@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.auralis.audio.domain.model.AccentColorPreset
 import com.auralis.audio.domain.model.AppSettings
 import com.auralis.audio.domain.model.AudioOutputRouting
 import com.auralis.audio.domain.model.ControlMode
@@ -44,6 +45,8 @@ class UserPreferencesDataStore(private val context: Context) {
         val REPLAY_GAIN_ENABLED = booleanPreferencesKey("replay_gain_enabled")
         val KEEP_SCREEN_ON_VISUALIZER = booleanPreferencesKey("keep_screen_on_visualizer")
         val BLURRED_NOW_PLAYING_BG = booleanPreferencesKey("blurred_now_playing_bg")
+        val DYNAMIC_ACCENT_ENABLED = booleanPreferencesKey("dynamic_accent_enabled")
+        val MANUAL_ACCENT_PRESET = stringPreferencesKey("manual_accent_preset")
         val OUTPUT_ROUTING = stringPreferencesKey("output_routing")
         val ACTIVE_PRESET_ID = stringPreferencesKey("active_preset_id")
         val EQUALIZER_SNAPSHOT = stringPreferencesKey("equalizer_snapshot")
@@ -113,7 +116,7 @@ class UserPreferencesDataStore(private val context: Context) {
         AppSettings(
             themePreference = prefs[Keys.THEME_PREFERENCE]
                 ?.let { runCatching { ThemePreference.valueOf(it) }.getOrNull() }
-                ?: ThemePreference.SYSTEM,
+                ?: ThemePreference.DARK,
             controlMode = prefs[Keys.CONTROL_MODE]
                 ?.let { runCatching { ControlMode.valueOf(it) }.getOrNull() }
                 ?: ControlMode.BASIC,
@@ -121,6 +124,10 @@ class UserPreferencesDataStore(private val context: Context) {
             replayGainEnabled = prefs[Keys.REPLAY_GAIN_ENABLED] ?: false,
             keepScreenOnVisualizer = prefs[Keys.KEEP_SCREEN_ON_VISUALIZER] ?: true,
             blurredNowPlayingBackground = prefs[Keys.BLURRED_NOW_PLAYING_BG] ?: true,
+            dynamicAccentEnabled = prefs[Keys.DYNAMIC_ACCENT_ENABLED] ?: true,
+            manualAccentPreset = prefs[Keys.MANUAL_ACCENT_PRESET]
+                ?.let { runCatching { AccentColorPreset.valueOf(it) }.getOrNull() }
+                ?: AccentColorPreset.CYAN,
             outputRouting = prefs[Keys.OUTPUT_ROUTING]
                 ?.let { runCatching { AudioOutputRouting.valueOf(it) }.getOrNull() }
                 ?: AudioOutputRouting.AUTO,
@@ -161,6 +168,18 @@ class UserPreferencesDataStore(private val context: Context) {
     suspend fun setBlurredNowPlayingBackground(enabled: Boolean) {
         context.auralisPreferencesDataStore.edit { prefs ->
             prefs[Keys.BLURRED_NOW_PLAYING_BG] = enabled
+        }
+    }
+
+    suspend fun setDynamicAccentEnabled(enabled: Boolean) {
+        context.auralisPreferencesDataStore.edit { prefs ->
+            prefs[Keys.DYNAMIC_ACCENT_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setManualAccentPreset(preset: AccentColorPreset) {
+        context.auralisPreferencesDataStore.edit { prefs ->
+            prefs[Keys.MANUAL_ACCENT_PRESET] = preset.name
         }
     }
 

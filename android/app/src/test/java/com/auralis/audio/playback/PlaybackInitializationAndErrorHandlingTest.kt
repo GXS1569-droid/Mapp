@@ -381,4 +381,27 @@ class PlaybackInitializationAndErrorHandlingTest {
         assertNull(initial.errorMessage)
         assertFalse(initial.isPlaying)
     }
+
+    @Test
+    fun trackLyricsLoaderStripsLrcTimestampsAndTagsCleanly() {
+        val sampleLrc = """
+            [ar:Auralis Artist]
+            [ti:Neon Horizon]
+            [00:12.40]First line in dark space
+            [00:18.05][01:02.10]Chorus line repeated
+            
+            [au:Ignored metadata]
+            Plain text closing line
+        """.trimIndent()
+
+        val lines = TrackLyricsLoader.parseLyricsText(sampleLrc)
+        assertEquals(
+            listOf(
+                "First line in dark space",
+                "Chorus line repeated",
+                "Plain text closing line"
+            ),
+            lines
+        )
+    }
 }

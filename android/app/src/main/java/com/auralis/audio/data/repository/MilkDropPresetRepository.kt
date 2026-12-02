@@ -69,18 +69,8 @@ class MilkDropPresetRepository(
             val rawText = if (preset.isBuiltIn) {
                 BuiltInMilkDropPresets.entries.find { it.id == preset.id }?.rawMilk
             } else {
-                val localFile = preset.localCopyPath?.let(::File)?.takeIf { it.exists() && it.canRead() }
-                if (localFile != null) {
-                    localFile.readText(Charsets.UTF_8)
-                } else {
-                    preset.sourceUri?.let { uriStr ->
-                        runCatching {
-                            appContext.contentResolver.openInputStream(Uri.parse(uriStr))?.use { stream ->
-                                stream.readBytes().toString(Charsets.UTF_8)
-                            }
-                        }.getOrNull()
-                    }
-                }
+                val rawBytes = valOrNullBytes(preset)
+                rawBytes?.let(::decodePresetBytes)
             } ?: return@withContext null
 
             MilkDropPresetParser.parse(
@@ -90,11 +80,48 @@ class MilkDropPresetRepository(
             )
         }
 
+    private fun valOrNullBytes(preset: MilkDropPresetInfo): ByteArray? {
+        val localFile = preset.localCopyPath?.let(::File)?.takeIf { it.exists() && it.canRead() }
+        if (localFile != null) {
+            return runCatching { localFile.readBytes() }.getOrNull()
+        }
+        return preset.sourceUri?.let { uriStr ->
+            runCatching {
+                appContext.contentResolver.openInputStream(Uri.parse(uriStr))?.use { it.readBytes() }
+            }.getOrNull()
+        }
+    }
+
+    private fun decodePresetBytes(bytes: ByteArray): String {
+        return try {
+            Charsets.UTF_8.newDecoder()
+                .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+                .decode(java.nio.ByteBuffer.wrap(bytes))
+                .toString()
+        } catch (_: CharacterCodingException) {
+            bytes.toString(Charset.forName("ISO-8859-1"))
+        }
+    }
+
+    suspend fun inspectCompatibilityNotes(preset: MilkDropPresetInfo): List<String> =
+        withContext(Dispatchers.IO) {
+            val parsed = readParsedPreset(preset) ?: return@withContext emptyList()
+            buildList {
+                parsed.partialFeatures.forEach { add("Partial fallback: $it") }
+                parsed.unsupportedFeatures.forEach { add("Unsupported: $it") }
+                if (parsed.missingTextureRefs.isNotEmpty()) {
+                    add("Missing textures: ${parsed.missingTextureRefs.joinToString(", ")}")
+                }
+            }
+        }
+
     suspend fun importMilkDropFiles(uris: List<Uri>): MilkDropImportSummary =
         withContext(Dispatchers.IO) {
             var imported = 0
             var partial = 0
             var skipped = 0
+            val errors = mutableListOf<String>()
             val entities = mutableListOf<MilkDropPresetEntity>()
 
             for (uri in uris) {
@@ -108,21 +135,25 @@ class MilkDropPresetRepository(
                 val lower = fileName.lowercase()
                 if (!lower.endsWith(".milk") && !lower.endsWith(".txt")) {
                     skipped++
+                    if (errors.size < 8) errors.add("$fileName: expected .milk or .txt file")
                     continue
                 }
-                val batch = importUriPresets(
+                val outcome = importUriPresets(
                     uri = uri,
                     fileName = fileName,
                     collectionName = "Imported Files",
                     relativePath = fileName
                 )
-                if (batch.isEmpty()) {
+                if (outcome.presets.isEmpty()) {
                     skipped++
+                    if (errors.size < 8) {
+                        errors.add("$fileName: ${outcome.errorReason ?: "invalid or empty preset"}")
+                    }
                 } else {
-                    for (outcome in batch) {
-                        entities.add(outcome)
+                    for (entity in outcome.presets) {
+                        entities.add(entity)
                         imported++
-                        if (outcome.compatibility == MilkDropCompatibilityStatus.PARTIAL_SHADER_FALLBACK.name) {
+                        if (entity.compatibility == MilkDropCompatibilityStatus.PARTIAL_SHADER_FALLBACK.name) {
                             partial++
                         }
                     }
@@ -133,7 +164,7 @@ class MilkDropPresetRepository(
                 dao.upsertAll(entities)
             }
 
-            buildSummary(imported, partial, skipped)
+            buildSummary(imported, partial, skipped, errors)
         }
 
     suspend fun importMilkDropFolder(treeUri: Uri): MilkDropImportSummary =
@@ -147,13 +178,15 @@ class MilkDropPresetRepository(
             val root = DocumentFile.fromTreeUri(appContext, treeUri)
                 ?: return@withContext MilkDropImportSummary(
                     skippedCount = 1,
-                    message = "Unable to open selected folder."
+                    message = "Unable to open selected folder.",
+                    errorDetails = listOf("Selected SAF tree URI could not be opened or permission was denied.")
                 )
 
             val rootName = root.name?.ifBlank { null } ?: "Imported Folder"
             var imported = 0
             var partial = 0
             var skipped = 0
+            val errors = mutableListOf<String>()
             val entities = mutableListOf<MilkDropPresetEntity>()
 
             fun traverse(dir: DocumentFile, currentPath: String, collection: String) {
@@ -167,16 +200,19 @@ class MilkDropPresetRepository(
                         val lower = name.lowercase()
                         if (!lower.endsWith(".milk") && !lower.endsWith(".txt")) continue
                         val relPath = if (currentPath.isEmpty()) name else "$currentPath/$name"
-                        val batch = importUriPresets(
+                        val outcome = importUriPresets(
                             uri = child.uri,
                             fileName = name,
                             collectionName = collection,
                             relativePath = relPath
                         )
-                        if (batch.isEmpty()) {
+                        if (outcome.presets.isEmpty()) {
                             skipped++
+                            if (errors.size < 8) {
+                                errors.add("$relPath: ${outcome.errorReason ?: "invalid or empty preset"}")
+                            }
                         } else {
-                            for (entity in batch) {
+                            for (entity in outcome.presets) {
                                 entities.add(entity)
                                 imported++
                                 if (entity.compatibility == MilkDropCompatibilityStatus.PARTIAL_SHADER_FALLBACK.name) {
@@ -194,27 +230,38 @@ class MilkDropPresetRepository(
                 dao.upsertAll(entities)
             }
 
-            buildSummary(imported, partial, skipped)
+            buildSummary(imported, partial, skipped, errors)
         }
+
+    private data class ImportUriOutcome(
+        val presets: List<MilkDropPresetEntity>,
+        val errorReason: String? = null
+    )
 
     private fun importUriPresets(
         uri: Uri,
         fileName: String,
         collectionName: String,
         relativePath: String
-    ): List<MilkDropPresetEntity> {
+    ): ImportUriOutcome {
         val rawBytes = runCatching {
             appContext.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-        }.getOrNull() ?: return emptyList()
+        }.getOrNull() ?: return ImportUriOutcome(emptyList(), "could not read file stream")
 
-        if (rawBytes.isEmpty() || rawBytes.size > 8 * 1024 * 1024) {
-            return emptyList()
+        if (rawBytes.isEmpty()) {
+            return ImportUriOutcome(emptyList(), "file is empty")
+        }
+        if (rawBytes.size > 8 * 1024 * 1024) {
+            return ImportUriOutcome(emptyList(), "exceeds 8 MB size limit")
         }
 
         // Preserve original file contents verbatim; decode ISO-8859-1 lossless 1:1 byte-to-char view
         val isoCharset = Charset.forName("ISO-8859-1")
         val rawText = rawBytes.toString(isoCharset)
         val entries = MilkDropCollectionSplitter.split(rawText, fileName)
+        if (entries.isEmpty()) {
+            return ImportUriOutcome(emptyList(), "no preset entries found")
+        }
         val result = mutableListOf<MilkDropPresetEntity>()
 
         for (entry in entries) {
@@ -264,7 +311,11 @@ class MilkDropPresetRepository(
             )
         }
 
-        return result
+        return if (result.isEmpty()) {
+            ImportUriOutcome(emptyList(), "no valid MilkDrop parameters or equations found")
+        } else {
+            ImportUriOutcome(result)
+        }
     }
 
     suspend fun toggleFavorite(presetId: String) {
@@ -302,7 +353,12 @@ class MilkDropPresetRepository(
         return digest.take(8).joinToString("") { "%02x".format(it) }
     }
 
-    private fun buildSummary(imported: Int, partial: Int, skipped: Int): MilkDropImportSummary {
+    private fun buildSummary(
+        imported: Int,
+        partial: Int,
+        skipped: Int,
+        errors: List<String> = emptyList()
+    ): MilkDropImportSummary {
         val msg = buildString {
             append("Imported $imported .milk preset")
             if (imported != 1) append('s')
@@ -313,7 +369,8 @@ class MilkDropPresetRepository(
             importedCount = imported,
             partialCount = partial,
             skippedCount = skipped,
-            message = msg
+            message = msg,
+            errorDetails = errors
         )
     }
 }

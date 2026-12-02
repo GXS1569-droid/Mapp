@@ -113,14 +113,16 @@ class AudioSpectrumAnalyzer {
 
     /**
      * Reads the latest 512 stereo samples, computes the FFT, and returns normalized MilkDrop
-     * frequency bands (`bass`, `mid`, `treb`, `*_att`) + RMS level.
+     * frequency bands (`bass`, `mid`, `treb`, `*_att`) + RMS level, optionally filling
+     * [outSpectrum] with normalized FFT bin amplitudes for spectrum custom waves.
      */
     fun analyzeFrame(
         audioSensitivity: Float,
         beatSensitivity: Float,
         outWaveformL: FloatArray,
         outWaveformR: FloatArray,
-        staleTimeoutMs: Long = 220L
+        staleTimeoutMs: Long = 220L,
+        outSpectrum: FloatArray? = null
     ): AudioAnalysisFrame {
         val now = System.currentTimeMillis()
         val isRecent = lastSubmittedTimeMs > 0L && (now - lastSubmittedTimeMs) <= staleTimeoutMs
@@ -136,6 +138,7 @@ class AudioSpectrumAnalyzer {
             trebAtt *= 0.90f
             outWaveformL.fill(0f)
             outWaveformR.fill(0f)
+            outSpectrum?.fill(0f)
             return AudioAnalysisFrame(
                 bass = smoothedBass,
                 mid = smoothedMid,
@@ -178,11 +181,19 @@ class AudioSpectrumAnalyzer {
         var trebAccum = 0f
         var trebBins = 0
 
+        val gain = audioSensitivity.coerceIn(0.2f, 2.5f)
+        val beatGain = beatSensitivity.coerceIn(0.2f, 2.5f)
         val half = FFT_SIZE / 2
         val scale = 2.0f / FFT_SIZE.toFloat()
+        if (outSpectrum != null && outSpectrum.isNotEmpty()) {
+            outSpectrum[0] = 0f
+        }
         for (k in 1 until half) {
             val mag = hypot(fftReal[k], fftImag[k]) * scale
             spectrumMagnitudes[k] = mag
+            if (outSpectrum != null && k < outSpectrum.size) {
+                outSpectrum[k] = (ln(1f + mag * 14.0f * gain) / 2.2f).coerceIn(0f, 1.5f)
+            }
             val freq = k * binHz
             when {
                 freq < 250f -> {
@@ -199,9 +210,6 @@ class AudioSpectrumAnalyzer {
                 }
             }
         }
-
-        val gain = audioSensitivity.coerceIn(0.2f, 2.5f)
-        val beatGain = beatSensitivity.coerceIn(0.2f, 2.5f)
 
         val rawBass = compressEnergy((bassAccum / max(1, bassBins)) * 7.5f * gain * beatGain)
         val rawMid = compressEnergy((midAccum / max(1, midBins)) * 11.0f * gain)

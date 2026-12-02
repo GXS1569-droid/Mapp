@@ -3,6 +3,7 @@ package com.auralis.audio.data.repository
 import com.auralis.audio.data.local.db.PresetMapper
 import com.auralis.audio.data.local.preferences.PersistedVisualizerSettings
 import com.auralis.audio.data.local.preferences.UserPreferencesDataStore
+import com.auralis.audio.domain.model.AccentColorPreset
 import com.auralis.audio.domain.model.AppSettings
 import com.auralis.audio.domain.model.AudioEffectsState
 import com.auralis.audio.domain.model.AudioOutputRouting
@@ -34,6 +35,12 @@ class SettingsRepository(
 
     suspend fun setBlurredNowPlayingBackground(enabled: Boolean) =
         dataStore.setBlurredNowPlayingBackground(enabled)
+
+    suspend fun setDynamicAccentEnabled(enabled: Boolean) =
+        dataStore.setDynamicAccentEnabled(enabled)
+
+    suspend fun setManualAccentPreset(preset: AccentColorPreset) =
+        dataStore.setManualAccentPreset(preset)
 
     suspend fun setOutputRouting(routing: AudioOutputRouting) =
         dataStore.setOutputRouting(routing)

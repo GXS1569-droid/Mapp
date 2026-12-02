@@ -39,7 +39,8 @@ data class MilkDropImportSummary(
     val importedCount: Int = 0,
     val partialCount: Int = 0,
     val skippedCount: Int = 0,
-    val message: String = ""
+    val message: String = "",
+    val errorDetails: List<String> = emptyList()
 )
 
 data class VisualizerState(

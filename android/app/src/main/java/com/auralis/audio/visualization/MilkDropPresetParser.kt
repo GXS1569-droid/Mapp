@@ -1,12 +1,25 @@
 package com.auralis.audio.visualization
 
 import com.auralis.audio.domain.model.MilkDropCompatibilityStatus
+import kotlin.math.roundToInt
 
 data class ExtractedMilkDropEntry(
     val fileName: String,
     val fallbackName: String,
     val rawMilk: String,
     val fromContainer: Boolean
+)
+
+data class MilkDropShaderCompositeHints(
+    val hasMirrorX: Boolean = false,
+    val hasEdgeGlow: Boolean = false,
+    val edgeGain: Float = 1.0f,
+    val hasKaleidoscope: Boolean = false,
+    val kaleidoscopeFins: Int = 0,
+    val desaturateAmount: Float = 0.0f,
+    val outputMultiplier: Float = 1.0f,
+    val outputBias: Float = 0.0f,
+    val swizzleBgr: Boolean = false
 )
 
 object MilkDropCollectionSplitter {
@@ -19,14 +32,15 @@ object MilkDropCollectionSplitter {
      * while preserving every preset's original text, equations, and shaders verbatim.
      */
     fun split(rawContent: String, sourceFileName: String = "preset.milk"): List<ExtractedMilkDropEntry> {
-        if (rawContent.isBlank()) return emptyList()
+        val normalizedContent = rawContent.removePrefix("\uFEFF")
+        if (normalizedContent.isBlank()) return emptyList()
 
         val extracted = mutableListOf<ExtractedMilkDropEntry>()
         var currentFileName: String? = null
         val buffer = mutableListOf<String>()
         var sawMarker = false
 
-        for (line in rawContent.lineSequence()) {
+        for (line in normalizedContent.lineSequence()) {
             val trimmed = line.trim()
             val beginMatch = beginRegex.matchEntire(trimmed)
             if (beginMatch != null) {
@@ -91,7 +105,7 @@ object MilkDropCollectionSplitter {
             ExtractedMilkDropEntry(
                 fileName = sourceFileName,
                 fallbackName = fallback,
-                rawMilk = rawContent,
+                rawMilk = normalizedContent,
                 fromContainer = false
             )
         )
@@ -142,6 +156,7 @@ data class ParsedCustomShape(
     val borderG: Float = 1f,
     val borderB: Float = 1f,
     val borderA: Float = 0f,
+    val initEquations: List<String> = emptyList(),
     val perFrameEquations: List<String> = emptyList()
 )
 
@@ -159,6 +174,9 @@ data class ParsedMilkDropPreset(
     val modWaveAlphaByVolume: Boolean = false,
     val modWaveAlphaStart: Float = 0.75f,
     val modWaveAlphaEnd: Float = 0.95f,
+    val maximizeWaveColor: Boolean = false,
+    val waveParam: Float = 0.0f,
+    val waveSmoothing: Float = 0.75f,
     val waveR: Float = 0.34f,
     val waveG: Float = 0.80f,
     val waveB: Float = 0.95f,
@@ -166,6 +184,7 @@ data class ParsedMilkDropPreset(
     val waveY: Float = 0.5f,
     val warpAnimSpeed: Float = 1.0f,
     val warpScale: Float = 1.33f,
+    val zoomExp: Float = 1.0f,
     val zoom: Float = 1.01f,
     val rot: Float = 0.0f,
     val cx: Float = 0.5f,
@@ -175,6 +194,7 @@ data class ParsedMilkDropPreset(
     val warp: Float = 0.01f,
     val sx: Float = 1.0f,
     val sy: Float = 1.0f,
+    val texWrap: Boolean = true,
     val darkenCenter: Boolean = false,
     val brighten: Boolean = false,
     val darken: Boolean = false,
@@ -183,8 +203,24 @@ data class ParsedMilkDropPreset(
     val videoEchoAlpha: Float = 0.0f,
     val videoEchoZoom: Float = 1.0f,
     val videoEchoOrientation: Int = 0,
+    val motionVectorsX: Float = 12.0f,
+    val motionVectorsY: Float = 9.0f,
+    val mvDx: Float = 0.0f,
+    val mvDy: Float = 0.0f,
+    val mvL: Float = 0.9f,
+    val mvR: Float = 1.0f,
+    val mvG: Float = 1.0f,
+    val mvB: Float = 1.0f,
     val motionVectorsAlpha: Float = 0.0f,
+    val obSize: Float = 0.01f,
+    val obR: Float = 0.0f,
+    val obG: Float = 0.0f,
+    val obB: Float = 0.0f,
     val outerBorderAlpha: Float = 0.0f,
+    val ibSize: Float = 0.01f,
+    val ibR: Float = 0.25f,
+    val ibG: Float = 0.25f,
+    val ibB: Float = 0.25f,
     val innerBorderAlpha: Float = 0.0f,
     val initEquations: List<String> = emptyList(),
     val perFrameEquations: List<String> = emptyList(),
@@ -195,6 +231,7 @@ data class ParsedMilkDropPreset(
     val customShapes: List<ParsedCustomShape> = emptyList(),
     val hasHlslShaders: Boolean = false,
     val hasPerPixelEquations: Boolean = false,
+    val shaderHints: MilkDropShaderCompositeHints = MilkDropShaderCompositeHints(),
     val missingTextureRefs: List<String> = emptyList(),
     val supportedFeatures: List<String> = emptyList(),
     val partialFeatures: List<String> = emptyList(),
@@ -205,30 +242,61 @@ data class ParsedMilkDropPreset(
 
 object MilkDropPresetParser {
 
-    private val waveEqRegex = Regex("""^wave_([0-3])_(init|per_frame|per_point)(\d+)$""")
-    private val shapeEqRegex = Regex("""^shape_([0-3])_per_frame(\d+)$""")
+    private val waveEqRegex = Regex("""^wave_([0-3])_(init|per_frame|per_point)_?(\d+)$""")
+    private val shapeEqRegex = Regex("""^shape_([0-3])_(init|per_frame)_?(\d+)$""")
     private val samplerRegex = Regex("""sampler_([A-Za-z0-9_]+)""")
     private val blurRegex = Regex("""GetBlur[123]\s*\(""", RegexOption.IGNORE_CASE)
     private val mvAlphaAssignRegex = Regex("""\bmv_a\s*=""")
+
+    private fun parseFloatFlex(raw: String?, def: Float): Float {
+        if (raw == null) return def
+        val cleaned = raw.trim()
+        if (cleaned.isEmpty()) return def
+        val parsed = cleaned.toDoubleOrNull() ?: return def
+        return if (parsed.isFinite()) parsed.toFloat() else def
+    }
+
+    private fun parseIntFlex(raw: String?, def: Int): Int {
+        if (raw == null) return def
+        val cleaned = raw.trim()
+        if (cleaned.isEmpty()) return def
+        val parsed = cleaned.toDoubleOrNull() ?: return def
+        return if (parsed.isFinite()) parsed.roundToInt() else def
+    }
+
+    private fun parseBoolFlex(raw: String?, def: Boolean = false): Boolean {
+        if (raw == null) return def
+        val cleaned = raw.trim().lowercase()
+        if (cleaned == "true") return true
+        if (cleaned == "false") return false
+        val num = cleaned.toDoubleOrNull() ?: return def
+        return num.isFinite() && kotlin.math.abs(num) >= 0.5
+    }
 
     fun parse(
         rawContent: String,
         fallbackName: String = "Imported Preset",
         fallbackAuthor: String = "Unknown"
     ): ParsedMilkDropPreset? {
-        if (rawContent.isBlank()) return null
+        val stripped = rawContent.removePrefix("\uFEFF")
+        if (stripped.isBlank()) return null
 
-        val lines = rawContent.lineSequence()
+        val lines = stripped.lineSequence()
             .map { it.trim() }
-            .filter { it.isNotEmpty() && !it.startsWith("//") && !it.startsWith("#") }
+            .filter { it.isNotEmpty() && !it.startsWith("//") && !it.startsWith("#") && !it.startsWith(";") }
             .toList()
 
         val hasHeader = lines.any {
             it.startsWith("[preset", ignoreCase = true) ||
+                it.startsWith("MILKDROP_PRESET_VERSION=", ignoreCase = true) ||
                 it.startsWith("fDecay=", ignoreCase = true) ||
+                it.startsWith("fGammaAdj=", ignoreCase = true) ||
                 it.startsWith("zoom=", ignoreCase = true) ||
                 it.startsWith("nWaveMode=", ignoreCase = true) ||
-                it.startsWith("per_frame_", ignoreCase = true)
+                it.startsWith("per_frame_", ignoreCase = true) ||
+                it.startsWith("per_pixel_", ignoreCase = true) ||
+                it.startsWith("wavecode_", ignoreCase = true) ||
+                it.startsWith("shapecode_", ignoreCase = true)
         }
         if (!hasHeader) return null
 
@@ -242,6 +310,7 @@ object MilkDropPresetParser {
         val waveInitEq = Array(4) { mutableListOf<Pair<Int, String>>() }
         val waveFrameEq = Array(4) { mutableListOf<Pair<Int, String>>() }
         val wavePointEq = Array(4) { mutableListOf<Pair<Int, String>>() }
+        val shapeInitEq = Array(4) { mutableListOf<Pair<Int, String>>() }
         val shapeFrameEq = Array(4) { mutableListOf<Pair<Int, String>>() }
 
         val textureRefs = mutableSetOf<String>()
@@ -296,9 +365,13 @@ object MilkDropPresetParser {
                 }
                 shapeMatch != null -> {
                     val sIdx = shapeMatch.groupValues[1].toInt()
-                    val lineNum = shapeMatch.groupValues[2].toIntOrNull() ?: 0
+                    val section = shapeMatch.groupValues[2]
+                    val lineNum = shapeMatch.groupValues[3].toIntOrNull() ?: 0
                     if (value.isNotEmpty()) {
-                        shapeFrameEq[sIdx].add(lineNum to value)
+                        when (section) {
+                            "init" -> shapeInitEq[sIdx].add(lineNum to value)
+                            "per_frame" -> shapeFrameEq[sIdx].add(lineNum to value)
+                        }
                     }
                 }
                 else -> {
@@ -308,23 +381,23 @@ object MilkDropPresetParser {
         }
 
         val customWaves = (0..3).mapNotNull { idx ->
-            val enabled = scalars["wavecode_${idx}_enabled"]?.toFloatOrNull()?.let { it >= 0.5f } ?: false
+            val enabled = parseBoolFlex(scalars["wavecode_${idx}_enabled"], false)
             if (!enabled) return@mapNotNull null
             ParsedCustomWave(
                 index = idx,
                 enabled = true,
-                samples = (scalars["wavecode_${idx}_samples"]?.toIntOrNull() ?: 256).coerceIn(16, 512),
-                sep = (scalars["wavecode_${idx}_sep"]?.toIntOrNull() ?: 0).coerceIn(0, 256),
-                spectrum = (scalars["wavecode_${idx}_bspectrum"]?.toIntOrNull() ?: 0) != 0,
-                useDots = (scalars["wavecode_${idx}_busedots"]?.toIntOrNull() ?: 0) != 0,
-                drawThick = (scalars["wavecode_${idx}_bdrawthick"]?.toIntOrNull() ?: 0) != 0,
-                additive = (scalars["wavecode_${idx}_badditive"]?.toIntOrNull() ?: 0) != 0,
-                scaling = (scalars["wavecode_${idx}_scaling"]?.toFloatOrNull() ?: 1.0f).coerceIn(0.05f, 16.0f),
-                smoothing = (scalars["wavecode_${idx}_smoothing"]?.toFloatOrNull() ?: 0.5f).coerceIn(0f, 0.99f),
-                r = (scalars["wavecode_${idx}_r"]?.toFloatOrNull() ?: 0.9f).coerceIn(0f, 1f),
-                g = (scalars["wavecode_${idx}_g"]?.toFloatOrNull() ?: 0.9f).coerceIn(0f, 1f),
-                b = (scalars["wavecode_${idx}_b"]?.toFloatOrNull() ?: 0.9f).coerceIn(0f, 1f),
-                a = (scalars["wavecode_${idx}_a"]?.toFloatOrNull() ?: 0.8f).coerceIn(0f, 1f),
+                samples = parseIntFlex(scalars["wavecode_${idx}_samples"], 512).coerceIn(2, 1024),
+                sep = parseIntFlex(scalars["wavecode_${idx}_sep"], 0).coerceIn(0, 256),
+                spectrum = parseBoolFlex(scalars["wavecode_${idx}_bspectrum"], false),
+                useDots = parseBoolFlex(scalars["wavecode_${idx}_busedots"], false),
+                drawThick = parseBoolFlex(scalars["wavecode_${idx}_bdrawthick"], false),
+                additive = parseBoolFlex(scalars["wavecode_${idx}_badditive"], false),
+                scaling = parseFloatFlex(scalars["wavecode_${idx}_scaling"], 1.0f),
+                smoothing = parseFloatFlex(scalars["wavecode_${idx}_smoothing"], 0.5f).coerceIn(0f, 0.99f),
+                r = parseFloatFlex(scalars["wavecode_${idx}_r"], 1.0f),
+                g = parseFloatFlex(scalars["wavecode_${idx}_g"], 1.0f),
+                b = parseFloatFlex(scalars["wavecode_${idx}_b"], 1.0f),
+                a = parseFloatFlex(scalars["wavecode_${idx}_a"], 1.0f),
                 initEquations = waveInitEq[idx].sortedBy { it.first }.map { it.second },
                 perFrameEquations = waveFrameEq[idx].sortedBy { it.first }.map { it.second },
                 perPointEquations = wavePointEq[idx].sortedBy { it.first }.map { it.second }
@@ -332,32 +405,33 @@ object MilkDropPresetParser {
         }
 
         val customShapes = (0..3).mapNotNull { idx ->
-            val enabled = scalars["shapecode_${idx}_enabled"]?.toFloatOrNull()?.let { it >= 0.5f } ?: false
+            val enabled = parseBoolFlex(scalars["shapecode_${idx}_enabled"], false)
             if (!enabled) return@mapNotNull null
             ParsedCustomShape(
                 index = idx,
                 enabled = true,
-                sides = (scalars["shapecode_${idx}_sides"]?.toIntOrNull() ?: 16).coerceIn(3, 100),
-                additive = (scalars["shapecode_${idx}_additive"]?.toIntOrNull() ?: 0) != 0,
-                thickOutline = (scalars["shapecode_${idx}_thickoutline"]?.toIntOrNull() ?: 0) != 0,
-                textured = (scalars["shapecode_${idx}_textured"]?.toIntOrNull() ?: 0) != 0,
-                numInst = (scalars["shapecode_${idx}_num_inst"]?.toIntOrNull() ?: 1).coerceIn(1, 64),
-                radius = (scalars["shapecode_${idx}_rad"]?.toFloatOrNull() ?: 0.25f).coerceIn(0.01f, 2.0f),
-                ang = scalars["shapecode_${idx}_ang"]?.toFloatOrNull() ?: 0f,
-                x = (scalars["shapecode_${idx}_x"]?.toFloatOrNull() ?: 0.5f).coerceIn(0f, 1f),
-                y = (scalars["shapecode_${idx}_y"]?.toFloatOrNull() ?: 0.5f).coerceIn(0f, 1f),
-                r = (scalars["shapecode_${idx}_r"]?.toFloatOrNull() ?: 0.3f).coerceIn(0f, 1f),
-                g = (scalars["shapecode_${idx}_g"]?.toFloatOrNull() ?: 0.8f).coerceIn(0f, 1f),
-                b = (scalars["shapecode_${idx}_b"]?.toFloatOrNull() ?: 1.0f).coerceIn(0f, 1f),
-                a = (scalars["shapecode_${idx}_a"]?.toFloatOrNull() ?: 0.6f).coerceIn(0f, 1f),
-                r2 = (scalars["shapecode_${idx}_r2"]?.toFloatOrNull() ?: 0f).coerceIn(0f, 1f),
-                g2 = (scalars["shapecode_${idx}_g2"]?.toFloatOrNull() ?: 0f).coerceIn(0f, 1f),
-                b2 = (scalars["shapecode_${idx}_b2"]?.toFloatOrNull() ?: 0f).coerceIn(0f, 1f),
-                a2 = (scalars["shapecode_${idx}_a2"]?.toFloatOrNull() ?: 0f).coerceIn(0f, 1f),
-                borderR = (scalars["shapecode_${idx}_border_r"]?.toFloatOrNull() ?: 1f).coerceIn(0f, 1f),
-                borderG = (scalars["shapecode_${idx}_border_g"]?.toFloatOrNull() ?: 1f).coerceIn(0f, 1f),
-                borderB = (scalars["shapecode_${idx}_border_b"]?.toFloatOrNull() ?: 1f).coerceIn(0f, 1f),
-                borderA = (scalars["shapecode_${idx}_border_a"]?.toFloatOrNull() ?: 0f).coerceIn(0f, 1f),
+                sides = parseIntFlex(scalars["shapecode_${idx}_sides"], 4).coerceIn(3, 100),
+                additive = parseBoolFlex(scalars["shapecode_${idx}_additive"], false),
+                thickOutline = parseBoolFlex(scalars["shapecode_${idx}_thickoutline"], false),
+                textured = parseBoolFlex(scalars["shapecode_${idx}_textured"], false),
+                numInst = parseIntFlex(scalars["shapecode_${idx}_num_inst"], 1).coerceIn(1, 128),
+                radius = parseFloatFlex(scalars["shapecode_${idx}_rad"], 0.1f),
+                ang = parseFloatFlex(scalars["shapecode_${idx}_ang"], 0f),
+                x = parseFloatFlex(scalars["shapecode_${idx}_x"], 0.5f),
+                y = parseFloatFlex(scalars["shapecode_${idx}_y"], 0.5f),
+                r = parseFloatFlex(scalars["shapecode_${idx}_r"], 1.0f),
+                g = parseFloatFlex(scalars["shapecode_${idx}_g"], 0.0f),
+                b = parseFloatFlex(scalars["shapecode_${idx}_b"], 0.0f),
+                a = parseFloatFlex(scalars["shapecode_${idx}_a"], 1.0f),
+                r2 = parseFloatFlex(scalars["shapecode_${idx}_r2"], 0f),
+                g2 = parseFloatFlex(scalars["shapecode_${idx}_g2"], 1.0f),
+                b2 = parseFloatFlex(scalars["shapecode_${idx}_b2"], 0f),
+                a2 = parseFloatFlex(scalars["shapecode_${idx}_a2"], 0f),
+                borderR = parseFloatFlex(scalars["shapecode_${idx}_border_r"], 1f),
+                borderG = parseFloatFlex(scalars["shapecode_${idx}_border_g"], 1f),
+                borderB = parseFloatFlex(scalars["shapecode_${idx}_border_b"], 1f),
+                borderA = parseFloatFlex(scalars["shapecode_${idx}_border_a"], 0.1f),
+                initEquations = shapeInitEq[idx].sortedBy { it.first }.map { it.second },
                 perFrameEquations = shapeFrameEq[idx].sortedBy { it.first }.map { it.second }
             )
         }
@@ -368,30 +442,62 @@ object MilkDropPresetParser {
         val sortedWarp = warpLines.sortedBy { it.first }.map { it.second }
         val sortedComp = compLines.sortedBy { it.first }.map { it.second }
 
-        val waveMode = (scalars["nwavemode"]?.toIntOrNull() ?: 0).coerceIn(0, 7)
-        val waveDots = (scalars["bwavedots"]?.toIntOrNull() ?: 0) != 0
-        val waveThick = (scalars["bwavethick"]?.toIntOrNull() ?: 0) != 0
-        val additiveWaves = (scalars["badditivewaves"]?.toIntOrNull() ?: 0) != 0
-        val modWaveAlphaByVolume = (scalars["bmodwavealphabyvolume"]?.toIntOrNull() ?: 0) != 0
-        val brighten = (scalars["bbrighten"]?.toIntOrNull() ?: 0) != 0
-        val darken = (scalars["bdarken"]?.toIntOrNull() ?: 0) != 0
-        val videoEchoAlpha = (scalars["fvideoechoalpha"]?.toFloatOrNull() ?: 0f).coerceIn(0f, 1f)
-        val videoEchoZoom = (scalars["fvideoechozoom"]?.toFloatOrNull() ?: 1f).coerceIn(0.25f, 4f)
-        val videoEchoOrientation = (scalars["nvideoechoorientation"]?.toIntOrNull() ?: 0).coerceIn(0, 3)
-        val mvAlpha = (scalars["mv_a"]?.toFloatOrNull() ?: 0f).coerceIn(0f, 1f)
-        val obAlpha = (scalars["ob_a"]?.toFloatOrNull() ?: 0f).coerceIn(0f, 1f)
-        val ibAlpha = (scalars["ib_a"]?.toFloatOrNull() ?: 0f).coerceIn(0f, 1f)
+        val waveMode = parseIntFlex(scalars["nwavemode"], 0).coerceIn(0, 7)
+        val waveDots = parseBoolFlex(scalars["bwavedots"], false)
+        val waveThick = parseBoolFlex(scalars["bwavethick"], false)
+        val additiveWaves = parseBoolFlex(scalars["badditivewaves"], false)
+        val modWaveAlphaByVolume = parseBoolFlex(scalars["bmodwavealphabyvolume"], false)
+        val maximizeWaveColor = parseBoolFlex(scalars["bmaximizewavecolor"], false)
+        val texWrap = parseBoolFlex(scalars["btexwrap"], true)
+        val darkenCenter = parseBoolFlex(scalars["bdarkencenter"], false)
+        val brighten = parseBoolFlex(scalars["bbrighten"], false)
+        val darken = parseBoolFlex(scalars["bdarken"], false)
+        val invert = parseBoolFlex(scalars["binvert"], false)
+        val solarize = parseBoolFlex(scalars["bsolarize"], false)
+
+        val videoEchoAlpha = parseFloatFlex(scalars["fvideoechoalpha"], 0f)
+        val videoEchoZoom = parseFloatFlex(scalars["fvideoechozoom"], 1f)
+        val videoEchoOrientation = parseIntFlex(scalars["nvideoechoorientation"], 0).coerceIn(0, 3)
+
+        val motionVectorsX = parseFloatFlex(scalars["nmotionvectorsx"], 12f)
+        val motionVectorsY = parseFloatFlex(scalars["nmotionvectorsy"], 9f)
+        val mvDx = parseFloatFlex(scalars["mv_dx"], 0f)
+        val mvDy = parseFloatFlex(scalars["mv_dy"], 0f)
+        val mvL = parseFloatFlex(scalars["mv_l"], 0.9f)
+        val mvR = parseFloatFlex(scalars["mv_r"], 1f)
+        val mvG = parseFloatFlex(scalars["mv_g"], 1f)
+        val mvB = parseFloatFlex(scalars["mv_b"], 1f)
+        val mvAlpha = parseFloatFlex(scalars["mv_a"], 0f)
+
+        val obSize = parseFloatFlex(scalars["ob_size"], 0.01f)
+        val obR = parseFloatFlex(scalars["ob_r"], 0f)
+        val obG = parseFloatFlex(scalars["ob_g"], 0f)
+        val obB = parseFloatFlex(scalars["ob_b"], 0f)
+        val obAlpha = parseFloatFlex(scalars["ob_a"], 0f)
+
+        val ibSize = parseFloatFlex(scalars["ib_size"], 0.01f)
+        val ibR = parseFloatFlex(scalars["ib_r"], 0.25f)
+        val ibG = parseFloatFlex(scalars["ib_g"], 0.25f)
+        val ibB = parseFloatFlex(scalars["ib_b"], 0.25f)
+        val ibAlpha = parseFloatFlex(scalars["ib_a"], 0f)
 
         val usesMotionVectors = mvAlpha > 0.001f || sortedFrame.any { mvAlphaAssignRegex.containsMatchIn(it.lowercase()) }
         val hasTexturedShapes = customShapes.any { it.textured }
         val hasCustomWaveEq = customWaves.any {
             it.initEquations.isNotEmpty() || it.perFrameEquations.isNotEmpty() || it.perPointEquations.isNotEmpty()
         }
-        val hasCustomShapeEq = customShapes.any { it.perFrameEquations.isNotEmpty() }
+        val hasCustomShapeEq = customShapes.any {
+            it.initEquations.isNotEmpty() || it.perFrameEquations.isNotEmpty()
+        }
 
-        val supportedFeatures = mutableListOf("Core warp/zoom/rot/decay feedback & color grading")
+        val shaderHints = extractShaderHints(sortedWarp, sortedComp)
+
+        val supportedFeatures = mutableListOf("Core warp/zoom/rot/decay feedback & single-pass color grading")
         if (sortedFrame.isNotEmpty() || sortedInit.isNotEmpty()) {
             supportedFeatures.add("Per-frame EEL equations (${sortedFrame.size} frame, ${sortedInit.size} init)")
+        }
+        if (sortedPixel.isNotEmpty()) {
+            supportedFeatures.add("Per-pixel EEL equations (${sortedPixel.size} lines) on deformed warp mesh")
         }
         supportedFeatures.add(
             buildString {
@@ -409,8 +515,26 @@ object MilkDropPresetParser {
         }
         if (customShapes.isNotEmpty()) {
             supportedFeatures.add(
-                "Custom shapes (${customShapes.size} active${if (hasCustomShapeEq) " with per-frame EEL" else ""})"
+                "Custom shapes (${customShapes.size} active${if (hasCustomShapeEq) " with init/per-frame EEL" else ""})"
             )
+        }
+        if (videoEchoAlpha > 0.001f) {
+            supportedFeatures.add("Video echo overlay (alpha=${String.format("%.2f", videoEchoAlpha)}, orientation=$videoEchoOrientation)")
+        }
+        if (usesMotionVectors) {
+            supportedFeatures.add("Motion vectors overlay")
+        }
+        if (obAlpha > 0.001f || ibAlpha > 0.001f) {
+            supportedFeatures.add("Outer/inner preset borders")
+        }
+        if (brighten || darken || invert || solarize) {
+            val activeMods = buildList {
+                if (brighten) add("brighten")
+                if (darken) add("darken")
+                if (invert) add("invert")
+                if (solarize) add("solarize")
+            }.joinToString(", ")
+            supportedFeatures.add("Post-process color modes ($activeMods)")
         }
 
         val partialFeatures = mutableListOf<String>()
@@ -418,39 +542,21 @@ object MilkDropPresetParser {
             partialFeatures.add("HLSL warp_ PS2 shader (${sortedWarp.size} lines) -> GLSL ES feedback warp approximation")
         }
         if (sortedComp.isNotEmpty()) {
-            partialFeatures.add("HLSL comp_ PS2 shader (${sortedComp.size} lines) -> standard gamma/composite fallback")
-        }
-        if (sortedPixel.isNotEmpty()) {
-            partialFeatures.add("Per-pixel equations (${sortedPixel.size} lines) -> uniform radial warp approximation")
+            partialFeatures.add("HLSL comp_ PS2 shader (${sortedComp.size} lines) -> composite shader fallback")
         }
         if (hasTexturedShapes) {
-            partialFeatures.add("Textured custom shapes (shapecode_textured=1) -> untextured outline fallback")
-        }
-        if (darken) {
-            partialFeatures.add("bDarken=1 -> approximated via gamma/decay scaling")
+            partialFeatures.add("Textured custom shapes (shapecode_textured=1) -> untextured gradient fill/outline fallback")
         }
 
         val unsupportedFeatures = mutableListOf<String>()
         if ("GetBlur" in shaderBuiltinRefs) {
-            unsupportedFeatures.add("Multi-tap shader blur (GetBlur1/GetBlur2) unavailable in feedback fallback")
+            unsupportedFeatures.add("Full multi-pass HLSL blur pyramid (GetBlur1/GetBlur2/GetBlur3)")
         }
         if ("sampler_noise" in shaderBuiltinRefs) {
-            unsupportedFeatures.add("HLSL noise samplers (sampler_noise_lq/mq/hq) ignored without HLSL transpiler")
+            unsupportedFeatures.add("HLSL noise samplers (sampler_noise_lq/mq/hq) omitted in GLSL fallback")
         }
         if (textureRefs.isNotEmpty()) {
             unsupportedFeatures.add("External preset textures (${textureRefs.joinToString()})")
-        }
-        if (videoEchoAlpha > 0.001f) {
-            unsupportedFeatures.add("Video echo overlay (fVideoEchoAlpha=${String.format("%.2f", videoEchoAlpha)}, orientation=$videoEchoOrientation)")
-        }
-        if (usesMotionVectors) {
-            unsupportedFeatures.add("Motion vectors overlay (mv_a / nMotionVectorsX/Y)")
-        }
-        if (obAlpha > 0.001f || ibAlpha > 0.001f) {
-            unsupportedFeatures.add("Preset borders (ob_a / ib_a)")
-        }
-        if (brighten) {
-            unsupportedFeatures.add("bBrighten=1 post-filter")
         }
 
         val notes = partialFeatures + unsupportedFeatures
@@ -466,43 +572,64 @@ object MilkDropPresetParser {
         return ParsedMilkDropPreset(
             name = cleanName,
             author = cleanAuthor,
-            decay = (scalars["fdecay"]?.toFloatOrNull() ?: 0.98f).coerceIn(0.50f, 1.0f),
-            gammaAdj = (scalars["fgammaadj"]?.toFloatOrNull() ?: 1.0f).coerceIn(0.4f, 3.0f),
-            waveAlpha = (scalars["fwavealpha"]?.toFloatOrNull() ?: 0.85f).coerceIn(0f, 100.0f),
-            waveScale = (scalars["fwavescale"]?.toFloatOrNull() ?: 1.0f).coerceIn(0.005f, 32.0f),
+            decay = parseFloatFlex(scalars["fdecay"], 0.98f),
+            gammaAdj = parseFloatFlex(scalars["fgammaadj"], 1.0f),
+            waveAlpha = parseFloatFlex(scalars["fwavealpha"], 0.85f),
+            waveScale = parseFloatFlex(scalars["fwavescale"], 1.0f),
             waveMode = waveMode,
             waveDots = waveDots,
             waveThick = waveThick,
             additiveWaves = additiveWaves,
             modWaveAlphaByVolume = modWaveAlphaByVolume,
-            modWaveAlphaStart = (scalars["fmodwavealphastart"]?.toFloatOrNull() ?: 0.75f).coerceIn(0f, 4.0f),
-            modWaveAlphaEnd = (scalars["fmodwavealpharend"]?.toFloatOrNull() ?: 0.95f).coerceIn(0f, 4.0f),
-            waveR = (scalars["wave_r"]?.toFloatOrNull() ?: 0.34f).coerceIn(0f, 1.5f),
-            waveG = (scalars["wave_g"]?.toFloatOrNull() ?: 0.80f).coerceIn(0f, 1.5f),
-            waveB = (scalars["wave_b"]?.toFloatOrNull() ?: 0.95f).coerceIn(0f, 1.5f),
-            waveX = (scalars["wave_x"]?.toFloatOrNull() ?: 0.5f).coerceIn(0f, 1f),
-            waveY = (scalars["wave_y"]?.toFloatOrNull() ?: 0.5f).coerceIn(0f, 1f),
-            warpAnimSpeed = (scalars["fwarpanimspeed"]?.toFloatOrNull() ?: 1.0f).coerceIn(0.1f, 8.0f),
-            warpScale = (scalars["fwarpscale"]?.toFloatOrNull() ?: 1.33f).coerceIn(0.1f, 8.0f),
-            zoom = (scalars["zoom"]?.toFloatOrNull() ?: 1.01f).coerceIn(0.75f, 1.35f),
-            rot = (scalars["rot"]?.toFloatOrNull() ?: 0.0f).coerceIn(-0.4f, 0.4f),
-            cx = (scalars["cx"]?.toFloatOrNull() ?: 0.5f).coerceIn(-0.5f, 1.5f),
-            cy = (scalars["cy"]?.toFloatOrNull() ?: 0.5f).coerceIn(-0.5f, 1.5f),
-            dx = (scalars["dx"]?.toFloatOrNull() ?: 0.0f).coerceIn(-0.25f, 0.25f),
-            dy = (scalars["dy"]?.toFloatOrNull() ?: 0.0f).coerceIn(-0.25f, 0.25f),
-            warp = (scalars["warp"]?.toFloatOrNull() ?: 0.01f).coerceIn(0f, 2.0f),
-            sx = (scalars["sx"]?.toFloatOrNull() ?: 1.0f).coerceIn(0.75f, 1.35f),
-            sy = (scalars["sy"]?.toFloatOrNull() ?: 1.0f).coerceIn(0.75f, 1.35f),
-            darkenCenter = (scalars["bdarkencenter"]?.toIntOrNull() ?: 0) != 0,
+            modWaveAlphaStart = parseFloatFlex(scalars["fmodwavealphastart"], 0.75f),
+            modWaveAlphaEnd = parseFloatFlex(scalars["fmodwavealphaend"], 0.95f),
+            maximizeWaveColor = maximizeWaveColor,
+            waveParam = parseFloatFlex(scalars["fwaveparam"], 0.0f),
+            waveSmoothing = parseFloatFlex(scalars["fwavesmoothing"], 0.75f),
+            waveR = parseFloatFlex(scalars["wave_r"], 0.34f),
+            waveG = parseFloatFlex(scalars["wave_g"], 0.80f),
+            waveB = parseFloatFlex(scalars["wave_b"], 0.95f),
+            waveX = parseFloatFlex(scalars["wave_x"], 0.5f),
+            waveY = parseFloatFlex(scalars["wave_y"], 0.5f),
+            warpAnimSpeed = parseFloatFlex(scalars["fwarpanimspeed"], 1.0f),
+            warpScale = parseFloatFlex(scalars["fwarpscale"], 1.33f),
+            zoomExp = parseFloatFlex(scalars["fzoomexponent"], 1.0f),
+            zoom = parseFloatFlex(scalars["zoom"], 1.01f),
+            rot = parseFloatFlex(scalars["rot"], 0.0f),
+            cx = parseFloatFlex(scalars["cx"], 0.5f),
+            cy = parseFloatFlex(scalars["cy"], 0.5f),
+            dx = parseFloatFlex(scalars["dx"], 0.0f),
+            dy = parseFloatFlex(scalars["dy"], 0.0f),
+            warp = parseFloatFlex(scalars["warp"], 0.01f),
+            sx = parseFloatFlex(scalars["sx"], 1.0f),
+            sy = parseFloatFlex(scalars["sy"], 1.0f),
+            texWrap = texWrap,
+            darkenCenter = darkenCenter,
             brighten = brighten,
             darken = darken,
-            invert = (scalars["binvert"]?.toIntOrNull() ?: 0) != 0,
-            solarize = (scalars["bsolarize"]?.toIntOrNull() ?: 0) != 0,
+            invert = invert,
+            solarize = solarize,
             videoEchoAlpha = videoEchoAlpha,
             videoEchoZoom = videoEchoZoom,
             videoEchoOrientation = videoEchoOrientation,
+            motionVectorsX = motionVectorsX,
+            motionVectorsY = motionVectorsY,
+            mvDx = mvDx,
+            mvDy = mvDy,
+            mvL = mvL,
+            mvR = mvR,
+            mvG = mvG,
+            mvB = mvB,
             motionVectorsAlpha = mvAlpha,
+            obSize = obSize,
+            obR = obR,
+            obG = obG,
+            obB = obB,
             outerBorderAlpha = obAlpha,
+            ibSize = ibSize,
+            ibR = ibR,
+            ibG = ibG,
+            ibB = ibB,
             innerBorderAlpha = ibAlpha,
             initEquations = sortedInit,
             perFrameEquations = sortedFrame,
@@ -513,16 +640,62 @@ object MilkDropPresetParser {
             customShapes = customShapes,
             hasHlslShaders = sortedWarp.isNotEmpty() || sortedComp.isNotEmpty(),
             hasPerPixelEquations = sortedPixel.isNotEmpty(),
+            shaderHints = shaderHints,
             missingTextureRefs = textureRefs.toList(),
             supportedFeatures = supportedFeatures,
             partialFeatures = partialFeatures,
             unsupportedFeatures = unsupportedFeatures,
             compatibility = compatibility,
             compatibilityNote = if (notes.isEmpty()) {
-                "Core .milk parameters, waveforms & per-frame equations"
+                "Core .milk parameters, waveforms, shapes & equations"
             } else {
                 notes.joinToString(" · ")
             }
+        )
+    }
+
+    private fun extractShaderHints(
+        warpLines: List<String>,
+        compLines: List<String>
+    ): MilkDropShaderCompositeHints {
+        val warpSrc = warpLines.joinToString("\n") { it.removePrefix("`").substringBefore("//") }
+        val compSrc = compLines.joinToString("\n") { it.removePrefix("`").substringBefore("//") }
+
+        val hasMirrorX = compSrc.contains("1-uv.x", ignoreCase = true) ||
+            compSrc.contains("1.0-uv.x", ignoreCase = true)
+        val hasEdgeGlow = compSrc.contains("abs(", ignoreCase = true) &&
+            blurRegex.containsMatchIn(compSrc)
+        val edgeGain = if (hasEdgeGlow) 2.2f else 1.0f
+        val hasKaleidoscope = (compSrc.contains("fins", ignoreCase = true) ||
+            compSrc.contains("ang2", ignoreCase = true)) &&
+            compSrc.contains("frac(", ignoreCase = true)
+        val kaleidoscopeFins = if (hasKaleidoscope) 5 else 0
+        val swizzleBgr = compSrc.contains(".zyx", ignoreCase = true) || compSrc.contains(".bgr", ignoreCase = true)
+
+        var desaturate = 0f
+        if (warpSrc.contains("lum(", ignoreCase = true) && warpSrc.contains("lerp(", ignoreCase = true)) {
+            desaturate = 0.08f
+        }
+
+        var mult = 1.0f
+        var bias = 0.0f
+        if (compSrc.contains("ret *= 1.333") || compSrc.contains("ret*=1.333")) {
+            mult = 1.25f
+        } else if (compSrc.contains("ret = ret*2-0.3") || compSrc.contains("ret*2-0.3")) {
+            mult = 1.35f
+            bias = -0.10f
+        }
+
+        return MilkDropShaderCompositeHints(
+            hasMirrorX = hasMirrorX,
+            hasEdgeGlow = hasEdgeGlow,
+            edgeGain = edgeGain,
+            hasKaleidoscope = hasKaleidoscope,
+            kaleidoscopeFins = kaleidoscopeFins,
+            desaturateAmount = desaturate,
+            outputMultiplier = mult,
+            outputBias = bias,
+            swizzleBgr = swizzleBgr
         )
     }
 

@@ -1,56 +1,27 @@
 package com.auralis.audio.ui.theme
 
-import android.os.Build
+import android.app.Activity
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
+import com.auralis.audio.domain.model.AccentColorPreset
 import com.auralis.audio.domain.model.ThemePreference
-
-private val AuralisDarkColorScheme = darkColorScheme(
-    primary = AuralisCyanPrimaryDark,
-    onPrimary = AuralisOnCyanDark,
-    primaryContainer = AuralisCyanContainerDark,
-    onPrimaryContainer = AuralisOnCyanContainerDark,
-    secondary = AuralisAmberSecondaryDark,
-    onSecondary = AuralisOnAmberDark,
-    secondaryContainer = AuralisAmberContainerDark,
-    onSecondaryContainer = AuralisOnAmberContainerDark,
-    background = AuralisDarkBackground,
-    onBackground = AuralisDarkOnSurface,
-    surface = AuralisDarkSurface,
-    onSurface = AuralisDarkOnSurface,
-    surfaceVariant = AuralisDarkSurfaceVariant,
-    onSurfaceVariant = AuralisDarkOnSurfaceVariant,
-    outline = AuralisDarkOutline
-)
-
-private val AuralisLightColorScheme = lightColorScheme(
-    primary = AuralisCyanPrimaryLight,
-    onPrimary = AuralisOnCyanLight,
-    primaryContainer = AuralisCyanContainerLight,
-    onPrimaryContainer = AuralisOnCyanContainerLight,
-    secondary = AuralisAmberSecondaryLight,
-    onSecondary = AuralisOnAmberLight,
-    secondaryContainer = AuralisAmberContainerLight,
-    onSecondaryContainer = AuralisOnAmberContainerLight,
-    background = AuralisLightBackground,
-    onBackground = AuralisLightOnSurface,
-    surface = AuralisLightSurface,
-    onSurface = AuralisLightOnSurface,
-    surfaceVariant = AuralisLightSurfaceVariant,
-    onSurfaceVariant = AuralisLightOnSurfaceVariant,
-    outline = AuralisLightOutline
-)
 
 @Composable
 fun AuralisTheme(
-    themePreference: ThemePreference = ThemePreference.SYSTEM,
-    dynamicColor: Boolean = false,
+    themePreference: ThemePreference = ThemePreference.DARK,
+    dynamicAccentEnabled: Boolean = true,
+    manualAccentPreset: AccentColorPreset = AccentColorPreset.CYAN,
+    extractedAccentPalette: ExtractedAccentPalette? = null,
     content: @Composable () -> Unit
 ) {
     val useDarkTheme = when (themePreference) {
@@ -59,13 +30,84 @@ fun AuralisTheme(
         ThemePreference.DARK -> true
     }
 
-    val colorScheme = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            val context = LocalContext.current
-            if (useDarkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+    val activePalette = if (dynamicAccentEnabled && extractedAccentPalette != null) {
+        extractedAccentPalette
+    } else {
+        AlbumArtworkPaletteEngine.fromPreset(manualAccentPreset)
+    }
+
+    val targetPrimary = Color(if (useDarkTheme) activePalette.darkPrimaryArgb else activePalette.lightPrimaryArgb)
+    val targetOnPrimary = Color(if (useDarkTheme) activePalette.darkOnPrimaryArgb else activePalette.lightOnPrimaryArgb)
+    val targetPrimaryContainer = Color(if (useDarkTheme) activePalette.darkPrimaryContainerArgb else activePalette.lightPrimaryContainerArgb)
+    val targetOnPrimaryContainer = Color(if (useDarkTheme) activePalette.darkOnPrimaryContainerArgb else activePalette.lightOnPrimaryContainerArgb)
+    val targetSecondary = Color(if (useDarkTheme) activePalette.darkSecondaryArgb else activePalette.lightSecondaryArgb)
+    val targetOnSecondary = Color(if (useDarkTheme) activePalette.darkOnSecondaryArgb else activePalette.lightOnSecondaryArgb)
+    val targetSecondaryContainer = Color(if (useDarkTheme) activePalette.darkSecondaryContainerArgb else activePalette.lightSecondaryContainerArgb)
+    val targetOnSecondaryContainer = Color(if (useDarkTheme) activePalette.darkOnSecondaryContainerArgb else activePalette.lightOnSecondaryContainerArgb)
+
+    val animSpec = tween<Color>(durationMillis = 420)
+    val primary by animateColorAsState(targetPrimary, animationSpec = animSpec, label = "primary_accent")
+    val onPrimary by animateColorAsState(targetOnPrimary, animationSpec = animSpec, label = "on_primary_accent")
+    val primaryContainer by animateColorAsState(targetPrimaryContainer, animationSpec = animSpec, label = "primary_container")
+    val onPrimaryContainer by animateColorAsState(targetOnPrimaryContainer, animationSpec = animSpec, label = "on_primary_container")
+    val secondary by animateColorAsState(targetSecondary, animationSpec = animSpec, label = "secondary_accent")
+    val onSecondary by animateColorAsState(targetOnSecondary, animationSpec = animSpec, label = "on_secondary_accent")
+    val secondaryContainer by animateColorAsState(targetSecondaryContainer, animationSpec = animSpec, label = "secondary_container")
+    val onSecondaryContainer by animateColorAsState(targetOnSecondaryContainer, animationSpec = animSpec, label = "on_secondary_container")
+
+    val colorScheme = if (useDarkTheme) {
+        darkColorScheme(
+            primary = primary,
+            onPrimary = onPrimary,
+            primaryContainer = primaryContainer,
+            onPrimaryContainer = onPrimaryContainer,
+            secondary = secondary,
+            onSecondary = onSecondary,
+            secondaryContainer = secondaryContainer,
+            onSecondaryContainer = onSecondaryContainer,
+            tertiary = secondary,
+            onTertiary = onSecondary,
+            background = AuralisDarkBackground,
+            onBackground = AuralisDarkOnSurface,
+            surface = AuralisDarkSurface,
+            onSurface = AuralisDarkOnSurface,
+            surfaceVariant = AuralisDarkSurfaceVariant,
+            onSurfaceVariant = AuralisDarkOnSurfaceVariant,
+            outline = AuralisDarkOutline
+        )
+    } else {
+        lightColorScheme(
+            primary = primary,
+            onPrimary = onPrimary,
+            primaryContainer = primaryContainer,
+            onPrimaryContainer = onPrimaryContainer,
+            secondary = secondary,
+            onSecondary = onSecondary,
+            secondaryContainer = secondaryContainer,
+            onSecondaryContainer = onSecondaryContainer,
+            tertiary = secondary,
+            onTertiary = onSecondary,
+            background = AuralisLightBackground,
+            onBackground = AuralisLightOnSurface,
+            surface = AuralisLightSurface,
+            onSurface = AuralisLightOnSurface,
+            surfaceVariant = AuralisLightSurfaceVariant,
+            onSurfaceVariant = AuralisLightOnSurfaceVariant,
+            outline = AuralisLightOutline
+        )
+    }
+
+    val view = LocalView.current
+    if (!view.isInEditMode) {
+        SideEffect {
+            val window = (view.context as? Activity)?.window
+            if (window != null) {
+                WindowCompat.getInsetsController(window, view).apply {
+                    isAppearanceLightStatusBars = !useDarkTheme
+                    isAppearanceLightNavigationBars = !useDarkTheme
+                }
+            }
         }
-        useDarkTheme -> AuralisDarkColorScheme
-        else -> AuralisLightColorScheme
     }
 
     MaterialTheme(

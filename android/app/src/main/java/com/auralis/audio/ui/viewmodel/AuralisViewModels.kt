@@ -12,6 +12,7 @@ import com.auralis.audio.data.repository.MusicLibraryRepository
 import com.auralis.audio.data.repository.PresetRepository
 import com.auralis.audio.data.repository.SettingsRepository
 import com.auralis.audio.di.AppContainer
+import com.auralis.audio.domain.model.AccentColorPreset
 import com.auralis.audio.domain.model.AppSettings
 import com.auralis.audio.domain.model.ArtworkAssignmentScope
 import com.auralis.audio.domain.model.AudioEffectsState
@@ -227,6 +228,14 @@ class AuralisMainViewModel(
         viewModelScope.launch { settingsRepository.setOutputRouting(routing) }
     }
 
+    fun setDynamicAccentEnabled(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.setDynamicAccentEnabled(enabled) }
+    }
+
+    fun setManualAccentPreset(preset: AccentColorPreset) {
+        viewModelScope.launch { settingsRepository.setManualAccentPreset(preset) }
+    }
+
     // Library & Playback actions
     fun scanDeviceMusic() {
         launchSafe("scanDeviceMusic") { musicLibraryRepository.scanDeviceLibrary() }
@@ -248,6 +257,15 @@ class AuralisMainViewModel(
         if (tracks.isEmpty()) return
         launchSafe("playLibraryTracks", isPlaybackAction = true) {
             audioSessionRepository.loadQueue(tracks, startIndex = startIndex, autoPlay = true)
+        }
+    }
+
+    fun shuffleAndPlayTracks(tracks: List<AudioTrack>) {
+        if (tracks.isEmpty()) return
+        launchSafe("shuffleAndPlayTracks", isPlaybackAction = true) {
+            audioSessionRepository.setShuffleEnabled(true)
+            val startIdx = kotlin.random.Random.nextInt(tracks.size)
+            audioSessionRepository.loadQueue(tracks, startIndex = startIdx, autoPlay = true)
         }
     }
 
@@ -725,6 +743,9 @@ class AuralisMainViewModel(
     fun importMilkDropFolder(treeUri: Uri) {
         viewModelScope.launch { audioSessionRepository.importMilkDropFolder(treeUri) }
     }
+
+    suspend fun getPresetCompatibilityNotes(preset: MilkDropPresetInfo): List<String> =
+        audioSessionRepository.getPresetCompatibilityNotes(preset)
 
     class Factory(private val container: AppContainer) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")

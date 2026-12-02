@@ -15,52 +15,43 @@ export interface FrequencyResponsePoint {
   selectedBandGainDb: number;
 }
 
-export interface GraphicBandPlan {
-  bandIndex: number;
-  frequencyHz: number;
-  qFactor: number;
-  solvedGainDb: number;
-  coefficients: BiquadCoeffs;
-}
+export const UNITY_BIQUAD_COEFFS: BiquadCoeffs = {
+  b0: 1,
+  b1: 0,
+  b2: 0,
+  a1: 0,
+  a2: 0,
+};
 
-export const UNITY_COEFFS: BiquadCoeffs = { b0: 1, b1: 0, b2: 0, a1: 0, a2: 0 };
+const GRAPHIC_EQ_Q = Math.SQRT2;
+const GRAPHIC_EQ_BW_OCTAVES = 1.0;
+export const GLOBAL_BASS_FREQ_HZ = 85;
+export const GLOBAL_TREBLE_FREQ_HZ = 9000;
+export const GLOBAL_SHELF_Q = Math.SQRT1_2;
 
-const GRAPHIC_BW_OCTAVES = 1.05;
-const GLOBAL_BASS_FREQ_HZ = 85;
-const GLOBAL_TREBLE_FREQ_HZ = 9000;
-const GLOBAL_SHELF_Q = Math.SQRT1_2;
-
-export function isUnityCoeffs(c: BiquadCoeffs): boolean {
-  return c.b0 === 1 && c.b1 === 0 && c.b2 === 0 && c.a1 === 0 && c.a2 === 0;
-}
-
-export function isStableAndFiniteCoeffs(c: BiquadCoeffs): boolean {
-  if (
-    !Number.isFinite(c.b0) ||
-    !Number.isFinite(c.b1) ||
-    !Number.isFinite(c.b2) ||
-    !Number.isFinite(c.a1) ||
-    !Number.isFinite(c.a2)
-  ) {
-    return false;
-  }
-  return Math.abs(c.a2) < 1 - 1e-9 && Math.abs(c.a1) < 1 + c.a2 - 1e-9;
-}
-
-export function computeGraphicBandQ(
-  frequencyHz: number,
-  sampleRateHz: number = 48000,
-  bwOctaves: number = GRAPHIC_BW_OCTAVES
+/**
+ * Computes the Nyquist-compensated RBJ Q factor for a 1-octave Graphic EQ band so
+ * high-frequency bands (8 kHz, 16 kHz) preserve consistent octave width across
+ * 44.1 kHz, 48 kHz, 96 kHz, and 192 kHz sample rates.
+ */
+export function computeGraphicEqQ(
+  centerFrequencyHz: number,
+  sampleRateHz: number = 48000
 ): number {
-  if (!Number.isFinite(frequencyHz) || !Number.isFinite(sampleRateHz) || sampleRateHz < 1000) {
-    return Math.SQRT2;
+  if (!Number.isFinite(sampleRateHz) || sampleRateHz <= 0 || !Number.isFinite(centerFrequencyHz)) {
+    return GRAPHIC_EQ_Q;
   }
-  const maxFreq = Math.min(20000, sampleRateHz * 0.495);
-  const clampedFreq = Math.min(Math.max(frequencyHz, 10), maxFreq);
-  const w0 = (2 * Math.PI * clampedFreq) / sampleRateHz;
-  const sinW0 = Math.max(1e-6, Math.sin(w0));
-  const qEff = 1 / (2 * Math.sinh((Math.LN2 / 2) * bwOctaves * (w0 / sinW0)));
-  return Number.isFinite(qEff) ? Math.min(Math.max(qEff, 0.1), 20) : Math.SQRT2;
+  const sr = Math.max(1000, sampleRateHz);
+  const minFreq = Math.min(10, sr * 0.25);
+  const clampedFreq = Math.min(Math.max(centerFrequencyHz, minFreq), sr * 0.48);
+  const w0 = (2 * Math.PI * clampedFreq) / sr;
+  const sinW0 = Math.sin(w0);
+  if (sinW0 <= 1e-6) return GRAPHIC_EQ_Q;
+  const sinhArg = (Math.LN2 / 2) * GRAPHIC_EQ_BW_OCTAVES * (w0 / sinW0);
+  const sinhTerm = Math.sinh(sinhArg);
+  if (!Number.isFinite(sinhTerm) || sinhTerm <= 1e-6) return GRAPHIC_EQ_Q;
+  const q = 1 / (2 * sinhTerm);
+  return Math.min(Math.max(q, 0.35), 2.0);
 }
 
 export function computeBiquadCoefficients(
@@ -70,28 +61,33 @@ export function computeBiquadCoefficients(
   qFactor: number,
   sampleRateHz: number = 48000
 ): BiquadCoeffs {
-  if (!Number.isFinite(sampleRateHz) || sampleRateHz < 1000) return UNITY_COEFFS;
-  if (!Number.isFinite(frequencyHz) || !Number.isFinite(gainDb) || !Number.isFinite(qFactor)) {
-    return UNITY_COEFFS;
+  if (!Number.isFinite(sampleRateHz) || sampleRateHz <= 0) {
+    return UNITY_BIQUAD_COEFFS;
   }
-
-  const maxFreq = Math.min(20000, sampleRateHz * 0.495);
-  const clampedFreq = Math.min(Math.max(frequencyHz, 10), Math.max(10, maxFreq));
-  const clampedQ = Math.min(Math.max(qFactor, 0.1), 20);
-  const clampedGainDb = Math.min(Math.max(gainDb, -36), 36);
+  const sr = Math.max(1000, sampleRateHz);
+  const minFreq = Math.min(10, sr * 0.25);
+  const maxFreq = sr * 0.48;
+  const clampedFreq = Number.isFinite(frequencyHz)
+    ? Math.min(Math.max(frequencyHz, minFreq), maxFreq)
+    : 1000;
+  const clampedQ = Number.isFinite(qFactor) ? Math.min(Math.max(qFactor, 0.1), 20) : 1.0;
+  const clampedGainDb = Number.isFinite(gainDb) ? Math.min(Math.max(gainDb, -30), 30) : 0;
 
   if (
     (filterType === 'PEAKING' || filterType === 'LOW_SHELF' || filterType === 'HIGH_SHELF') &&
     Math.abs(clampedGainDb) < 1e-6
   ) {
-    return UNITY_COEFFS;
+    return UNITY_BIQUAD_COEFFS;
   }
 
-  const w0 = (2 * Math.PI * clampedFreq) / sampleRateHz;
+  const w0 = (2 * Math.PI * clampedFreq) / sr;
   const cosW0 = Math.cos(w0);
   const sinW0 = Math.sin(w0);
   const alpha = sinW0 / (2 * clampedQ);
   const aLin = Math.pow(10, clampedGainDb / 40);
+  if (!Number.isFinite(alpha) || !Number.isFinite(aLin) || aLin <= 1e-9) {
+    return UNITY_BIQUAD_COEFFS;
+  }
 
   let b0 = 1, b1 = 0, b2 = 0, a0 = 1, a1 = 0, a2 = 0;
 
@@ -158,15 +154,30 @@ export function computeBiquadCoefficients(
       break;
   }
 
-  if (!Number.isFinite(a0) || Math.abs(a0) < 1e-12) return UNITY_COEFFS;
-  const coeffs: BiquadCoeffs = {
-    b0: b0 / a0,
-    b1: b1 / a0,
-    b2: b2 / a0,
-    a1: a1 / a0,
-    a2: a2 / a0,
-  };
-  return isStableAndFiniteCoeffs(coeffs) ? coeffs : UNITY_COEFFS;
+  if (!Number.isFinite(a0) || Math.abs(a0) <= 1e-12) {
+    return UNITY_BIQUAD_COEFFS;
+  }
+  const invA0 = 1 / a0;
+  const b0n = b0 * invA0;
+  const b1n = b1 * invA0;
+  const b2n = b2 * invA0;
+  const a1n = a1 * invA0;
+  const a2n = a2 * invA0;
+
+  if (
+    !Number.isFinite(b0n) ||
+    !Number.isFinite(b1n) ||
+    !Number.isFinite(b2n) ||
+    !Number.isFinite(a1n) ||
+    !Number.isFinite(a2n)
+  ) {
+    return UNITY_BIQUAD_COEFFS;
+  }
+  if (Math.abs(a2n) >= 1.0 || Math.abs(a1n) >= 1.0 + a2n) {
+    return UNITY_BIQUAD_COEFFS;
+  }
+
+  return { b0: b0n, b1: b1n, b2: b2n, a1: a1n, a2: a2n };
 }
 
 export function magnitudeSquaredAt(
@@ -195,109 +206,12 @@ export function magnitudeSquaredAt(
   return Number.isFinite(magSq) ? magSq : 1;
 }
 
-function solveLinearSystem(A: number[][], b: number[]): number[] {
-  const n = b.length;
-  const aug = A.map((row, r) => [...row, b[r]]);
-  for (let i = 0; i < n; i++) {
-    let maxRow = i;
-    let maxVal = Math.abs(aug[i][i]);
-    for (let r = i + 1; r < n; r++) {
-      const v = Math.abs(aug[r][i]);
-      if (v > maxVal) {
-        maxVal = v;
-        maxRow = r;
-      }
-    }
-    if (maxRow !== i) {
-      [aug[i], aug[maxRow]] = [aug[maxRow], aug[i]];
-    }
-    const pivot = aug[i][i];
-    if (!Number.isFinite(pivot) || Math.abs(pivot) < 1e-9) continue;
-    for (let c = i; c <= n; c++) aug[i][c] /= pivot;
-    for (let r = 0; r < n; r++) {
-      if (r === i) continue;
-      const factor = aug[r][i];
-      if (factor === 0) continue;
-      for (let c = i; c <= n; c++) aug[r][c] -= factor * aug[i][c];
-    }
-  }
-  return aug.map((row, i) => (Number.isFinite(row[n]) ? row[n] : b[i]));
-}
-
-export function buildGraphicBandPlan(
-  state: EqualizerState,
-  sampleRateHz: number = 48000
-): GraphicBandPlan[] {
-  if (!state.enabled || !Number.isFinite(sampleRateHz) || sampleRateHz < 1000) return [];
-  const activeBands = (state.graphicBands ?? []).filter(
-    (b) => b.enabled !== false && Number.isFinite(b.gainDb) && Math.abs(b.gainDb) > 1e-4
-  );
-  if (activeBands.length === 0) return [];
-
-  const n = activeBands.length;
-  const maxFreq = Math.min(20000, sampleRateHz * 0.495);
-  const freqs = activeBands.map((b) =>
-    Number.isFinite(b.centerFrequencyHz) ? Math.min(Math.max(b.centerFrequencyHz, 10), maxFreq) : 1000
-  );
-  const targets = activeBands.map((b) => Math.min(Math.max(b.gainDb, -24), 24));
-  const qs = freqs.map((f) => computeGraphicBandQ(f, sampleRateHz, GRAPHIC_BW_OCTAVES));
-
-  if (n === 1) {
-    return [
-      {
-        bandIndex: activeBands[0].index,
-        frequencyHz: freqs[0],
-        qFactor: qs[0],
-        solvedGainDb: targets[0],
-        coefficients: computeBiquadCoefficients('PEAKING', freqs[0], targets[0], qs[0], sampleRateHz),
-      },
-    ];
-  }
-
-  const M = freqs.map((fi, i) =>
-    freqs.map((fj, j) => {
-      if (i === j) return 1.0;
-      const probe = Math.abs(targets[j]) >= 0.5 ? targets[j] : 6.0;
-      const c = computeBiquadCoefficients('PEAKING', fj, probe, qs[j], sampleRateHz);
-      return (10 * Math.log10(Math.max(1e-12, magnitudeSquaredAt(c, fi, sampleRateHz)))) / probe;
-    })
-  );
-
-  let solved = solveLinearSystem(M, targets).map((g, k) =>
-    Number.isFinite(g) ? Math.min(Math.max(g, -30), 30) : targets[k]
-  );
-
-  for (let iter = 0; iter < 2; iter++) {
-    const stepCoeffs = freqs.map((f, j) =>
-      computeBiquadCoefficients('PEAKING', f, solved[j], qs[j], sampleRateHz)
-    );
-    const err = freqs.map((f, i) => {
-      let magSq = 1;
-      for (const c of stepCoeffs) magSq *= magnitudeSquaredAt(c, f, sampleRateHz);
-      return targets[i] - 10 * Math.log10(Math.max(1e-12, magSq));
-    });
-    const delta = solveLinearSystem(M, err);
-    solved = solved.map((g, j) => {
-      const next = g + (Number.isFinite(delta[j]) ? delta[j] : 0);
-      return Math.min(Math.max(next, -30), 30);
-    });
-  }
-
-  return activeBands.map((b, j) => ({
-    bandIndex: b.index,
-    frequencyHz: freqs[j],
-    qFactor: qs[j],
-    solvedGainDb: solved[j],
-    coefficients: computeBiquadCoefficients('PEAKING', freqs[j], solved[j], qs[j], sampleRateHz),
-  }));
-}
-
 export function buildChannelCoefficients(
   state: EqualizerState,
   channel: EqChannelAssignment,
   sampleRateHz: number
 ): BiquadCoeffs[] {
-  if (!state.enabled || !Number.isFinite(sampleRateHz) || sampleRateHz < 1000) return [];
+  if (!state.enabled || !Number.isFinite(sampleRateHz) || sampleRateHz <= 0) return [];
   const coeffs: BiquadCoeffs[] = [];
 
   if (Number.isFinite(state.bassDb) && Math.abs(state.bassDb) > 1e-4) {
@@ -312,11 +226,21 @@ export function buildChannelCoefficients(
   }
 
   if (state.topology === 'GRAPHIC') {
-    for (const plan of buildGraphicBandPlan(state, sampleRateHz)) {
-      coeffs.push(plan.coefficients);
+    for (const band of state.graphicBands) {
+      if (band.enabled !== false && Number.isFinite(band.gainDb) && Math.abs(band.gainDb) > 1e-4) {
+        coeffs.push(
+          computeBiquadCoefficients(
+            'PEAKING',
+            band.centerFrequencyHz,
+            band.gainDb,
+            computeGraphicEqQ(band.centerFrequencyHz, sampleRateHz),
+            sampleRateHz
+          )
+        );
+      }
     }
   } else {
-    for (const band of state.parametricBands ?? []) {
+    for (const band of state.parametricBands) {
       if (!band.enabled) continue;
       const applies =
         state.stereoLinkEnabled ||
@@ -330,32 +254,6 @@ export function buildChannelCoefficients(
     }
   }
   return coeffs;
-}
-
-export function estimateMaxPositiveBoostDb(
-  state: EqualizerState,
-  sampleRateHz: number = 48000
-): number {
-  if (!state.enabled) return 0;
-  const leftCoeffs = buildChannelCoefficients(state, 'LEFT_ONLY', sampleRateHz);
-  const rightCoeffs = buildChannelCoefficients(state, 'RIGHT_ONLY', sampleRateHz);
-  if (leftCoeffs.length === 0 && rightCoeffs.length === 0) return 0;
-
-  const minLog = Math.log(20);
-  const maxFreq = Math.min(20000, sampleRateHz * 0.49);
-  const maxLog = Math.log(Math.max(21, maxFreq));
-  let maxBoost = 0;
-  const steps = 64;
-  for (let i = 0; i < steps; i++) {
-    const freq = Math.exp(minLog + (i / (steps - 1)) * (maxLog - minLog));
-    let lSq = 1;
-    for (const c of leftCoeffs) lSq *= magnitudeSquaredAt(c, freq, sampleRateHz);
-    let rSq = 1;
-    for (const c of rightCoeffs) rSq *= magnitudeSquaredAt(c, freq, sampleRateHz);
-    const db = 10 * Math.log10(Math.max(1e-12, Math.max(lSq, rSq)));
-    if (db > maxBoost) maxBoost = db;
-  }
-  return maxBoost;
 }
 
 export function computeEqResponseCurve(
@@ -408,4 +306,3 @@ export function computeEqResponseCurve(
   }
   return points;
 }
-

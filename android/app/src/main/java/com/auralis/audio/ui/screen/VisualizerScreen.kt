@@ -10,6 +10,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -30,11 +31,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Clear
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.FileOpen
 import androidx.compose.material.icons.outlined.Fullscreen
 import androidx.compose.material.icons.outlined.FullscreenExit
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Search
@@ -43,6 +47,7 @@ import androidx.compose.material.icons.outlined.SkipPrevious
 import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -53,13 +58,16 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -67,7 +75,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -78,11 +85,10 @@ import androidx.core.view.WindowInsetsControllerCompat
 import com.auralis.audio.domain.model.ControlMode
 import com.auralis.audio.domain.model.MilkDropCompatibilityStatus
 import com.auralis.audio.domain.model.MilkDropPresetInfo
-import com.auralis.audio.domain.model.ModuleStatus
 import com.auralis.audio.domain.model.VisualizerQuality
-import com.auralis.audio.ui.components.FoundationNoticeBanner
 import com.auralis.audio.ui.components.MilkDropSurfaceView
 import com.auralis.audio.ui.components.SectionSurfaceCard
+import com.auralis.audio.ui.components.StudioStatusHeader
 import com.auralis.audio.ui.viewmodel.AuralisUiState
 import com.auralis.audio.visualization.AuralisMilkDropGlRenderer
 import kotlinx.coroutines.delay
@@ -107,6 +113,7 @@ fun VisualizerScreen(
     onDeletePreset: (String) -> Unit,
     onImportFiles: (List<Uri>) -> Unit,
     onImportFolder: (Uri) -> Unit,
+    onInspectPresetCompatibility: suspend (MilkDropPresetInfo) -> List<String>,
     onTogglePlayPause: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -150,6 +157,7 @@ fun VisualizerScreen(
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var selectedCollection by rememberSaveable { mutableStateOf("ALL") }
     var favoritesOnly by rememberSaveable { mutableStateOf(false) }
+    var inspectedPreset by remember { mutableStateOf<MilkDropPresetInfo?>(null) }
 
     val collections = remember(vis.availablePresets) {
         vis.availablePresets.map { it.collectionName }.distinct().sorted()
@@ -168,6 +176,13 @@ fun VisualizerScreen(
         }
     }
 
+    val activeCompatibilityDetails by produceState<List<String>>(
+        initialValue = emptyList(),
+        key1 = vis.activePreset?.id
+    ) {
+        value = vis.activePreset?.let { onInspectPresetCompatibility(it) } ?: emptyList()
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -175,12 +190,49 @@ fun VisualizerScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        FoundationNoticeBanner(
-            moduleTitle = vis.engineName,
-            status = ModuleStatus.FOUNDATION_READY,
-            detail = "OpenGL ES 3.0 feedback warp shaders + per-frame EEL expressions + Media3 post-DSP FFT tap. " +
-                "HLSL warp_/comp_ shaders fall back gracefully to GLSL ES feedback shaders."
+        StudioStatusHeader(
+            title = vis.engineName,
+            subtitle = vis.activePreset?.let { "${it.name} · ${it.author}" } ?: "OpenGL ES 3.0 MilkDrop engine",
+            badgeText = when {
+                !vis.lastErrorMessage.isNullOrBlank() -> "Error"
+                vis.enabled -> "${vis.measuredFps} FPS"
+                else -> "Paused"
+            },
+            isActive = vis.enabled && vis.lastErrorMessage.isNullOrBlank()
         )
+
+        vis.lastErrorMessage?.takeIf { it.isNotBlank() }?.let { err ->
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.55f))
+            ) {
+                Row(
+                    modifier = Modifier.padding(12.dp),
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.ErrorOutline,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Renderer / Shader Diagnostic",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                        Text(
+                            text = err,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+            }
+        }
 
         // Visualization Canvas Card
         SectionSurfaceCard {
@@ -192,7 +244,7 @@ fun VisualizerScreen(
                     .background(Color(0xFF070A0F))
                     .border(
                         width = 1.dp,
-                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f),
                         shape = RoundedCornerShape(12.dp)
                     )
             ) {
@@ -213,8 +265,8 @@ fun VisualizerScreen(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(8.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Color.Black.copy(alpha = 0.55f))
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color.Black.copy(alpha = 0.58f))
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Fullscreen,
@@ -229,8 +281,8 @@ fun VisualizerScreen(
                         modifier = Modifier
                             .align(Alignment.BottomStart)
                             .fillMaxWidth()
-                            .background(Color.Black.copy(alpha = 0.55f))
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                            .background(Color.Black.copy(alpha = 0.62f))
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -250,12 +302,36 @@ fun VisualizerScreen(
                             )
                         }
                         Row {
-                            IconButton(onClick = onPreviousPreset, modifier = Modifier.size(32.dp)) {
+                            IconButton(onClick = onPreviousPreset, modifier = Modifier.size(34.dp)) {
                                 Icon(Icons.Outlined.SkipPrevious, contentDescription = "Previous preset", tint = Color.White)
                             }
-                            IconButton(onClick = onNextPreset, modifier = Modifier.size(32.dp)) {
+                            IconButton(onClick = onNextPreset, modifier = Modifier.size(34.dp)) {
                                 Icon(Icons.Outlined.SkipNext, contentDescription = "Next preset", tint = Color.White)
                             }
+                        }
+                    }
+                }
+            }
+
+            if (activeCompatibilityDetails.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                ) {
+                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Preset Compatibility Notes",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        activeCompatibilityDetails.forEach { note ->
+                            Text(
+                                text = "• $note",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 }
@@ -287,7 +363,7 @@ fun VisualizerScreen(
                         text = if (uiState.playback.isPlaying) {
                             "Synced to live Media3 post-DSP audio stream"
                         } else {
-                            "Idle until audio plays · Touch surface for ripple or full-screen"
+                            "Idle until audio plays · Tap canvas for full-screen"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -431,13 +507,41 @@ fun VisualizerScreen(
             }
 
             vis.lastImportSummary?.let { summary ->
-                if (summary.message.isNotBlank()) {
+                if (summary.message.isNotBlank() || summary.errorDetails.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = summary.message,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary
-                    )
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            if (summary.message.isNotBlank()) {
+                                Text(
+                                    text = summary.message,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (summary.failedCount > 0 && summary.importedCount == 0) {
+                                        MaterialTheme.colorScheme.error
+                                    } else {
+                                        MaterialTheme.colorScheme.primary
+                                    }
+                                )
+                            }
+                            summary.errorDetails.take(6).forEach { detail ->
+                                Text(
+                                    text = "• $detail",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
+                            if (summary.errorDetails.size > 6) {
+                                Text(
+                                    text = "...and ${summary.errorDetails.size - 6} more file issue(s)",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
@@ -448,6 +552,13 @@ fun VisualizerScreen(
                 onValueChange = { searchQuery = it },
                 label = { Text("Search presets, authors, collections") },
                 leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                trailingIcon = {
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { searchQuery = "" }) {
+                            Icon(Icons.Outlined.Clear, contentDescription = "Clear search")
+                        }
+                    }
+                },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -501,9 +612,9 @@ fun VisualizerScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(RoundedCornerShape(10.dp))
                             .background(
-                                if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.38f)
+                                if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
                                 else Color.Transparent
                             )
                             .clickable { onSelectPreset(preset) }
@@ -529,10 +640,18 @@ fun VisualizerScreen(
                                 Text(
                                     text = preset.compatibilityNote,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.tertiary,
+                                    color = MaterialTheme.colorScheme.secondary,
                                     maxLines = 2
                                 )
                             }
+                        }
+
+                        IconButton(onClick = { inspectedPreset = preset }) {
+                            Icon(
+                                imageVector = Icons.Outlined.Info,
+                                contentDescription = "Inspect compatibility details",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
 
                         IconButton(onClick = { onToggleFavorite(preset.id) }) {
@@ -559,6 +678,57 @@ fun VisualizerScreen(
                 }
             }
         }
+    }
+
+    inspectedPreset?.let { preset ->
+        val inspectedNotes by produceState<List<String>>(
+            initialValue = emptyList(),
+            key1 = preset.id
+        ) {
+            value = onInspectPresetCompatibility(preset)
+        }
+        AlertDialog(
+            onDismissRequest = { inspectedPreset = null },
+            title = { Text(preset.name) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Author: ${preset.author}\nCollection: ${preset.collectionName}\nCompatibility: ${preset.compatibility.name}",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    if (preset.compatibilityNote.isNotBlank()) {
+                        Text(
+                            text = preset.compatibilityNote,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.secondary
+                        )
+                    }
+                    if (inspectedNotes.isNotEmpty()) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+                        inspectedNotes.forEach { line ->
+                            Text(
+                                text = "• $line",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    onSelectPreset(preset)
+                    inspectedPreset = null
+                }) {
+                    Text("Activate Preset")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { inspectedPreset = null }) {
+                    Text("Close")
+                }
+            }
+        )
     }
 }
 
@@ -661,7 +831,7 @@ private fun FullScreenMilkDropOverlay(
                                 Icon(
                                     imageVector = if (preset.isFavorite) Icons.Outlined.Star else Icons.Outlined.StarBorder,
                                     contentDescription = "Favorite preset",
-                                    tint = if (preset.isFavorite) Color(0xFF57CCF2) else Color.White
+                                    tint = if (preset.isFavorite) MaterialTheme.colorScheme.primary else Color.White
                                 )
                             }
                         }
@@ -724,12 +894,12 @@ private fun FullScreenMilkDropOverlay(
                             modifier = Modifier
                                 .size(48.dp)
                                 .clip(RoundedCornerShape(24.dp))
-                                .background(Color(0xFF57CCF2))
+                                .background(MaterialTheme.colorScheme.primary)
                         ) {
                             Icon(
                                 imageVector = if (uiState.playback.isPlaying) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
                                 contentDescription = "Play/Pause",
-                                tint = Color.Black
+                                tint = MaterialTheme.colorScheme.onPrimary
                             )
                         }
                         OutlinedButton(onClick = onNextPreset) {
@@ -753,7 +923,7 @@ private fun BandMeterChip(
     val norm = (level / 1.5f).coerceIn(0f, 1f)
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(10.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
             .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)

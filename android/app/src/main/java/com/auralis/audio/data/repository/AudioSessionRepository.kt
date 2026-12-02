@@ -618,6 +618,11 @@ class AudioSessionRepository(
         return summary
     }
 
+    suspend fun getPresetCompatibilityNotes(preset: MilkDropPresetInfo): List<String> {
+        val parsed = milkDropPresetRepository.readParsedPreset(preset) ?: return emptyList()
+        return milkDropPresetRepository.inspectCompatibilityNotes(parsed)
+    }
+
     private suspend fun persistVisualizerState() {
         val v = milkDropEngine.visualizerState.value
         settingsRepository.saveVisualizerSettings(

@@ -10,7 +10,6 @@ import com.auralis.audio.domain.model.EqualizerState
 import com.auralis.audio.domain.model.EqualizerTopology
 import com.auralis.audio.domain.model.ParametricFilterType
 import java.nio.ByteBuffer
-import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
 import kotlin.math.exp
@@ -22,29 +21,19 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 
 /**
- * Real-time Media3 [AudioProcessor] performing stereo 64-bit biquad IIR filtering
- * for both Graphic EQ and Parametric EQ topologies, plus global Preamp, ReplayGain,
- * global Bass/Treble shelves, and transparent peak-hold adaptive headroom protection.
+ * Real-time Media3 [AudioProcessor] performing stereo 64-bit Direct Form I biquad IIR filtering
+ * for both Graphic EQ and Parametric EQ topologies, plus global Preamp, ReplayGain, and
+ * Bass/Treble shelves.
  *
- * Audio-thread processing is completely lock-free and allocation-free.
+ * Key DSP guarantees:
+ * - Lock-free wait-free parameter delivery to the audio thread (`AtomicReference`).
+ * - Persistent per-band filter slots preserving active IIR state across live slider/toggle edits.
+ * - Sample-accurate coefficient & preamp smoothing when audio is actively streaming (zero clicks).
+ * - Full 32-bit float inter-stage headroom in `PCM_FLOAT` and zero-delay lookahead adaptive headroom
+ *   plus 1-LSB TPDF dithering in `PCM_16BIT` so EQ boosts never hard-clip.
  */
 @OptIn(UnstableApi::class)
 class AuralisEqAudioProcessor : BaseAudioProcessor() {
-
-    companion object {
-        private const val MAX_GRAPHIC_SLOTS = 16
-        private const val MAX_PARAMETRIC_SLOTS = 16
-        private const val GLOBAL_BASS_FREQ_HZ = 85.0
-        private const val GLOBAL_TREBLE_FREQ_HZ = 9000.0
-        private const val GLOBAL_SHELF_Q = 0.70710678
-
-        private const val RAMP_DURATION_SEC = 0.008 // 8 ms smooth parameter ramp
-        private const val HEADROOM_KNEE_START = 0.985 // -0.13 dBFS (zero loss on sub-threshold signals)
-        private const val HEADROOM_CEILING = 0.998    // -0.017 dBFS asymptotic safety ceiling
-        private const val HEADROOM_HOLD_SEC = 0.035   // 35 ms peak hold prevents low-freq wave modulation
-        private const val HEADROOM_ATTACK_SEC = 0.0015
-        private const val HEADROOM_RELEASE_SEC = 0.400
-    }
 
     data class EqDiagnostics(
         val sampleRateHz: Int = 48000,
@@ -54,372 +43,199 @@ class AuralisEqAudioProcessor : BaseAudioProcessor() {
         val activeRightFilterCount: Int = 0,
         val eqPreampDb: Float = 0f,
         val replayGainDb: Float = 0f,
-        val outputPeakLinear: Float = 0f,
-        val outputPeakDb: Float = -120f,
-        val headroomReductionDb: Float = 0f,
-        val clippedSampleCount: Long = 0L,
-        val estimatedMaxBoostDb: Float = 0f,
-        val recommendedPreampDb: Float = 0f
+        val peakOutputDb: Float = -120f,
+        val headroomGainReductionDb: Float = 0f
     )
 
-    private class ParametricSlotSpec(
-        val id: String,
-        val coeff: BiquadCoefficients
-    )
-
-    private class DspSnapshot(
-        val version: Long,
-        val enabled: Boolean,
-        val sampleRateHz: Double,
-        val channelCount: Int,
-        val encoding: Int,
-        val topology: EqualizerTopology,
-        val eqPreampDb: Float,
+    private data class EqControlSnapshot(
+        val state: EqualizerState,
         val replayGainDb: Float,
-        val targetPreampLinear: Double,
-        val bassCoeff: BiquadCoefficients,
-        val trebleCoeff: BiquadCoefficients,
-        val graphicSlots: Array<BiquadCoefficients>,
-        val parametricLeft: List<ParametricSlotSpec>,
-        val parametricRight: List<ParametricSlotSpec>,
-        val activeLeftFilterCount: Int,
-        val activeRightFilterCount: Int,
-        val estimatedMaxBoostDb: Float,
-        val recommendedPreampDb: Float
+        val preampLinear: Double,
+        val activeLeftCount: Int,
+        val activeRightCount: Int
     )
 
-    private class ChannelFilterBank {
-        val bass = SmoothedBiquadFilterNode()
-        val treble = SmoothedBiquadFilterNode()
-        val graphic = Array(MAX_GRAPHIC_SLOTS) { SmoothedBiquadFilterNode() }
-        val parametricIds = arrayOfNulls<String>(MAX_PARAMETRIC_SLOTS)
-        val parametricNodes = Array(MAX_PARAMETRIC_SLOTS) { SmoothedBiquadFilterNode() }
-        val activeParametric = arrayOfNulls<SmoothedBiquadFilterNode>(MAX_PARAMETRIC_SLOTS)
-        var activeParametricCount = 0
+    private class ParametricFilterSlot {
+        var boundBandId: String? = null
+        val left = BiquadFilterNode()
+        val right = BiquadFilterNode()
 
-        fun resetStatesOnly() {
-            bass.resetState()
-            treble.resetState()
-            for (i in graphic.indices) graphic[i].resetState()
-            for (i in parametricNodes.indices) parametricNodes[i].resetState()
+        fun resetState() {
+            left.resetState()
+            right.resetState()
         }
 
-        fun snapAllToUnity() {
-            bass.snapToUnity()
-            treble.snapToUnity()
-            for (i in graphic.indices) graphic[i].snapToUnity()
-            for (i in parametricNodes.indices) {
-                parametricNodes[i].snapToUnity()
-                parametricIds[i] = null
-                activeParametric[i] = null
-            }
-            activeParametricCount = 0
-        }
-
-        fun syncTargets(
-            snap: DspSnapshot,
-            specs: List<ParametricSlotSpec>,
-            rampSamples: Int
-        ) {
-            bass.setTarget(snap.bassCoeff, rampSamples)
-            treble.setTarget(snap.trebleCoeff, rampSamples)
-
-            for (i in 0 until MAX_GRAPHIC_SLOTS) {
-                val target = if (snap.enabled && snap.topology == EqualizerTopology.GRAPHIC) {
-                    snap.graphicSlots[i]
-                } else {
-                    BiquadCoefficients.UNITY
-                }
-                graphic[i].setTarget(target, rampSamples)
-            }
-
-            // Reconcile persistent Parametric slots by band ID so changing one band never
-            // resets the delay memory (z1, z2) of unrelated bands.
-            val specCount = min(specs.size, MAX_PARAMETRIC_SLOTS)
-            val usedSlot = BooleanArray(MAX_PARAMETRIC_SLOTS)
-            activeParametricCount = 0
-
-            if (snap.enabled && snap.topology == EqualizerTopology.PARAMETRIC) {
-                for (i in 0 until specCount) {
-                    val spec = specs[i]
-                    var slotIdx = -1
-                    for (s in 0 until MAX_PARAMETRIC_SLOTS) {
-                        if (parametricIds[s] == spec.id) {
-                            slotIdx = s
-                            break
-                        }
-                    }
-                    if (slotIdx < 0) {
-                        // Prefer unused settled-unity slot first
-                        for (s in 0 until MAX_PARAMETRIC_SLOTS) {
-                            if (parametricIds[s] == null) {
-                                slotIdx = s
-                                break
-                            }
-                        }
-                    }
-                    if (slotIdx < 0) {
-                        for (s in 0 until MAX_PARAMETRIC_SLOTS) {
-                            if (!usedSlot[s] && parametricNodes[s].isBypassedSettled) {
-                                slotIdx = s
-                                break
-                            }
-                        }
-                    }
-                    if (slotIdx < 0) {
-                        for (s in 0 until MAX_PARAMETRIC_SLOTS) {
-                            if (!usedSlot[s]) {
-                                slotIdx = s
-                                parametricNodes[s].resetState()
-                                break
-                            }
-                        }
-                    }
-                    if (slotIdx >= 0) {
-                        usedSlot[slotIdx] = true
-                        parametricIds[slotIdx] = spec.id
-                        parametricNodes[slotIdx].setTarget(spec.coeff, rampSamples)
-                        activeParametric[activeParametricCount++] = parametricNodes[slotIdx]
-                    }
-                }
-            }
-
-            // Any remaining occupied slots smoothly ramp back to UNITY instead of clicking
-            for (s in 0 until MAX_PARAMETRIC_SLOTS) {
-                if (!usedSlot[s]) {
-                    if (!parametricNodes[s].isBypassedSettled) {
-                        parametricNodes[s].setTarget(BiquadCoefficients.UNITY, rampSamples)
-                        activeParametric[activeParametricCount++] = parametricNodes[s]
-                    } else {
-                        parametricIds[s] = null
-                    }
-                }
-            }
-        }
-
-        fun isAllSettledUnity(): Boolean {
-            if (!bass.isBypassedSettled || !treble.isBypassedSettled) return false
-            for (i in graphic.indices) {
-                if (!graphic[i].isBypassedSettled) return false
-            }
-            for (i in 0 until activeParametricCount) {
-                val node = activeParametric[i]
-                if (node != null && !node.isBypassedSettled) return false
-            }
-            return true
-        }
-
-        fun processSample(input: Double): Double {
-            var value = input
-            value = bass.processSample(value)
-            value = treble.processSample(value)
-            for (i in graphic.indices) {
-                val node = graphic[i]
-                if (!node.isBypassedSettled) {
-                    value = node.processSample(value)
-                }
-            }
-            for (i in 0 until activeParametricCount) {
-                val node = activeParametric[i]
-                if (node != null && !node.isBypassedSettled) {
-                    value = node.processSample(value)
-                }
-            }
-            return value
+        fun setUnity(immediate: Boolean, rampSamples: Int) {
+            left.setCoefficients(BiquadCoefficients.UNITY, immediate = immediate, rampSamples = rampSamples)
+            right.setCoefficients(BiquadCoefficients.UNITY, immediate = immediate, rampSamples = rampSamples)
         }
     }
 
-    private val stateLock = Any()
-    private val versionCounter = AtomicLong(1L)
-    private var currentState: EqualizerState = EqualizerState()
-    private var replayGainOffsetDb: Float = 0f
+    companion object {
+        private const val MAX_GRAPHIC_SLOTS = 16
+        private const val MAX_PARAMETRIC_SLOTS = 16
+        private const val PCM16_SAFETY_CEILING = 0.9885 // -0.1 dBFS
+        private const val PCM16_LOOKAHEAD_FRAMES = 32
+        private const val MIN_SLOPE_EXP_DENOM = 1e-12
+    }
+
+    private val controlLock = Any()
+    private var requestedState: EqualizerState = EqualizerState()
+    private var requestedReplayGainDb: Float = 0f
     private var configuredSampleRateHz: Double = 48000.0
     private var configuredChannelCount: Int = 2
     private var configuredEncoding: Int = C.ENCODING_PCM_FLOAT
 
-    private val snapshotRef = AtomicReference(buildSnapshotLocked())
+    private val pendingSnapshot = AtomicReference<EqControlSnapshot?>(null)
 
-    // Audio-thread-only DSP state (never accessed concurrently with queueInput)
-    private val leftBank = ChannelFilterBank()
-    private val rightBank = ChannelFilterBank()
-    private var appliedVersion = -1L
-    private var currentPreampLinear = 1.0
-    private var targetPreampLinear = 1.0
-    private var stepPreampLinear = 0.0
-    private var preampRampRemaining = 0
-    private var samplesProcessedSinceFlush = 0L
-
-    // Audio-thread adaptive headroom state (35 ms peak hold + C1 asymptotic ceiling)
-    private var headroomGain = 1.0
-    private var headroomHoldSamples = 0
-    private var cachedSampleRateForTiming = -1.0
-    private var holdLengthSamples = 1680
-    private var headroomAttackCoeff = 0.986
-    private var headroomReleaseCoeff = 0.99994
-
-    // Lock-free telemetry for UI / tests
     @Volatile
-    private var lastOutputPeakLinear: Float = 0f
-    @Volatile
-    private var lastHeadroomReductionDb: Float = 0f
-    private val clippedSamplesCounter = AtomicLong(0L)
+    private var diagSampleRateHz: Int = 48000
 
-    fun getDiagnostics(): EqDiagnostics {
-        val snap = snapshotRef.get()
-        val peak = lastOutputPeakLinear
-        val peakDb = if (peak > 1e-6f) (20.0 * log10(peak.toDouble())).toFloat() else -120f
-        return EqDiagnostics(
-            sampleRateHz = snap.sampleRateHz.toInt(),
-            channelCount = snap.channelCount,
-            encodingLabel = when (snap.encoding) {
-                C.ENCODING_PCM_16BIT -> "PCM 16-bit"
-                C.ENCODING_PCM_FLOAT -> "PCM 32-bit Float"
-                else -> "Unconfigured"
-            },
-            activeLeftFilterCount = snap.activeLeftFilterCount,
-            activeRightFilterCount = snap.activeRightFilterCount,
-            eqPreampDb = snap.eqPreampDb,
-            replayGainDb = snap.replayGainDb,
-            outputPeakLinear = peak,
-            outputPeakDb = peakDb,
-            headroomReductionDb = lastHeadroomReductionDb,
-            clippedSampleCount = clippedSamplesCounter.get(),
-            estimatedMaxBoostDb = snap.estimatedMaxBoostDb,
-            recommendedPreampDb = snap.recommendedPreampDb
-        )
-    }
+    @Volatile
+    private var diagChannelCount: Int = 2
+
+    @Volatile
+    private var diagEncoding: Int = C.ENCODING_PCM_FLOAT
+
+    @Volatile
+    private var diagActiveLeftCount: Int = 0
+
+    @Volatile
+    private var diagActiveRightCount: Int = 0
+
+    @Volatile
+    private var diagEqPreampDb: Float = 0f
+
+    @Volatile
+    private var diagReplayGainDb: Float = 0f
+
+    @Volatile
+    private var diagPeakOutputDb: Float = -120f
+
+    @Volatile
+    private var diagHeadroomGrDb: Float = 0f
+
+    // Audio-thread-owned state (never mutated concurrently during queueInput)
+    private var activeSnapshot = EqControlSnapshot(
+        state = EqualizerState(),
+        replayGainDb = 0f,
+        preampLinear = 1.0,
+        activeLeftCount = 0,
+        activeRightCount = 0
+    )
+    private var audioSampleRateHz: Double = 48000.0
+    private var hasProcessedAudioAfterReset: Boolean = false
+
+    private var currentPreampLinear: Double = 1.0
+    private var targetPreampLinear: Double = 1.0
+    private var preampStepLinear: Double = 0.0
+    private var preampRampRemaining: Int = 0
+
+    private val bassLeft = BiquadFilterNode()
+    private val bassRight = BiquadFilterNode()
+    private val trebleLeft = BiquadFilterNode()
+    private val trebleRight = BiquadFilterNode()
+    private val graphicLeft = Array(MAX_GRAPHIC_SLOTS) { BiquadFilterNode() }
+    private val graphicRight = Array(MAX_GRAPHIC_SLOTS) { BiquadFilterNode() }
+    private val parametricSlots = Array(MAX_PARAMETRIC_SLOTS) { ParametricFilterSlot() }
+
+    // Reusable PCM_16BIT scratch buffers (allocated only on size growth)
+    private var scratchL = DoubleArray(2048)
+    private var scratchR = DoubleArray(2048)
+    private var adaptiveHeadroomGain: Double = 1.0
+    private var ditherState: Long = 0x5DEECE66DL
+
+    fun getDiagnostics(): EqDiagnostics = EqDiagnostics(
+        sampleRateHz = diagSampleRateHz,
+        channelCount = diagChannelCount,
+        encodingLabel = when (diagEncoding) {
+            C.ENCODING_PCM_16BIT -> "PCM 16-bit"
+            C.ENCODING_PCM_FLOAT -> "PCM 32-bit Float"
+            else -> "Unconfigured"
+        },
+        activeLeftFilterCount = diagActiveLeftCount,
+        activeRightFilterCount = diagActiveRightCount,
+        eqPreampDb = diagEqPreampDb,
+        replayGainDb = diagReplayGainDb,
+        peakOutputDb = diagPeakOutputDb,
+        headroomGainReductionDb = diagHeadroomGrDb
+    )
 
     fun updateState(state: EqualizerState) {
-        synchronized(stateLock) {
-            currentState = state
-            snapshotRef.set(buildSnapshotLocked())
+        synchronized(controlLock) {
+            requestedState = state
+            publishSnapshotLocked()
         }
     }
 
     fun setReplayGainDb(gainDb: Float) {
-        val safe = if (gainDb.isFinite()) gainDb.coerceIn(-18f, 12f) else 0f
-        synchronized(stateLock) {
-            replayGainOffsetDb = safe
-            snapshotRef.set(buildSnapshotLocked())
+        val safeDb = if (gainDb.isFinite()) gainDb.coerceIn(-18f, 12f) else 0f
+        synchronized(controlLock) {
+            requestedReplayGainDb = safeDb
+            publishSnapshotLocked()
         }
     }
 
     fun updateReplayGainDb(gainDb: Float) = setReplayGainDb(gainDb)
 
-    private fun buildSnapshotLocked(): DspSnapshot {
+    private fun publishSnapshotLocked() {
+        val state = requestedState
+        val eqDb = if (state.enabled && state.preampDb.isFinite()) {
+            state.preampDb.toDouble().coerceIn(-24.0, 24.0)
+        } else {
+            0.0
+        }
+        val rgDb = requestedReplayGainDb.toDouble().coerceIn(-18.0, 12.0)
+        val preampLin = 10.0.pow((eqDb + rgDb) / 20.0)
+
         val sr = configuredSampleRateHz.coerceAtLeast(8000.0)
-        val s = currentState
-        val eqPreampDb = if (s.enabled && s.preampDb.isFinite()) {
-            s.preampDb.coerceIn(-24f, 24f)
-        } else {
-            0f
-        }
-        val rgDb = if (replayGainOffsetDb.isFinite()) {
-            replayGainOffsetDb.coerceIn(-18f, 12f)
-        } else {
-            0f
-        }
-        val preampLinear = 10.0.pow((eqPreampDb.toDouble() + rgDb.toDouble()) / 20.0)
+        val leftCount = countActiveChannelFilters(state, EqChannelAssignment.LEFT_ONLY, sr)
+        val rightCount = countActiveChannelFilters(state, EqChannelAssignment.RIGHT_ONLY, sr)
 
-        val bassCoeff = if (s.enabled && s.bassDb.isFinite() && abs(s.bassDb) > 1e-4f) {
-            BiquadCoefficients.compute(
-                filterType = ParametricFilterType.LOW_SHELF,
-                frequencyHz = GLOBAL_BASS_FREQ_HZ,
-                gainDb = s.bassDb.toDouble(),
-                qFactor = GLOBAL_SHELF_Q,
-                sampleRateHz = sr
+        diagActiveLeftCount = leftCount
+        diagActiveRightCount = rightCount
+        diagEqPreampDb = if (state.enabled && state.preampDb.isFinite()) state.preampDb else 0f
+        diagReplayGainDb = requestedReplayGainDb
+
+        pendingSnapshot.set(
+            EqControlSnapshot(
+                state = state,
+                replayGainDb = requestedReplayGainDb,
+                preampLinear = if (preampLin.isFinite()) preampLin else 1.0,
+                activeLeftCount = leftCount,
+                activeRightCount = rightCount
             )
-        } else {
-            BiquadCoefficients.UNITY
-        }
+        )
+    }
 
-        val trebleCoeff = if (s.enabled && s.trebleDb.isFinite() && abs(s.trebleDb) > 1e-4f) {
-            BiquadCoefficients.compute(
-                filterType = ParametricFilterType.HIGH_SHELF,
-                frequencyHz = GLOBAL_TREBLE_FREQ_HZ,
-                gainDb = s.trebleDb.toDouble(),
-                qFactor = GLOBAL_SHELF_Q,
-                sampleRateHz = sr
-            )
-        } else {
-            BiquadCoefficients.UNITY
-        }
-
-        val graphicSlots = Array(MAX_GRAPHIC_SLOTS) { BiquadCoefficients.UNITY }
-        var activeGraphicCount = 0
-        if (s.enabled && s.topology == EqualizerTopology.GRAPHIC) {
-            val plan = EqResponseAnalyzer.buildGraphicBandPlan(s, sr)
-            for (p in plan) {
-                val slotIdx = p.bandIndex
-                if (slotIdx in 0 until MAX_GRAPHIC_SLOTS && !p.coefficients.isUnity) {
-                    graphicSlots[slotIdx] = p.coefficients
-                    activeGraphicCount++
+    private fun countActiveChannelFilters(
+        state: EqualizerState,
+        channel: EqChannelAssignment,
+        sampleRateHz: Double
+    ): Int {
+        if (!state.enabled || !sampleRateHz.isFinite() || sampleRateHz <= 0.0) return 0
+        var count = 0
+        if (state.bassDb.isFinite() && abs(state.bassDb) > 1e-4f) count++
+        if (state.trebleDb.isFinite() && abs(state.trebleDb) > 1e-4f) count++
+        when (state.topology) {
+            EqualizerTopology.GRAPHIC -> {
+                for (band in state.graphicBands) {
+                    if (band.enabled && band.gainDb.isFinite() && abs(band.gainDb) > 1e-4f) {
+                        count++
+                    }
+                }
+            }
+            EqualizerTopology.PARAMETRIC -> {
+                for (band in state.parametricBands) {
+                    if (!band.enabled) continue
+                    val applies = state.stereoLinkEnabled ||
+                        band.channel == EqChannelAssignment.STEREO_LINKED ||
+                        band.channel == channel
+                    if (applies) count++
                 }
             }
         }
-
-        val parametricLeft = ArrayList<ParametricSlotSpec>(MAX_PARAMETRIC_SLOTS)
-        val parametricRight = ArrayList<ParametricSlotSpec>(MAX_PARAMETRIC_SLOTS)
-        if (s.enabled && s.topology == EqualizerTopology.PARAMETRIC) {
-            for (band in s.parametricBands) {
-                if (!band.enabled) continue
-                val coeff = BiquadCoefficients.compute(
-                    filterType = band.filterType,
-                    frequencyHz = band.frequencyHz.toDouble(),
-                    gainDb = band.gainDb.toDouble(),
-                    qFactor = band.qFactor.toDouble(),
-                    sampleRateHz = sr
-                )
-                val appliesLeft = s.stereoLinkEnabled ||
-                    band.channel == EqChannelAssignment.STEREO_LINKED ||
-                    band.channel == EqChannelAssignment.LEFT_ONLY
-                val appliesRight = s.stereoLinkEnabled ||
-                    band.channel == EqChannelAssignment.STEREO_LINKED ||
-                    band.channel == EqChannelAssignment.RIGHT_ONLY
-                if (appliesLeft) parametricLeft.add(ParametricSlotSpec(band.id, coeff))
-                if (appliesRight) parametricRight.add(ParametricSlotSpec(band.id, coeff))
-            }
-        }
-
-        val globalActiveCount = (if (!bassCoeff.isUnity) 1 else 0) + (if (!trebleCoeff.isUnity) 1 else 0)
-        val activeLeftCount = if (!s.enabled) {
-            0
-        } else if (s.topology == EqualizerTopology.GRAPHIC) {
-            globalActiveCount + activeGraphicCount
-        } else {
-            globalActiveCount + parametricLeft.size
-        }
-        val activeRightCount = if (!s.enabled) {
-            0
-        } else if (s.topology == EqualizerTopology.GRAPHIC) {
-            globalActiveCount + activeGraphicCount
-        } else {
-            globalActiveCount + parametricRight.size
-        }
-
-        val maxBoostDb = EqResponseAnalyzer.estimateMaxPositiveBoostDb(s, sr)
-        val recPreampDb = if (maxBoostDb > 0.1f) -maxBoostDb else 0f
-
-        return DspSnapshot(
-            version = versionCounter.getAndIncrement(),
-            enabled = s.enabled,
-            sampleRateHz = sr,
-            channelCount = configuredChannelCount,
-            encoding = configuredEncoding,
-            topology = s.topology,
-            eqPreampDb = eqPreampDb,
-            replayGainDb = rgDb,
-            targetPreampLinear = if (preampLinear.isFinite()) preampLinear else 1.0,
-            bassCoeff = bassCoeff,
-            trebleCoeff = trebleCoeff,
-            graphicSlots = graphicSlots,
-            parametricLeft = parametricLeft,
-            parametricRight = parametricRight,
-            activeLeftFilterCount = activeLeftCount,
-            activeRightFilterCount = activeRightCount,
-            estimatedMaxBoostDb = maxBoostDb,
-            recommendedPreampDb = recPreampDb
-        )
+        return count
     }
 
     override fun onConfigure(
@@ -436,133 +252,226 @@ class AuralisEqAudioProcessor : BaseAudioProcessor() {
         if (inputAudioFormat.channelCount !in 1..2) {
             return AudioProcessor.AudioFormat.NOT_SET
         }
-        synchronized(stateLock) {
-            configuredSampleRateHz = inputAudioFormat.sampleRate.toDouble().coerceAtLeast(8000.0)
+
+        val srChanged: Boolean
+        val chChanged: Boolean
+        synchronized(controlLock) {
+            val newSr = inputAudioFormat.sampleRate.toDouble()
+            srChanged = newSr != configuredSampleRateHz
+            chChanged = inputAudioFormat.channelCount != configuredChannelCount
+            configuredSampleRateHz = newSr
             configuredChannelCount = inputAudioFormat.channelCount
             configuredEncoding = inputAudioFormat.encoding
-            snapshotRef.set(buildSnapshotLocked())
+
+            diagSampleRateHz = inputAudioFormat.sampleRate
+            diagChannelCount = inputAudioFormat.channelCount
+            diagEncoding = inputAudioFormat.encoding
+            publishSnapshotLocked()
+        }
+
+        audioSampleRateHz = inputAudioFormat.sampleRate.toDouble()
+        if (srChanged || chChanged) {
+            resetAudioThreadFilters()
+        }
+        pendingSnapshot.getAndSet(null)?.let { snap ->
+            applyAudioThreadSnapshot(snap, immediate = !hasProcessedAudioAfterReset)
         }
         return inputAudioFormat
     }
 
     override fun onFlush() {
-        leftBank.resetStatesOnly()
-        rightBank.resetStatesOnly()
-        samplesProcessedSinceFlush = 0L
-        appliedVersion = -1L
-        preampRampRemaining = 0
-        headroomGain = 1.0
-        headroomHoldSamples = 0
-        lastOutputPeakLinear = 0f
-        lastHeadroomReductionDb = 0f
+        resetAudioThreadFilters()
+        val snap = pendingSnapshot.getAndSet(null) ?: activeSnapshot
+        applyAudioThreadSnapshot(snap, immediate = true)
     }
 
     override fun onReset() {
-        leftBank.snapAllToUnity()
-        rightBank.snapAllToUnity()
-        samplesProcessedSinceFlush = 0L
-        appliedVersion = -1L
-        currentPreampLinear = 1.0
-        targetPreampLinear = 1.0
-        stepPreampLinear = 0.0
-        preampRampRemaining = 0
-        headroomGain = 1.0
-        headroomHoldSamples = 0
-        lastOutputPeakLinear = 0f
-        lastHeadroomReductionDb = 0f
-        clippedSamplesCounter.set(0L)
-    }
-
-    private fun updateHeadroomTimingIfNeeded(sr: Double) {
-        if (sr == cachedSampleRateForTiming) return
-        cachedSampleRateForTiming = sr
-        holdLengthSamples = max(1, (HEADROOM_HOLD_SEC * sr).roundToInt())
-        headroomAttackCoeff = exp(-1.0 / (HEADROOM_ATTACK_SEC * sr))
-        headroomReleaseCoeff = exp(-1.0 / (HEADROOM_RELEASE_SEC * sr))
-    }
-
-    private fun syncAudioThreadSnapshot(snap: DspSnapshot) {
-        updateHeadroomTimingIfNeeded(snap.sampleRateHz)
-        val snapImmediate = samplesProcessedSinceFlush == 0L
-        val rampSamples = if (snapImmediate) {
-            0
-        } else {
-            max(1, (RAMP_DURATION_SEC * snap.sampleRateHz).roundToInt())
+        resetAudioThreadFilters()
+        for (slot in parametricSlots) {
+            slot.boundBandId = null
         }
+        val snap = pendingSnapshot.getAndSet(null) ?: activeSnapshot
+        applyAudioThreadSnapshot(snap, immediate = true)
+    }
 
-        leftBank.syncTargets(snap, snap.parametricLeft, rampSamples)
-        rightBank.syncTargets(snap, snap.parametricRight, rampSamples)
+    private fun resetAudioThreadFilters() {
+        hasProcessedAudioAfterReset = false
+        adaptiveHeadroomGain = 1.0
+        diagPeakOutputDb = -120f
+        diagHeadroomGrDb = 0f
+        bassLeft.resetState()
+        bassRight.resetState()
+        trebleLeft.resetState()
+        trebleRight.resetState()
+        for (i in 0 until MAX_GRAPHIC_SLOTS) {
+            graphicLeft[i].resetState()
+            graphicRight[i].resetState()
+        }
+        for (slot in parametricSlots) {
+            slot.resetState()
+        }
+    }
 
-        targetPreampLinear = snap.targetPreampLinear
-        if (snapImmediate) {
-            currentPreampLinear = targetPreampLinear
-            stepPreampLinear = 0.0
+    private fun applyAudioThreadSnapshot(snapshot: EqControlSnapshot, immediate: Boolean) {
+        activeSnapshot = snapshot
+        val sr = audioSampleRateHz.coerceAtLeast(8000.0)
+        val rampSamples = max(32, (sr * 0.004).toInt()) // ~4 ms smooth glide
+
+        if (immediate) {
+            currentPreampLinear = snapshot.preampLinear
+            targetPreampLinear = snapshot.preampLinear
+            preampStepLinear = 0.0
             preampRampRemaining = 0
-        } else if (abs(targetPreampLinear - currentPreampLinear) > 1e-9) {
-            stepPreampLinear = (targetPreampLinear - currentPreampLinear) / rampSamples
+        } else if (targetPreampLinear != snapshot.preampLinear) {
+            targetPreampLinear = snapshot.preampLinear
+            preampStepLinear = (targetPreampLinear - currentPreampLinear) / rampSamples
             preampRampRemaining = rampSamples
+        }
+
+        val state = snapshot.state
+        val bassCoeff = if (state.enabled && state.bassDb.isFinite() && abs(state.bassDb) > 1e-4f) {
+            BiquadCoefficients.compute(
+                filterType = ParametricFilterType.LOW_SHELF,
+                frequencyHz = EqResponseAnalyzer.GLOBAL_BASS_FREQ_HZ,
+                gainDb = state.bassDb.toDouble(),
+                qFactor = EqResponseAnalyzer.GLOBAL_SHELF_Q,
+                sampleRateHz = sr
+            )
         } else {
-            currentPreampLinear = targetPreampLinear
-            stepPreampLinear = 0.0
-            preampRampRemaining = 0
+            BiquadCoefficients.UNITY
         }
-        appliedVersion = snap.version
-    }
+        bassLeft.setCoefficients(bassCoeff, immediate = immediate, rampSamples = rampSamples)
+        bassRight.setCoefficients(bassCoeff, immediate = immediate, rampSamples = rampSamples)
 
-    private fun stepPreampLinear(): Double {
-        if (preampRampRemaining > 0) {
-            preampRampRemaining--
-            if (preampRampRemaining == 0) {
-                currentPreampLinear = targetPreampLinear
-            } else {
-                currentPreampLinear += stepPreampLinear
+        val trebleCoeff = if (state.enabled && state.trebleDb.isFinite() && abs(state.trebleDb) > 1e-4f) {
+            BiquadCoefficients.compute(
+                filterType = ParametricFilterType.HIGH_SHELF,
+                frequencyHz = EqResponseAnalyzer.GLOBAL_TREBLE_FREQ_HZ,
+                gainDb = state.trebleDb.toDouble(),
+                qFactor = EqResponseAnalyzer.GLOBAL_SHELF_Q,
+                sampleRateHz = sr
+            )
+        } else {
+            BiquadCoefficients.UNITY
+        }
+        trebleLeft.setCoefficients(trebleCoeff, immediate = immediate, rampSamples = rampSamples)
+        trebleRight.setCoefficients(trebleCoeff, immediate = immediate, rampSamples = rampSamples)
+
+        // Graphic EQ persistent slots (0..MAX_GRAPHIC_SLOTS-1)
+        val graphicActive = state.enabled && state.topology == EqualizerTopology.GRAPHIC
+        for (slotIdx in 0 until MAX_GRAPHIC_SLOTS) {
+            var coeff = BiquadCoefficients.UNITY
+            if (graphicActive && slotIdx < state.graphicBands.size) {
+                val band = state.graphicBands[slotIdx]
+                if (band.enabled && band.gainDb.isFinite() && abs(band.gainDb) > 1e-4f) {
+                    val freq = band.centerFrequencyHz.toDouble()
+                    coeff = BiquadCoefficients.compute(
+                        filterType = ParametricFilterType.PEAKING,
+                        frequencyHz = freq,
+                        gainDb = band.gainDb.toDouble(),
+                        qFactor = EqResponseAnalyzer.computeGraphicEqQ(freq, sr),
+                        sampleRateHz = sr
+                    )
+                }
+            }
+            graphicLeft[slotIdx].setCoefficients(coeff, immediate = immediate, rampSamples = rampSamples)
+            graphicRight[slotIdx].setCoefficients(coeff, immediate = immediate, rampSamples = rampSamples)
+        }
+
+        // Parametric EQ persistent keyed slots (zero allocation using bitmask)
+        var usedSlotMask = 0
+        val paramActive = state.enabled && state.topology == EqualizerTopology.PARAMETRIC
+        if (paramActive) {
+            val bands = state.parametricBands
+            for (bIdx in bands.indices) {
+                val band = bands[bIdx]
+                if (!band.enabled) continue
+
+                var slotIndex = -1
+                for (sIdx in 0 until MAX_PARAMETRIC_SLOTS) {
+                    if (parametricSlots[sIdx].boundBandId == band.id) {
+                        slotIndex = sIdx
+                        break
+                    }
+                }
+                if (slotIndex < 0) {
+                    // Find an unassigned slot, or a bypassed slot
+                    for (sIdx in 0 until MAX_PARAMETRIC_SLOTS) {
+                        val slot = parametricSlots[sIdx]
+                        if (slot.boundBandId == null || (slot.left.isBypassed && slot.right.isBypassed)) {
+                            slotIndex = sIdx
+                            break
+                        }
+                    }
+                }
+                if (slotIndex < 0) continue
+
+                usedSlotMask = usedSlotMask or (1 shl slotIndex)
+                val slot = parametricSlots[slotIndex]
+                if (slot.boundBandId != band.id) {
+                    slot.resetState()
+                    slot.boundBandId = band.id
+                }
+
+                val coeff = BiquadCoefficients.compute(
+                    filterType = band.filterType,
+                    frequencyHz = band.frequencyHz.toDouble(),
+                    gainDb = band.gainDb.toDouble(),
+                    qFactor = band.qFactor.toDouble(),
+                    sampleRateHz = sr
+                )
+                val applyLeft = state.stereoLinkEnabled ||
+                    band.channel == EqChannelAssignment.STEREO_LINKED ||
+                    band.channel == EqChannelAssignment.LEFT_ONLY
+                val applyRight = state.stereoLinkEnabled ||
+                    band.channel == EqChannelAssignment.STEREO_LINKED ||
+                    band.channel == EqChannelAssignment.RIGHT_ONLY
+
+                slot.left.setCoefficients(
+                    if (applyLeft) coeff else BiquadCoefficients.UNITY,
+                    immediate = immediate,
+                    rampSamples = rampSamples
+                )
+                slot.right.setCoefficients(
+                    if (applyRight) coeff else BiquadCoefficients.UNITY,
+                    immediate = immediate,
+                    rampSamples = rampSamples
+                )
             }
         }
-        return currentPreampLinear
-    }
 
-    private fun softLimitC1(x: Double): Double {
-        val ax = abs(x)
-        if (ax <= HEADROOM_KNEE_START) return x
-        val headroom = HEADROOM_CEILING - HEADROOM_KNEE_START
-        val excess = (ax - HEADROOM_KNEE_START) / headroom
-        val shaped = HEADROOM_KNEE_START + headroom * (excess / (1.0 + excess))
-        return if (x >= 0.0) shaped else -shaped
-    }
-
-    private fun applyAdaptiveHeadroomStereo(rawL: Double, rawR: Double): Pair<Double, Double> {
-        val absPeak = max(abs(rawL), abs(rawR))
-        if (!absPeak.isFinite()) return 0.0 to 0.0
-
-        val postPeak = absPeak * headroomGain
-        if (postPeak > HEADROOM_KNEE_START) {
-            val desired = (HEADROOM_KNEE_START * 0.995) / max(absPeak, 1e-9)
-            if (desired < headroomGain) {
-                headroomGain = headroomAttackCoeff * headroomGain + (1.0 - headroomAttackCoeff) * desired
+        // Smoothly ramp any removed/disabled/inactive parametric slots to UNITY
+        for (sIdx in 0 until MAX_PARAMETRIC_SLOTS) {
+            if ((usedSlotMask and (1 shl sIdx)) == 0) {
+                val slot = parametricSlots[sIdx]
+                if (slot.boundBandId != null) {
+                    slot.setUnity(immediate = immediate, rampSamples = rampSamples)
+                    if (slot.left.isBypassed && slot.right.isBypassed) {
+                        slot.boundBandId = null
+                    }
+                }
             }
-            headroomHoldSamples = holdLengthSamples
-        } else if (headroomHoldSamples > 0) {
-            headroomHoldSamples--
-        } else if (headroomGain < 1.0) {
-            headroomGain = headroomReleaseCoeff * headroomGain + (1.0 - headroomReleaseCoeff) * 1.0
-            if (headroomGain > 0.999999) headroomGain = 1.0
         }
+    }
 
-        val outL = softLimitC1(rawL * headroomGain)
-        val outR = softLimitC1(rawR * headroomGain)
-        return outL to outR
+    private fun areAllFiltersBypassed(): Boolean {
+        if (!bassLeft.isBypassed || !bassRight.isBypassed) return false
+        if (!trebleLeft.isBypassed || !trebleRight.isBypassed) return false
+        for (i in 0 until MAX_GRAPHIC_SLOTS) {
+            if (!graphicLeft[i].isBypassed || !graphicRight[i].isBypassed) return false
+        }
+        for (i in 0 until MAX_PARAMETRIC_SLOTS) {
+            val slot = parametricSlots[i]
+            if (!slot.left.isBypassed || !slot.right.isBypassed) return false
+        }
+        return true
     }
 
     override fun queueInput(inputBuffer: ByteBuffer) {
         val remaining = inputBuffer.remaining()
         if (remaining == 0) return
 
-        val snap = snapshotRef.get()
-        if (snap.version != appliedVersion) {
-            syncAudioThreadSnapshot(snap)
-        }
-
-        val outputBuffer = replaceOutputBuffer(remaining).order(inputBuffer.order())
+        val outputBuffer = replaceOutputBuffer(remaining)
         val channels = inputAudioFormat.channelCount
         val encoding = inputAudioFormat.encoding
         if (channels !in 1..2 || (encoding != C.ENCODING_PCM_16BIT && encoding != C.ENCODING_PCM_FLOAT)) {
@@ -571,94 +480,228 @@ class AuralisEqAudioProcessor : BaseAudioProcessor() {
             return
         }
 
-        val leftAllUnity = leftBank.isAllSettledUnity()
-        val rightAllUnity = rightBank.isAllSettledUnity()
-        val preampSettledUnity = preampRampRemaining == 0 && abs(currentPreampLinear - 1.0) < 1e-9
+        pendingSnapshot.getAndSet(null)?.let { snap ->
+            applyAudioThreadSnapshot(snap, immediate = !hasProcessedAudioAfterReset)
+        }
 
-        if (!snap.enabled && leftAllUnity && rightAllUnity && preampSettledUnity) {
+        val allBypassed = areAllFiltersBypassed()
+        if (allBypassed &&
+            preampRampRemaining == 0 &&
+            abs(currentPreampLinear - 1.0) < 1e-9 &&
+            adaptiveHeadroomGain >= 0.99999
+        ) {
             outputBuffer.put(inputBuffer)
             outputBuffer.flip()
+            hasProcessedAudioAfterReset = true
             return
         }
 
-        var bufferPeak = 0.0
-        var minHeadroomGain = headroomGain
+        val sr = audioSampleRateHz.coerceAtLeast(8000.0)
+        var maxPeak = 0.0
 
         when (encoding) {
             C.ENCODING_PCM_16BIT -> {
-                while (inputBuffer.remaining() >= 2 * channels) {
+                val frames = remaining / (2 * channels)
+                if (frames <= 0) {
+                    outputBuffer.put(inputBuffer)
+                    outputBuffer.flip()
+                    return
+                }
+                ensureScratchCapacity(frames)
+
+                for (i in 0 until frames) {
                     val preamp = stepPreampLinear()
                     val rawL = inputBuffer.short.toDouble() / 32768.0
-                    val rawR = if (channels == 2) inputBuffer.short.toDouble() / 32768.0 else rawL
+                    val processedL = processLeftSample(rawL * preamp)
+                    val safeL = if (processedL.isFinite()) processedL else 0.0
+                    scratchL[i] = safeL
+                    val absL = abs(safeL)
+                    if (absL > maxPeak) maxPeak = absL
 
-                    val inL = if (rawL.isFinite()) rawL * preamp else 0.0
-                    val inR = if (rawR.isFinite()) rawR * preamp else 0.0
-
-                    val filtL = if (leftAllUnity) inL else leftBank.processSample(inL)
-                    val filtR = if (channels == 2) {
-                        if (rightAllUnity) inR else rightBank.processSample(inR)
-                    } else {
-                        filtL
-                    }
-
-                    val (safeL, safeR) = applyAdaptiveHeadroomStereo(filtL, filtR)
-                    if (headroomGain < minHeadroomGain) minHeadroomGain = headroomGain
-
-                    val peakSample = max(abs(safeL), abs(safeR))
-                    if (peakSample > bufferPeak) bufferPeak = peakSample
-                    if (peakSample > 1.0) clippedSamplesCounter.incrementAndGet()
-
-                    val finalL = (if (safeL.isFinite()) safeL else 0.0).coerceIn(-1.0, 1.0)
-                    outputBuffer.putShort((finalL * 32767.0).roundToInt().coerceIn(-32768, 32767).toShort())
                     if (channels == 2) {
-                        val finalR = (if (safeR.isFinite()) safeR else 0.0).coerceIn(-1.0, 1.0)
-                        outputBuffer.putShort((finalR * 32767.0).roundToInt().coerceIn(-32768, 32767).toShort())
+                        val rawR = inputBuffer.short.toDouble() / 32768.0
+                        val processedR = processRightSample(rawR * preamp)
+                        val safeR = if (processedR.isFinite()) processedR else 0.0
+                        scratchR[i] = safeR
+                        val absR = abs(safeR)
+                        if (absR > maxPeak) maxPeak = absR
                     }
-                    samplesProcessedSinceFlush++
+                }
+
+                val writeGainFastPath = maxPeak <= PCM16_SAFETY_CEILING && adaptiveHeadroomGain >= 0.99999
+                if (writeGainFastPath) {
+                    adaptiveHeadroomGain = 1.0
+                    diagHeadroomGrDb = 0f
+                    diagPeakOutputDb = linearToDbFloat(maxPeak)
+                    for (i in 0 until frames) {
+                        outputBuffer.putShort(floatToPcm16Dithered(scratchL[i]))
+                        if (channels == 2) {
+                            outputBuffer.putShort(floatToPcm16Dithered(scratchR[i]))
+                        }
+                    }
+                } else {
+                    // Zero-delay within-buffer lookahead adaptive headroom so boosted 16-bit PCM
+                    // never hard-clips while preserving transient shape without pumping.
+                    val releaseCoeff = exp(-1.0 / (0.800 * sr))
+                    var minGainApplied = 1.0
+                    var outMax = 0.0
+
+                    for (i in 0 until frames) {
+                        val curL = scratchL[i]
+                        val curR = if (channels == 2) scratchR[i] else 0.0
+                        val instantPeak = max(abs(curL), abs(curR))
+
+                        val lookEnd = min(frames, i + PCM16_LOOKAHEAD_FRAMES)
+                        var futurePeak = instantPeak
+                        var peakOffset = 0
+                        for (j in (i + 1) until lookEnd) {
+                            val p = if (channels == 2) max(abs(scratchL[j]), abs(scratchR[j])) else abs(scratchL[j])
+                            if (p > futurePeak) {
+                                futurePeak = p
+                                peakOffset = j - i
+                            }
+                        }
+
+                        val requiredFutureGain = if (futurePeak > PCM16_SAFETY_CEILING) {
+                            PCM16_SAFETY_CEILING / futurePeak
+                        } else {
+                            1.0
+                        }
+
+                        if (requiredFutureGain < adaptiveHeadroomGain) {
+                            val steps = max(1, peakOffset + 1)
+                            val delta = (adaptiveHeadroomGain - requiredFutureGain) / steps
+                            adaptiveHeadroomGain = max(requiredFutureGain, adaptiveHeadroomGain - delta)
+                        } else {
+                            adaptiveHeadroomGain = releaseCoeff * adaptiveHeadroomGain + (1.0 - releaseCoeff) * 1.0
+                        }
+
+                        val instantCeilingGain = if (instantPeak * adaptiveHeadroomGain > PCM16_SAFETY_CEILING) {
+                            PCM16_SAFETY_CEILING / instantPeak
+                        } else {
+                            adaptiveHeadroomGain
+                        }
+                        if (instantCeilingGain < adaptiveHeadroomGain) {
+                            adaptiveHeadroomGain = instantCeilingGain
+                        }
+                        if (adaptiveHeadroomGain < minGainApplied) {
+                            minGainApplied = adaptiveHeadroomGain
+                        }
+
+                        val outL = curL * adaptiveHeadroomGain
+                        outMax = max(outMax, abs(outL))
+                        outputBuffer.putShort(floatToPcm16Dithered(outL))
+                        if (channels == 2) {
+                            val outR = curR * adaptiveHeadroomGain
+                            outMax = max(outMax, abs(outR))
+                            outputBuffer.putShort(floatToPcm16Dithered(outR))
+                        }
+                    }
+
+                    diagPeakOutputDb = linearToDbFloat(outMax)
+                    diagHeadroomGrDb = if (minGainApplied < 0.9999) {
+                        (-20.0 * log10(max(MIN_SLOPE_EXP_DENOM, minGainApplied))).toFloat()
+                    } else {
+                        0f
+                    }
                 }
             }
+
             C.ENCODING_PCM_FLOAT -> {
-                while (inputBuffer.remaining() >= 4 * channels) {
+                val frames = remaining / (4 * channels)
+                for (i in 0 until frames) {
                     val preamp = stepPreampLinear()
                     val rawL = inputBuffer.float.toDouble()
-                    val rawR = if (channels == 2) inputBuffer.float.toDouble() else rawL
+                    val safeInL = if (rawL.isFinite()) rawL else 0.0
+                    val processedL = processLeftSample(safeInL * preamp)
+                    val outL = if (processedL.isFinite()) processedL else 0.0
+                    val absL = abs(outL)
+                    if (absL > maxPeak) maxPeak = absL
+                    outputBuffer.putFloat(outL.toFloat())
 
-                    val inL = if (rawL.isFinite()) rawL * preamp else 0.0
-                    val inR = if (rawR.isFinite()) rawR * preamp else 0.0
-
-                    val filtL = if (leftAllUnity) inL else leftBank.processSample(inL)
-                    val filtR = if (channels == 2) {
-                        if (rightAllUnity) inR else rightBank.processSample(inR)
-                    } else {
-                        filtL
-                    }
-
-                    val (safeL, safeR) = applyAdaptiveHeadroomStereo(filtL, filtR)
-                    if (headroomGain < minHeadroomGain) minHeadroomGain = headroomGain
-
-                    val peakSample = max(abs(safeL), abs(safeR))
-                    if (peakSample > bufferPeak) bufferPeak = peakSample
-                    if (peakSample > 1.0) clippedSamplesCounter.incrementAndGet()
-
-                    val outL = if (safeL.isFinite()) safeL.toFloat() else 0f
-                    outputBuffer.putFloat(outL)
                     if (channels == 2) {
-                        val outR = if (safeR.isFinite()) safeR.toFloat() else 0f
-                        outputBuffer.putFloat(outR)
+                        val rawR = inputBuffer.float.toDouble()
+                        val safeInR = if (rawR.isFinite()) rawR else 0.0
+                        val processedR = processRightSample(safeInR * preamp)
+                        val outR = if (processedR.isFinite()) processedR else 0.0
+                        val absR = abs(outR)
+                        if (absR > maxPeak) maxPeak = absR
+                        outputBuffer.putFloat(outR.toFloat())
                     }
-                    samplesProcessedSinceFlush++
                 }
+                diagHeadroomGrDb = 0f
+                diagPeakOutputDb = linearToDbFloat(maxPeak)
             }
+
             else -> outputBuffer.put(inputBuffer)
         }
 
-        lastOutputPeakLinear = bufferPeak.toFloat()
-        lastHeadroomReductionDb = if (minHeadroomGain < 0.9999) {
-            (20.0 * log10(max(1e-6, minHeadroomGain))).toFloat()
-        } else {
-            0f
-        }
+        hasProcessedAudioAfterReset = true
         outputBuffer.flip()
     }
-}
 
+    private fun stepPreampLinear(): Double {
+        if (preampRampRemaining > 0) {
+            preampRampRemaining--
+            if (preampRampRemaining == 0) {
+                currentPreampLinear = targetPreampLinear
+            } else {
+                currentPreampLinear += preampStepLinear
+            }
+        }
+        return currentPreampLinear
+    }
+
+    private fun processLeftSample(sample: Double): Double {
+        var value = sample
+        value = bassLeft.processSample(value)
+        value = trebleLeft.processSample(value)
+        for (i in 0 until MAX_GRAPHIC_SLOTS) {
+            value = graphicLeft[i].processSample(value)
+        }
+        for (i in 0 until MAX_PARAMETRIC_SLOTS) {
+            value = parametricSlots[i].left.processSample(value)
+        }
+        return value
+    }
+
+    private fun processRightSample(sample: Double): Double {
+        var value = sample
+        value = bassRight.processSample(value)
+        value = trebleRight.processSample(value)
+        for (i in 0 until MAX_GRAPHIC_SLOTS) {
+            value = graphicRight[i].processSample(value)
+        }
+        for (i in 0 until MAX_PARAMETRIC_SLOTS) {
+            value = parametricSlots[i].right.processSample(value)
+        }
+        return value
+    }
+
+    private fun ensureScratchCapacity(frames: Int) {
+        if (frames > scratchL.size) {
+            scratchL = DoubleArray(frames)
+            scratchR = DoubleArray(frames)
+        }
+    }
+
+    private fun nextUnitRandom(): Double {
+        var x = ditherState
+        x = x xor (x shl 13)
+        x = x xor (x ushr 7)
+        x = x xor (x shl 17)
+        ditherState = x
+        return ((x ushr 11).toDouble()) / 9007199254740992.0 // [0, 1)
+    }
+
+    private fun floatToPcm16Dithered(sample: Double): Short {
+        val dither = (nextUnitRandom() - nextUnitRandom()) / 32768.0
+        val clamped = (sample + dither).coerceIn(-1.0, 1.0)
+        return (clamped * 32767.0).roundToInt().coerceIn(-32768, 32767).toShort()
+    }
+
+    private fun linearToDbFloat(peak: Double): Float {
+        if (!peak.isFinite() || peak <= 1e-6) return -120f
+        return (20.0 * log10(peak)).toFloat().coerceIn(-120f, 36f)
+    }
+}

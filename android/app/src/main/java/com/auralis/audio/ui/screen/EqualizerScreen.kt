@@ -51,13 +51,12 @@ import com.auralis.audio.domain.model.ControlMode
 import com.auralis.audio.domain.model.EqChannelAssignment
 import com.auralis.audio.domain.model.EqualizerState
 import com.auralis.audio.domain.model.EqualizerTopology
-import com.auralis.audio.domain.model.ModuleStatus
 import com.auralis.audio.domain.model.ParametricFilterType
 import com.auralis.audio.ui.components.ControlModeSelector
-import com.auralis.audio.ui.components.FoundationNoticeBanner
 import com.auralis.audio.ui.components.InteractiveEqFrequencyGraph
 import com.auralis.audio.ui.components.RotaryKnob
 import com.auralis.audio.ui.components.SectionSurfaceCard
+import com.auralis.audio.ui.components.StudioStatusHeader
 import com.auralis.audio.ui.viewmodel.AuralisUiState
 import kotlin.math.roundToInt
 
@@ -217,14 +216,21 @@ fun EqualizerScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        FoundationNoticeBanner(
-            moduleTitle = "Auralis EQ DSP Pipeline",
-            status = if (eq.isDspEngineActive) ModuleStatus.FOUNDATION_READY else ModuleStatus.INTERFACE_DEFINED,
-            detail = if (eq.isDspEngineActive) {
-                "64-bit RBJ biquad Media3 AudioProcessor is active in the playback render chain."
+        StudioStatusHeader(
+            title = "Equalizer",
+            subtitle = if (eq.enabled) {
+                "${eq.topology.displayName} · 64-bit RBJ biquad PCM processing"
             } else {
-                "64-bit RBJ biquad EQ processor is ready; awaiting Media3 playback session attachment."
-            }
+                "Equalizer is currently bypassed"
+            },
+            badgeText = if (eq.enabled && eq.isDspEngineActive) {
+                "Active"
+            } else if (eq.enabled) {
+                "Ready"
+            } else {
+                "Bypassed"
+            },
+            isActive = eq.enabled
         )
 
         SectionSurfaceCard {

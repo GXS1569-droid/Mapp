@@ -248,5 +248,139 @@ class MilkDropEngineAndParserTest {
         assertTrue(shape!!.x.isFinite() && shape.r in 0f..1f)
         assertTrue(parsed.partialFeatures.any { it.contains("Textured custom shapes") })
     }
+
+    @Test
+    fun parserHandlesUtf8BomCommentsAndFloatFormattedIntegersAndBooleans() {
+        val raw = "\uFEFF" + """
+            ; Leading MilkDrop comment
+            [preset00]
+            name=Simple External Preset
+            fGammaAdj=2.000000
+            fDecay=0.980000
+            bWaveDots=1.000000
+            bInvert=0.000000
+            nWaveMode=3.000000
+            nMotionVectorsX=12.000000
+            nMotionVectorsY=9.000000
+            mv_a=0.500000
+            per_frame_1=zoom = 1.02 + 1e-5 * frame;
+        """.trimIndent()
+
+        val parsed = MilkDropPresetParser.parse(raw)
+        assertNotNull(parsed)
+        assertEquals("Simple External Preset", parsed!!.name)
+        assertEquals(2.0f, parsed.gammaAdj, 1e-4f)
+        assertTrue(parsed.waveDots)
+        assertFalse(parsed.invert)
+        assertEquals(3, parsed.waveMode)
+        assertEquals(12.0f, parsed.motionVectorsX, 1e-4f)
+        assertEquals(9.0f, parsed.motionVectorsY, 1e-4f)
+        assertEquals(0.5f, parsed.motionVectorsAlpha, 1e-4f)
+        assertEquals(MilkDropCompatibilityStatus.FULL_MILKDROP_CORE, parsed.compatibility)
+    }
+
+    @Test
+    fun eelEvaluatorSupportsComplexConstructsPerPixelAndMegabufPersistence() {
+        val raw = """
+            [preset00]
+            name=Extensive EEL2 Test
+            fDecay=0.97
+            per_frame_init_1=/* block comment */ assign(q1, 3.0); megabuf(4) = 10.5;
+            per_frame_1=gmegabuf(2) = exec3(t1 = 1e-2, t2 = t1 * 100, megabuf(4) + t2);
+            per_frame_2=q2 = if(below(bass, 0.5), assign(q9, 99), gmegabuf(2));
+            per_frame_3=q3 = sigmoid(2.0, 1.0);
+            per_pixel_1=zoom = zoom + 0.05 * rad;
+            per_pixel_2=rot = 0.02 * sin(ang);
+        """.trimIndent()
+
+        val parsed = MilkDropPresetParser.parse(raw)!!
+        assertTrue(parsed.hasPerPixelEquations)
+
+        val evaluator = MilkDropExpressionEvaluator()
+        evaluator.reset(parsed)
+        evaluator.evaluateFrame(parsed, 0.5, 1, 60.0, 0.9, 0.3, 0.2, 0.8, 0.3, 0.2)
+
+        assertEquals(3.0, evaluator.getDouble("q1", 0.0), 1e-6)
+        // bass = 0.9 is NOT below 0.5, so short-circuit if() must NOT assign q9=99!
+        assertEquals(0.0, evaluator.getDouble("q9", 0.0), 1e-6)
+        assertEquals(11.5, evaluator.getDouble("q2", 0.0), 1e-6)
+        assertTrue(evaluator.getDouble("q3", 0.0) in 0.87..0.89)
+
+        evaluator.beginPerPixelPass()
+        val scratch = FloatArray(10)
+        evaluator.evaluatePerPixel(0.8, 0.5, 0.6, 0.785398, scratch)
+        assertTrue(scratch[0] > 1.02f)
+        assertTrue(scratch[2] > 0.01f)
+    }
+
+    @Test
+    fun spectrumCustomWaveSepAndInstancedShapesEvaluateCorrectly() {
+        val raw = """
+            [preset00]
+            name=Complex Wave & Instanced Shape
+            fDecay=0.98
+            wavecode_0_enabled=1
+            wavecode_0_samples=32
+            wavecode_0_sep=4
+            wavecode_0_bSpectrum=1
+            wavecode_0_smoothing=0.0
+            wave_0_per_point1=x=sample; y=value1; a=above(value1, 0.1);
+            shapecode_0_enabled=1
+            shapecode_0_num_inst=4
+            shapecode_0_sides=6
+            shapecode_0_r=1.0
+            shapecode_0_r2=0.2
+            shapecode_0_a2=0.5
+            shapecode_0_border_a=0.8
+            shape_0_init1=t1=0.1;
+            shape_0_per_frame1=x=0.2 + instance * 0.2 + t1;
+        """.trimIndent()
+
+        val parsed = MilkDropPresetParser.parse(raw)!!
+        val evaluator = MilkDropExpressionEvaluator()
+        evaluator.reset(parsed)
+        evaluator.evaluateFrame(parsed, 1.0, 5, 60.0, 0.7, 0.5, 0.3, 0.6, 0.4, 0.3)
+
+        val waveL = FloatArray(AudioSpectrumAnalyzer.FFT_SIZE) { 0.1f }
+        val waveR = FloatArray(AudioSpectrumAnalyzer.FFT_SIZE) { 0.2f }
+        val spec = FloatArray(AudioSpectrumAnalyzer.FFT_SIZE / 2) { idx ->
+            if (idx > 64) 0.8f else 0.0f
+        }
+        val pts = evaluator.evaluateCustomWavePoints(0, waveL, waveR, maxPoints = 32, spectrumBins = spec)!!
+        assertEquals(32, pts.size)
+        assertEquals(0f, pts.first().a, 1e-4f)
+        assertEquals(1f, pts.last().a, 1e-4f)
+
+        val inst2 = evaluator.evaluateCustomShape(0, instance = 2)!!
+        assertEquals(0.7f, inst2.x, 1e-4f)
+        assertEquals(0.5f, inst2.a2, 1e-4f)
+        assertEquals(0.8f, inst2.borderA, 1e-4f)
+
+        val shapeBuf = FloatArray(20)
+        assertTrue(evaluator.evaluateCustomShapeInto(0, instance = 2, shapeBuf))
+        assertEquals(inst2.x, shapeBuf[0], 1e-5f)
+        assertEquals(inst2.a2, shapeBuf[12], 1e-5f)
+        assertEquals(inst2.borderA, shapeBuf[16], 1e-5f)
+    }
+
+    @Test
+    fun malformedPresetEquationsDoNotCrashEvaluator() {
+        val raw = """
+            [preset00]
+            name=Malformed Equations
+            fDecay=not_a_number
+            per_frame_1=zoom = (((broken + ;
+            per_frame_2=rot = sqrt(-5) + log(0) + asin(99);
+            per_pixel_1=x = 1 / 0;
+        """.trimIndent()
+        val parsed = MilkDropPresetParser.parse(raw)
+        assertNotNull(parsed)
+        assertEquals(0.98f, parsed!!.decay, 1e-5f)
+        val evaluator = MilkDropExpressionEvaluator()
+        evaluator.reset(parsed)
+        evaluator.evaluateFrame(parsed, 1.0, 1, 60.0, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5)
+        assertTrue(evaluator.getDouble("rot", 0.0).isFinite())
+    }
 }
+
 
