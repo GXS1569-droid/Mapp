@@ -65,7 +65,7 @@ class AuralisPlaybackService : MediaSessionService() {
             ): AudioSink {
                 return DefaultAudioSink.Builder(context)
                     .setAudioProcessors(dspEngine.getAudioProcessors().toTypedArray())
-                    .setEnableFloatOutput(enableFloatOutput)
+                    .setEnableFloatOutput(true)
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
                     .build()
             }

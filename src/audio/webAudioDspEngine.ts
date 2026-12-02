@@ -4,8 +4,12 @@ import {
   ParametricFilterType,
   createDefaultEffectsState,
 } from '../types/auralis';
+import { buildGraphicBandPlan } from './biquadMath';
 
-function mapFilterType(type: ParametricFilterType): BiquadFilterType {
+const MAX_GRAPHIC_SLOTS = 16;
+const MAX_PARAMETRIC_SLOTS = 16;
+
+export function mapFilterType(type: ParametricFilterType): BiquadFilterType {
   switch (type) {
     case 'LOW_SHELF':
       return 'lowshelf';
@@ -23,6 +27,18 @@ function mapFilterType(type: ParametricFilterType): BiquadFilterType {
     default:
       return 'peaking';
   }
+}
+
+/**
+ * Web Audio API BiquadFilterNode specifies Q in decibels (20 * log10(qLinear))
+ * for 'lowpass' and 'highpass', whereas 'peaking', 'bandpass', and 'notch' use linear Q.
+ */
+export function mapWebAudioQ(type: ParametricFilterType, qLinear: number): number {
+  const safeQ = clampFinite(qLinear, 0.1, 20, 1.0);
+  if (type === 'LOW_PASS' || type === 'HIGH_PASS') {
+    return 20 * Math.log10(safeQ);
+  }
+  return safeQ;
 }
 
 function finiteNum(value: number | undefined | null, fallback: number): number {
@@ -81,13 +97,12 @@ function buildReverbImpulseResponse(
   for (let ch = 0; ch < 2; ch++) {
     const data = buffer.getChannelData(ch);
     let lp = 0;
-    // Deterministic PRNG per channel for repeatable stereo decorrelation
     let seed = ch === 0 ? 0x12345678 : 0x87654321;
     for (let i = 0; i < length; i++) {
       seed = (seed * 1664525 + 1013904223) >>> 0;
       const white = (seed / 0xffffffff) * 2 - 1;
       const t = i / length;
-      const env = Math.pow(1 - t, 2.4 / sizeFactor) * Math.exp(-3.5 * t / sizeFactor);
+      const env = Math.pow(1 - t, 2.4 / sizeFactor) * Math.exp((-3.5 * t) / sizeFactor);
       lp = lp * dampCoeff + white * (1 - dampCoeff);
       data[i] = lp * env * 0.45;
     }
@@ -97,23 +112,32 @@ function buildReverbImpulseResponse(
 
 /**
  * Real-time Web Audio API DSP graph chaining:
- * EQ (Preamp + Bass/Treble + Graphic/Parametric L/R BiquadFilterNodes)
+ * EQ (Preamp + Persistent Bass/Treble/Graphic/Parametric L/R BiquadFilterNode banks)
  * -> Effects Engine (Preamp -> Bass/Treble Shelves -> Channel Swap / Phase Invert / Mono /
  *    M-S Stereo Width / Crossfeed / Balance + L-R Trim -> DynamicsCompressorNode + Makeup ->
- *    Pre-Delay + ConvolverNode Algorithmic Reverb Wet/Dry -> Brickwall Limiter -> Output Gain).
+ *    Pre-Delay + ConvolverNode Algorithmic Reverb Wet/Dry -> Brickwall Limiter -> Output Gain ->
+ *    DAC Safety Headroom Limiter -> Analyser).
  *
- * Zero simulated audio: operates strictly on user-loaded audio files.
+ * Zero node tear-down during live parameter adjustments eliminates audio clicks and pops.
  */
 export class WebAudioDspEngine {
   private ctx: AudioContext | null = null;
   private attachedEl: HTMLAudioElement | null = null;
   private sourceNode: MediaElementAudioSourceNode | null = null;
 
-  // EQ stage
+  // Persistent EQ stage nodes (zero disconnect/recreate on live slider moves)
   private eqPreampGain: GainNode | null = null;
   private eqSplitter: ChannelSplitterNode | null = null;
   private eqMerger: ChannelMergerNode | null = null;
-  private eqDynamicNodes: AudioNode[] = [];
+  private eqBassL: BiquadFilterNode | null = null;
+  private eqBassR: BiquadFilterNode | null = null;
+  private eqTrebleL: BiquadFilterNode | null = null;
+  private eqTrebleR: BiquadFilterNode | null = null;
+  private eqGraphicL: BiquadFilterNode[] = [];
+  private eqGraphicR: BiquadFilterNode[] = [];
+  private eqParametricL: BiquadFilterNode[] = [];
+  private eqParametricR: BiquadFilterNode[] = [];
+  private eqConfiguredOnce = false;
 
   // Effects stage
   private fxPreampGain: GainNode | null = null;
@@ -146,7 +170,7 @@ export class WebAudioDspEngine {
   private trimGainR: GainNode | null = null;
   private fxMerger: ChannelMergerNode | null = null;
 
-  // Compressor + Reverb + Limiter + Output
+  // Compressor + Reverb + Limiter + Output + DAC Safety Headroom
   private compressor: DynamicsCompressorNode | null = null;
   private makeupGain: GainNode | null = null;
   private dryGain: GainNode | null = null;
@@ -156,9 +180,31 @@ export class WebAudioDspEngine {
   private mixBus: GainNode | null = null;
   private limiter: DynamicsCompressorNode | null = null;
   private outputGain: GainNode | null = null;
+  private safetyLimiter: DynamicsCompressorNode | null = null;
   private analyser: AnalyserNode | null = null;
 
   private lastReverbSignature = '';
+
+  private static initUnityPeaking(node: BiquadFilterNode, freq = 1000): BiquadFilterNode {
+    node.type = 'peaking';
+    node.frequency.value = freq;
+    node.Q.value = 1.0;
+    node.gain.value = 0;
+    return node;
+  }
+
+  private static wireChannelSeries(
+    splitter: ChannelSplitterNode,
+    channelIndex: number,
+    chain: BiquadFilterNode[],
+    merger: ChannelMergerNode
+  ): void {
+    splitter.connect(chain[0], channelIndex);
+    for (let i = 0; i < chain.length - 1; i++) {
+      chain[i].connect(chain[i + 1]);
+    }
+    chain[chain.length - 1].connect(merger, 0, channelIndex);
+  }
 
   attachMediaElement(audioEl: HTMLAudioElement): void {
     if (!this.ctx) {
@@ -174,6 +220,42 @@ export class WebAudioDspEngine {
     this.eqPreampGain = ctx.createGain();
     this.eqSplitter = ctx.createChannelSplitter(2);
     this.eqMerger = ctx.createChannelMerger(2);
+
+    this.eqBassL = ctx.createBiquadFilter();
+    this.eqBassL.type = 'lowshelf';
+    this.eqBassL.frequency.value = 85;
+    this.eqBassL.gain.value = 0;
+
+    this.eqBassR = ctx.createBiquadFilter();
+    this.eqBassR.type = 'lowshelf';
+    this.eqBassR.frequency.value = 85;
+    this.eqBassR.gain.value = 0;
+
+    this.eqTrebleL = ctx.createBiquadFilter();
+    this.eqTrebleL.type = 'highshelf';
+    this.eqTrebleL.frequency.value = 9000;
+    this.eqTrebleL.gain.value = 0;
+
+    this.eqTrebleR = ctx.createBiquadFilter();
+    this.eqTrebleR.type = 'highshelf';
+    this.eqTrebleR.frequency.value = 9000;
+    this.eqTrebleR.gain.value = 0;
+
+    this.eqGraphicL = Array.from({ length: MAX_GRAPHIC_SLOTS }, () =>
+      WebAudioDspEngine.initUnityPeaking(ctx.createBiquadFilter())
+    );
+    this.eqGraphicR = Array.from({ length: MAX_GRAPHIC_SLOTS }, () =>
+      WebAudioDspEngine.initUnityPeaking(ctx.createBiquadFilter())
+    );
+    this.eqParametricL = Array.from({ length: MAX_PARAMETRIC_SLOTS }, () =>
+      WebAudioDspEngine.initUnityPeaking(ctx.createBiquadFilter())
+    );
+    this.eqParametricR = Array.from({ length: MAX_PARAMETRIC_SLOTS }, () =>
+      WebAudioDspEngine.initUnityPeaking(ctx.createBiquadFilter())
+    );
+
+    const leftChain = [this.eqBassL, this.eqTrebleL, ...this.eqGraphicL, ...this.eqParametricL];
+    const rightChain = [this.eqBassR, this.eqTrebleR, ...this.eqGraphicR, ...this.eqParametricR];
 
     this.fxPreampGain = ctx.createGain();
     this.fxBassShelf = ctx.createBiquadFilter();
@@ -203,9 +285,11 @@ export class WebAudioDspEngine {
     this.crossfeedLpL = ctx.createBiquadFilter();
     this.crossfeedLpL.type = 'lowpass';
     this.crossfeedLpL.frequency.value = 700;
+    this.crossfeedLpL.Q.value = -3.01; // 0.707 linear in dB
     this.crossfeedLpR = ctx.createBiquadFilter();
     this.crossfeedLpR.type = 'lowpass';
     this.crossfeedLpR.frequency.value = 700;
+    this.crossfeedLpR.Q.value = -3.01;
     this.crossfeedGainL = ctx.createGain();
     this.crossfeedGainR = ctx.createGain();
 
@@ -222,13 +306,22 @@ export class WebAudioDspEngine {
     this.mixBus = ctx.createGain();
     this.limiter = ctx.createDynamicsCompressor();
     this.outputGain = ctx.createGain();
+    this.safetyLimiter = ctx.createDynamicsCompressor();
+    this.safetyLimiter.threshold.value = -0.15;
+    this.safetyLimiter.knee.value = 1.0;
+    this.safetyLimiter.ratio.value = 20;
+    this.safetyLimiter.attack.value = 0.001;
+    this.safetyLimiter.release.value = 0.08;
+
     this.analyser = ctx.createAnalyser();
     this.analyser.fftSize = 1024;
     this.analyser.smoothingTimeConstant = 0.72;
 
-    // Wire EQ input
+    // Wire EQ input -> persistent L/R filter banks -> EQ merger
     this.sourceNode.connect(this.eqPreampGain);
     this.eqPreampGain.connect(this.eqSplitter);
+    WebAudioDspEngine.wireChannelSeries(this.eqSplitter, 0, leftChain, this.eqMerger);
+    WebAudioDspEngine.wireChannelSeries(this.eqSplitter, 1, rightChain, this.eqMerger);
 
     // Wire EQ Merger -> Effects Front-end -> Stereo Matrix
     this.eqMerger.connect(this.fxPreampGain);
@@ -282,7 +375,7 @@ export class WebAudioDspEngine {
     this.trimGainL.connect(this.fxMerger, 0, 0);
     this.trimGainR.connect(this.fxMerger, 0, 1);
 
-    // Compressor -> Makeup -> Dry/Wet Reverb -> Limiter -> Output
+    // Compressor -> Makeup -> Dry/Wet Reverb -> Limiter -> Output -> Safety Limiter -> Analyser -> Dest
     this.fxMerger.connect(this.compressor);
     this.compressor.connect(this.makeupGain);
 
@@ -296,7 +389,8 @@ export class WebAudioDspEngine {
 
     this.mixBus.connect(this.limiter);
     this.limiter.connect(this.outputGain);
-    this.outputGain.connect(this.analyser);
+    this.outputGain.connect(this.safetyLimiter);
+    this.safetyLimiter.connect(this.analyser);
     this.analyser.connect(ctx.destination);
   }
 
@@ -311,106 +405,152 @@ export class WebAudioDspEngine {
     this.applyEffectsStage(fx);
   }
 
-  private applyEqStage(state: EqualizerState): void {
-    if (!this.ctx || !this.eqPreampGain || !this.eqSplitter || !this.eqMerger) return;
-    const now = this.ctx.currentTime;
+  private setNodeParams(
+    node: BiquadFilterNode,
+    type: ParametricFilterType,
+    freqHz: number,
+    qLinear: number,
+    gainDb: number,
+    now: number,
+    tau: number
+  ): void {
+    const targetType = mapFilterType(type);
+    if (node.type !== targetType) {
+      node.type = targetType;
+    }
+    const maxFreq = Math.min(20000, (this.ctx?.sampleRate ?? 48000) * 0.49);
+    const safeFreq = clampFinite(freqHz, 10, maxFreq, 1000);
+    const safeQ = mapWebAudioQ(type, qLinear);
+    const safeGain = clampFinite(gainDb, -30, 30, 0);
 
-    try {
-      this.eqSplitter.disconnect();
-    } catch {
-      // ignore
+    if (!this.eqConfiguredOnce) {
+      node.frequency.value = safeFreq;
+      node.Q.value = safeQ;
+      node.gain.value = safeGain;
+    } else {
+      safeSetTarget(node.frequency, safeFreq, now, tau, 1000);
+      safeSetTarget(node.Q, safeQ, now, tau, 1.0);
+      safeSetTarget(node.gain, safeGain, now, tau, 0);
     }
-    for (const node of this.eqDynamicNodes) {
-      try {
-        node.disconnect();
-      } catch {
-        // ignore
-      }
+  }
+
+  private applyEqStage(state: EqualizerState): void {
+    if (
+      !this.ctx ||
+      !this.eqPreampGain ||
+      !this.eqBassL ||
+      !this.eqBassR ||
+      !this.eqTrebleL ||
+      !this.eqTrebleR
+    ) {
+      return;
     }
-    this.eqDynamicNodes = [];
+    const now = finiteNum(this.ctx.currentTime, 0);
+    const tau = 0.015;
+    const sr = finiteNum(this.ctx.sampleRate, 48000);
 
     if (!state.enabled) {
-      safeSetTarget(this.eqPreampGain.gain, 1.0, now, 0.015, 1.0);
-      this.eqSplitter.connect(this.eqMerger, 0, 0);
-      this.eqSplitter.connect(this.eqMerger, 1, 1);
+      safeSetTarget(this.eqPreampGain.gain, 1.0, now, tau, 1.0);
+      safeSetTarget(this.eqBassL.gain, 0, now, tau, 0);
+      safeSetTarget(this.eqBassR.gain, 0, now, tau, 0);
+      safeSetTarget(this.eqTrebleL.gain, 0, now, tau, 0);
+      safeSetTarget(this.eqTrebleR.gain, 0, now, tau, 0);
+      for (let i = 0; i < MAX_GRAPHIC_SLOTS; i++) {
+        this.setNodeParams(this.eqGraphicL[i], 'PEAKING', 1000, 1, 0, now, tau);
+        this.setNodeParams(this.eqGraphicR[i], 'PEAKING', 1000, 1, 0, now, tau);
+      }
+      for (let i = 0; i < MAX_PARAMETRIC_SLOTS; i++) {
+        this.setNodeParams(this.eqParametricL[i], 'PEAKING', 1000, 1, 0, now, tau);
+        this.setNodeParams(this.eqParametricR[i], 'PEAKING', 1000, 1, 0, now, tau);
+      }
+      this.eqConfiguredOnce = true;
       return;
     }
 
-    safeSetTarget(this.eqPreampGain.gain, dbToLin(state.preampDb), now, 0.015, 1.0);
+    safeSetTarget(this.eqPreampGain.gain, dbToLin(state.preampDb), now, tau, 1.0);
 
-    const buildChannel = (target: 'LEFT_ONLY' | 'RIGHT_ONLY'): BiquadFilterNode[] => {
-      if (!this.ctx) return [];
-      const nodes: BiquadFilterNode[] = [];
-      const bassDb = clampFinite(state.bassDb, -24, 24, 0);
-      if (bassDb !== 0) {
-        const bass = this.ctx.createBiquadFilter();
-        bass.type = 'lowshelf';
-        bass.frequency.value = 85;
-        bass.gain.value = bassDb;
-        nodes.push(bass);
-      }
-      const trebleDb = clampFinite(state.trebleDb, -24, 24, 0);
-      if (trebleDb !== 0) {
-        const treble = this.ctx.createBiquadFilter();
-        treble.type = 'highshelf';
-        treble.frequency.value = 9000;
-        treble.gain.value = trebleDb;
-        nodes.push(treble);
-      }
-      if (state.topology === 'GRAPHIC') {
-        for (const band of state.graphicBands ?? []) {
-          const gDb = clampFinite(band.gainDb, -24, 24, 0);
-          if (gDb !== 0) {
-            const f = this.ctx.createBiquadFilter();
-            f.type = 'peaking';
-            f.frequency.value = clampFinite(band.centerFrequencyHz, 20, 20000, 1000);
-            f.Q.value = Math.SQRT2;
-            f.gain.value = gDb;
-            nodes.push(f);
-          }
-        }
-      } else {
-        for (const band of state.parametricBands ?? []) {
-          if (!band.enabled) continue;
-          const applies =
-            state.stereoLinkEnabled ||
-            band.channel === 'STEREO_LINKED' ||
-            band.channel === target;
-          if (!applies) continue;
-          const f = this.ctx.createBiquadFilter();
-          f.type = mapFilterType(band.filterType);
-          f.frequency.value = clampFinite(band.frequencyHz, 20, 20000, 1000);
-          f.Q.value = clampFinite(band.qFactor, 0.2, 12, 1.0);
-          f.gain.value = clampFinite(band.gainDb, -24, 24, 0);
-          nodes.push(f);
+    const bassDb = clampFinite(state.bassDb, -24, 24, 0);
+    const trebleDb = clampFinite(state.trebleDb, -24, 24, 0);
+    this.setNodeParams(this.eqBassL, 'LOW_SHELF', 85, Math.SQRT1_2, bassDb, now, tau);
+    this.setNodeParams(this.eqBassR, 'LOW_SHELF', 85, Math.SQRT1_2, bassDb, now, tau);
+    this.setNodeParams(this.eqTrebleL, 'HIGH_SHELF', 9000, Math.SQRT1_2, trebleDb, now, tau);
+    this.setNodeParams(this.eqTrebleR, 'HIGH_SHELF', 9000, Math.SQRT1_2, trebleDb, now, tau);
+
+    if (state.topology === 'GRAPHIC') {
+      const plan = buildGraphicBandPlan(state, sr);
+      const planBySlot = new Map(plan.map((p) => [p.bandIndex, p]));
+      const bands = state.graphicBands ?? [];
+
+      for (let i = 0; i < MAX_GRAPHIC_SLOTS; i++) {
+        const band = bands[i];
+        const slotIndex = band?.index ?? i;
+        const p = planBySlot.get(slotIndex);
+        if (p) {
+          this.setNodeParams(this.eqGraphicL[i], 'PEAKING', p.frequencyHz, p.qFactor, p.solvedGainDb, now, tau);
+          this.setNodeParams(this.eqGraphicR[i], 'PEAKING', p.frequencyHz, p.qFactor, p.solvedGainDb, now, tau);
+        } else {
+          const fallbackFreq = band?.centerFrequencyHz ?? 1000;
+          this.setNodeParams(this.eqGraphicL[i], 'PEAKING', fallbackFreq, 1.4, 0, now, tau);
+          this.setNodeParams(this.eqGraphicR[i], 'PEAKING', fallbackFreq, 1.4, 0, now, tau);
         }
       }
-      return nodes;
-    };
-
-    const leftFilters = buildChannel('LEFT_ONLY');
-    const rightFilters = buildChannel('RIGHT_ONLY');
-    this.eqDynamicNodes.push(...leftFilters, ...rightFilters);
-
-    if (leftFilters.length === 0) {
-      this.eqSplitter.connect(this.eqMerger, 0, 0);
-    } else {
-      this.eqSplitter.connect(leftFilters[0], 0);
-      for (let i = 0; i < leftFilters.length - 1; i++) {
-        leftFilters[i].connect(leftFilters[i + 1]);
+      for (let i = 0; i < MAX_PARAMETRIC_SLOTS; i++) {
+        this.setNodeParams(this.eqParametricL[i], 'PEAKING', 1000, 1, 0, now, tau);
+        this.setNodeParams(this.eqParametricR[i], 'PEAKING', 1000, 1, 0, now, tau);
       }
-      leftFilters[leftFilters.length - 1].connect(this.eqMerger, 0, 0);
+    } else {
+      for (let i = 0; i < MAX_GRAPHIC_SLOTS; i++) {
+        this.setNodeParams(this.eqGraphicL[i], 'PEAKING', 1000, 1, 0, now, tau);
+        this.setNodeParams(this.eqGraphicR[i], 'PEAKING', 1000, 1, 0, now, tau);
+      }
+      const bands = state.parametricBands ?? [];
+      for (let i = 0; i < MAX_PARAMETRIC_SLOTS; i++) {
+        const band = bands[i];
+        if (!band || !band.enabled) {
+          this.setNodeParams(this.eqParametricL[i], 'PEAKING', 1000, 1, 0, now, tau);
+          this.setNodeParams(this.eqParametricR[i], 'PEAKING', 1000, 1, 0, now, tau);
+          continue;
+        }
+        const appliesLeft =
+          state.stereoLinkEnabled ||
+          band.channel === 'STEREO_LINKED' ||
+          band.channel === 'LEFT_ONLY';
+        const appliesRight =
+          state.stereoLinkEnabled ||
+          band.channel === 'STEREO_LINKED' ||
+          band.channel === 'RIGHT_ONLY';
+
+        if (appliesLeft) {
+          this.setNodeParams(
+            this.eqParametricL[i],
+            band.filterType,
+            band.frequencyHz,
+            band.qFactor,
+            band.gainDb,
+            now,
+            tau
+          );
+        } else {
+          this.setNodeParams(this.eqParametricL[i], 'PEAKING', band.frequencyHz, 1, 0, now, tau);
+        }
+
+        if (appliesRight) {
+          this.setNodeParams(
+            this.eqParametricR[i],
+            band.filterType,
+            band.frequencyHz,
+            band.qFactor,
+            band.gainDb,
+            now,
+            tau
+          );
+        } else {
+          this.setNodeParams(this.eqParametricR[i], 'PEAKING', band.frequencyHz, 1, 0, now, tau);
+        }
+      }
     }
 
-    if (rightFilters.length === 0) {
-      this.eqSplitter.connect(this.eqMerger, 1, 1);
-    } else {
-      this.eqSplitter.connect(rightFilters[0], 1);
-      for (let i = 0; i < rightFilters.length - 1; i++) {
-        rightFilters[i].connect(rightFilters[i + 1]);
-      }
-      rightFilters[rightFilters.length - 1].connect(this.eqMerger, 0, 1);
-    }
+    this.eqConfiguredOnce = true;
   }
 
   private applyEffectsStage(fx: AudioEffectsState): void {
@@ -497,7 +637,7 @@ export class WebAudioDspEngine {
     safeSetTarget(this.swapLR.gain, swap ? phaseR : 0, now, 0.01, 0);
     safeSetTarget(this.swapRR.gain, swap ? 0 : phaseR, now, 0.01, 1);
 
-    // 3. M/S Stereo Width & Mono Sum
+    // 3. M/S Stereo Width & Mono Sum + Crossfeed Direct-Path Compensation
     const width = !active
       ? 1.0
       : safeFx.monoSum
@@ -505,6 +645,13 @@ export class WebAudioDspEngine {
         : safeFx.stereoWidenerEnabled
           ? clampFinite(safeFx.stereoWidth, 0, 2.5, 1.0)
           : 1.0;
+
+    const cfAmt =
+      active && safeFx.crossfeedEnabled
+        ? clampFinite(safeFx.crossfeedAmount, 0, 1, 0.35) * 0.35
+        : 0;
+    const directFactor = 1.0 - cfAmt * 0.5;
+    const compensatedCfGain = directFactor > 1e-4 ? cfAmt / directFactor : 0;
 
     safeSetTarget(this.midSumL.gain, 0.5, now, 0.01, 0.5);
     safeSetTarget(this.midSumR.gain, 0.5, now, 0.01, 0.5);
@@ -514,18 +661,14 @@ export class WebAudioDspEngine {
     safeSetTarget(this.midBus.gain, 1.0, now, 0.01, 1.0);
     safeSetTarget(this.sideBus.gain, width, now, 0.01, 1.0);
 
-    safeSetTarget(this.outFromMidL.gain, 1.0, now, 0.01, 1.0);
-    safeSetTarget(this.outFromSideL.gain, 1.0, now, 0.01, 1.0);
-    safeSetTarget(this.outFromMidR.gain, 1.0, now, 0.01, 1.0);
-    safeSetTarget(this.outFromSideR.gain, -1.0, now, 0.01, -1.0);
+    safeSetTarget(this.outFromMidL.gain, directFactor, now, 0.015, 1.0);
+    safeSetTarget(this.outFromSideL.gain, directFactor, now, 0.015, 1.0);
+    safeSetTarget(this.outFromMidR.gain, directFactor, now, 0.015, 1.0);
+    safeSetTarget(this.outFromSideR.gain, -directFactor, now, 0.015, -1.0);
 
     // 4. Crossfeed
-    const cfAmt =
-      active && safeFx.crossfeedEnabled
-        ? clampFinite(safeFx.crossfeedAmount, 0, 1, 0.35) * 0.35
-        : 0;
-    safeSetTarget(this.crossfeedGainL.gain, cfAmt, now, 0.015, 0);
-    safeSetTarget(this.crossfeedGainR.gain, cfAmt, now, 0.015, 0);
+    safeSetTarget(this.crossfeedGainL.gain, compensatedCfGain, now, 0.015, 0);
+    safeSetTarget(this.crossfeedGainR.gain, compensatedCfGain, now, 0.015, 0);
 
     // 5. Balance + Per-channel trim
     const stereoBalance = clampFinite(safeFx.stereoBalance, -1, 1, 0);
@@ -577,6 +720,7 @@ export class WebAudioDspEngine {
     } else {
       safeSetTarget(this.compressor.threshold, 0, now, 0.015, 0);
       safeSetTarget(this.compressor.ratio, 1, now, 0.015, 1);
+      safeSetTarget(this.compressor.knee, 0, now, 0.015, 0);
       safeSetTarget(this.makeupGain.gain, 1.0, now, 0.015, 1.0);
     }
 
@@ -617,7 +761,7 @@ export class WebAudioDspEngine {
       safeSetTarget(this.wetGain.gain, 0.0, now, 0.015, 0.0);
     }
 
-    // 8. Brickwall Limiter + Output Gain
+    // 8. Brickwall Limiter + Output Gain (plus persistent safetyLimiter downstream)
     if (active && safeFx.limiterEnabled) {
       safeSetTarget(
         this.limiter.threshold,
@@ -627,7 +771,7 @@ export class WebAudioDspEngine {
         -0.3
       );
       safeSetTarget(this.limiter.ratio, 20, now, 0.01, 20);
-      safeSetTarget(this.limiter.knee, 0, now, 0.01, 0);
+      safeSetTarget(this.limiter.knee, 1, now, 0.01, 1);
       safeSetTarget(this.limiter.attack, 0.001, now, 0.01, 0.001);
       safeSetTarget(
         this.limiter.release,
@@ -639,6 +783,7 @@ export class WebAudioDspEngine {
     } else {
       safeSetTarget(this.limiter.threshold, 0, now, 0.01, 0);
       safeSetTarget(this.limiter.ratio, 1, now, 0.01, 1);
+      safeSetTarget(this.limiter.knee, 0, now, 0.01, 0);
     }
 
     safeSetTarget(
@@ -670,3 +815,4 @@ export class WebAudioDspEngine {
 }
 
 export const sharedWebAudioDspEngine = new WebAudioDspEngine();
+

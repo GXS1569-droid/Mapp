@@ -30,6 +30,7 @@ export interface GraphicEqBand {
   index: number;
   centerFrequencyHz: number;
   gainDb: number;
+  enabled?: boolean;
 }
 
 export interface ParametricEqBand {

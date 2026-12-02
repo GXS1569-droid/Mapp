@@ -15,8 +15,8 @@ import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
+import kotlin.math.roundToInt
 import kotlin.math.sqrt
-import kotlin.math.tanh
 
 /**
  * Real-time Media3 [AudioProcessor] implementing Auralis's Audio Effects Engine:
@@ -61,8 +61,9 @@ class AuralisEffectsAudioProcessor : BaseAudioProcessor() {
     private var compRmsSqLeft = 0.0
     private var compRmsSqRight = 0.0
 
-    // Limiter envelope
+    // Limiter envelope & peak-hold
     private var limiterGain = 1.0
+    private var limiterHoldSamples = 0
 
     // Stereo Schroeder / Freeverb delay networks
     private var reverbPreDelayL = DoubleArray(1)
@@ -189,6 +190,7 @@ class AuralisEffectsAudioProcessor : BaseAudioProcessor() {
             compRmsSqLeft = 0.0
             compRmsSqRight = 0.0
             limiterGain = 1.0
+            limiterHoldSamples = 0
             reverbPreDelayL.fill(0.0)
             reverbPreDelayR.fill(0.0)
             combFiltersL.forEach { it.clear() }
@@ -217,7 +219,7 @@ class AuralisEffectsAudioProcessor : BaseAudioProcessor() {
         val remaining = inputBuffer.remaining()
         if (remaining == 0) return
 
-        val outputBuffer = replaceOutputBuffer(remaining)
+        val outputBuffer = replaceOutputBuffer(remaining).order(inputBuffer.order())
         val channels = inputAudioFormat.channelCount
         val encoding = inputAudioFormat.encoding
         if (channels !in 1..2 || (encoding != C.ENCODING_PCM_16BIT && encoding != C.ENCODING_PCM_FLOAT)) {
@@ -235,10 +237,10 @@ class AuralisEffectsAudioProcessor : BaseAudioProcessor() {
             }
 
             val sr = sampleRateHz.coerceAtLeast(8000.0)
-            val preampLin = dbToLinear(s.preampDb.toDouble())
-            val outputLin = dbToLinear(s.outputGainDb.toDouble())
-            val leftTrimLin = dbToLinear(s.leftChannelGainDb.toDouble())
-            val rightTrimLin = dbToLinear(s.rightChannelGainDb.toDouble())
+            val preampLin = dbToLinear(if (s.preampDb.isFinite()) s.preampDb.toDouble() else 0.0)
+            val outputLin = dbToLinear(if (s.outputGainDb.isFinite()) s.outputGainDb.toDouble() else 0.0)
+            val leftTrimLin = dbToLinear(if (s.leftChannelGainDb.isFinite()) s.leftChannelGainDb.toDouble() else 0.0)
+            val rightTrimLin = dbToLinear(if (s.rightChannelGainDb.isFinite()) s.rightChannelGainDb.toDouble() else 0.0)
 
             // Balance attenuation law (constant-power-friendly linear taper)
             val balL = min(1.0, 1.0 - s.stereoBalance.toDouble())
@@ -262,8 +264,11 @@ class AuralisEffectsAudioProcessor : BaseAudioProcessor() {
             val damp = s.reverbDamping.toDouble().coerceIn(0.05, 0.92)
 
             // Limiter parameters
-            val ceilingLin = dbToLinear(s.limiterCeilingDb.toDouble()).coerceIn(0.1, 1.0)
+            val ceilingLin = dbToLinear(if (s.limiterCeilingDb.isFinite()) s.limiterCeilingDb.toDouble() else -0.3)
+                .coerceIn(0.1, 1.0)
+            val limiterAttack = exp(-1.0 / (0.00025 * sr))
             val limiterRelease = exp(-1.0 / (max(0.005, s.limiterReleaseMs / 1000.0) * sr))
+            val limiterHoldLen = max(1, (0.015 * sr).roundToInt())
 
             when (encoding) {
                 C.ENCODING_PCM_16BIT -> {
@@ -288,11 +293,17 @@ class AuralisEffectsAudioProcessor : BaseAudioProcessor() {
                             reverbFeedback = feedback,
                             reverbDamp = damp,
                             ceilingLin = ceilingLin,
-                            limiterRelease = limiterRelease
+                            limiterAttack = limiterAttack,
+                            limiterRelease = limiterRelease,
+                            limiterHoldLen = limiterHoldLen
                         )
-                        outputBuffer.putShort((outL.coerceIn(-1.0, 1.0) * 32767.0).toInt().toShort())
+                        outputBuffer.putShort(
+                            (outL.coerceIn(-1.0, 1.0) * 32767.0).roundToInt().coerceIn(-32768, 32767).toShort()
+                        )
                         if (channels == 2) {
-                            outputBuffer.putShort((outR.coerceIn(-1.0, 1.0) * 32767.0).toInt().toShort())
+                            outputBuffer.putShort(
+                                (outR.coerceIn(-1.0, 1.0) * 32767.0).roundToInt().coerceIn(-32768, 32767).toShort()
+                            )
                         }
                     }
                 }
@@ -318,7 +329,9 @@ class AuralisEffectsAudioProcessor : BaseAudioProcessor() {
                             reverbFeedback = feedback,
                             reverbDamp = damp,
                             ceilingLin = ceilingLin,
-                            limiterRelease = limiterRelease
+                            limiterAttack = limiterAttack,
+                            limiterRelease = limiterRelease,
+                            limiterHoldLen = limiterHoldLen
                         )
                         outputBuffer.putFloat(outL.coerceIn(-1.0, 1.0).toFloat())
                         if (channels == 2) {
@@ -363,14 +376,26 @@ class AuralisEffectsAudioProcessor : BaseAudioProcessor() {
         val feedback = (0.68 + s.reverbRoomSize * 0.24 + (s.reverbDecaySeconds / 6.0) * 0.06)
             .coerceIn(0.45, 0.96)
         val damp = s.reverbDamping.toDouble().coerceIn(0.05, 0.92)
-        val ceilingLin = dbToLinear(s.limiterCeilingDb.toDouble()).coerceIn(0.1, 1.0)
+        val ceilingLin = dbToLinear(if (s.limiterCeilingDb.isFinite()) s.limiterCeilingDb.toDouble() else -0.3)
+            .coerceIn(0.1, 1.0)
+        val limiterAttack = exp(-1.0 / (0.00025 * sampleRateHz))
         val limiterRelease = exp(-1.0 / (max(0.005, s.limiterReleaseMs / 1000.0) * sampleRateHz))
+        val limiterHoldLen = max(1, (0.015 * sampleRateHz).roundToInt())
 
         return@synchronized processStereoFrame(
             inL, inR, s, preampLin, outputLin, leftTrimLin, rightTrimLin, balL, balR,
             attackCoeff, releaseCoeff, rmsWindowCoeff, makeupLin,
-            preDelaySamples, feedback, damp, ceilingLin, limiterRelease
+            preDelaySamples, feedback, damp, ceilingLin, limiterAttack, limiterRelease, limiterHoldLen
         )
+    }
+
+    private fun softLimitC1(x: Double, kneeStart: Double, ceiling: Double): Double {
+        val ax = abs(x)
+        if (ax <= kneeStart) return x
+        val headroom = max(1e-6, ceiling - kneeStart)
+        val excess = (ax - kneeStart) / headroom
+        val shaped = kneeStart + headroom * (excess / (1.0 + excess))
+        return if (x >= 0.0) shaped else -shaped
     }
 
     private fun processStereoFrame(
@@ -391,11 +416,17 @@ class AuralisEffectsAudioProcessor : BaseAudioProcessor() {
         reverbFeedback: Double,
         reverbDamp: Double,
         ceilingLin: Double,
-        limiterRelease: Double
+        limiterAttack: Double,
+        limiterRelease: Double,
+        limiterHoldLen: Int
     ): Pair<Double, Double> {
+        // 0. Sanitize inputs BEFORE entering any filter/delay/envelope state
+        val safeInL = if (inL.isFinite()) inL else 0.0
+        val safeInR = if (inR.isFinite()) inR else 0.0
+
         // 1. Preamp
-        var l = inL * preampLin
-        var r = inR * preampLin
+        var l = safeInL * preampLin
+        var r = safeInR * preampLin
 
         // 2. Bass & Treble Shelves
         if (s.bassBoostEnabled && s.bassBoostStrength > 0f) {
@@ -526,26 +557,32 @@ class AuralisEffectsAudioProcessor : BaseAudioProcessor() {
             r = r * dry + wetR * wet
         }
 
-        // 9. Peak Limiter + Soft-Clip Protection
+        // 9. Peak Limiter + Soft-Knee Safety Protection
         if (s.limiterEnabled) {
+            val knee = ceilingLin * 0.96
             val peak = max(abs(l), abs(r))
-            val targetGain = if (peak > ceilingLin) ceilingLin / peak else 1.0
-            limiterGain = if (targetGain < limiterGain) {
-                targetGain
+            if (peak * limiterGain > knee) {
+                val targetGain = (knee * 0.995) / max(peak, 1e-9)
+                if (targetGain < limiterGain) {
+                    limiterGain = limiterAttack * limiterGain + (1.0 - limiterAttack) * targetGain
+                }
+                limiterHoldSamples = limiterHoldLen
+            } else if (limiterHoldSamples > 0) {
+                limiterHoldSamples--
             } else {
-                limiterRelease * limiterGain + (1.0 - limiterRelease) * targetGain
+                limiterGain = limiterRelease * limiterGain + (1.0 - limiterRelease) * 1.0
             }
-            l *= limiterGain
-            r *= limiterGain
-
-            // Gentle tanh safety guard against inter-sample overs above ceiling
-            if (abs(l) > ceilingLin) l = ceilingLin * tanh(l / ceilingLin)
-            if (abs(r) > ceilingLin) r = ceilingLin * tanh(r / ceilingLin)
+            l = softLimitC1(l * limiterGain, knee, ceilingLin)
+            r = softLimitC1(r * limiterGain, knee, ceilingLin)
         }
 
-        // 10. Output Gain & Finite Safety Guard
+        // 10. Output Gain + Final Soft-Ceiling Protection & Finite Guard
         l *= outputLin
         r *= outputLin
+        if (s.limiterEnabled) {
+            l = softLimitC1(l, 0.985, 0.998)
+            r = softLimitC1(r, 0.985, 0.998)
+        }
         if (!l.isFinite()) l = 0.0
         if (!r.isFinite()) r = 0.0
 
@@ -582,9 +619,13 @@ class AuralisEffectsAudioProcessor : BaseAudioProcessor() {
         private var filterStore = 0.0
 
         fun process(input: Double, feedback: Double, damp: Double): Double {
-            val output = buffer[idx]
-            filterStore = output * (1.0 - damp) + filterStore * damp
-            buffer[idx] = input + filterStore * feedback
+            val safeIn = if (input.isFinite()) input else 0.0
+            var output = buffer[idx]
+            if (!output.isFinite()) output = 0.0
+            var nextStore = output * (1.0 - damp) + filterStore * damp
+            if (!nextStore.isFinite() || abs(nextStore) < 1e-18) nextStore = 0.0
+            filterStore = nextStore
+            buffer[idx] = safeIn + filterStore * feedback
             idx = (idx + 1) % buffer.size
             return output
         }
@@ -601,11 +642,15 @@ class AuralisEffectsAudioProcessor : BaseAudioProcessor() {
         private var idx = 0
 
         fun process(input: Double): Double {
-            val bufOut = buffer[idx]
-            val output = -input + bufOut
-            buffer[idx] = input + bufOut * 0.5
+            val safeIn = if (input.isFinite()) input else 0.0
+            var bufOut = buffer[idx]
+            if (!bufOut.isFinite()) bufOut = 0.0
+            val output = -safeIn + bufOut
+            var nextVal = safeIn + bufOut * 0.5
+            if (!nextVal.isFinite() || abs(nextVal) < 1e-18) nextVal = 0.0
+            buffer[idx] = nextVal
             idx = (idx + 1) % buffer.size
-            return output
+            return if (output.isFinite()) output else 0.0
         }
 
         fun clear() {
