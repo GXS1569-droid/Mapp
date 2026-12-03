@@ -1053,7 +1053,9 @@ class MilkDropTextureManager internal constructor(
                 "unreadable:${entry.normalizedKey}",
                 "External texture '${entry.assetPath}' missing or unreadable; bound neutral fallback texture."
             )
-            return ensureNeutralFallbackTexture()
+            val fallback = ensureNeutralFallbackTexture()
+            glTextures[cacheKey] = fallback
+            return fallback
         }
 
         val uploaded = glBackend.uploadEncodedImage2d(bytes, capabilities.max2dTextureSize)
@@ -1062,7 +1064,9 @@ class MilkDropTextureManager internal constructor(
                 "decode_fail:${entry.normalizedKey}",
                 "Failed to decode/upload '${entry.assetPath}'; bound neutral fallback texture."
             )
-            return ensureNeutralFallbackTexture()
+            val fallback = ensureNeutralFallbackTexture()
+            glTextures[cacheKey] = fallback
+            return fallback
         }
 
         val cached = GlTextureEntry(
