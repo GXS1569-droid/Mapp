@@ -404,4 +404,103 @@ class MilkDropPresetRepositoryTest {
         assertFalse(preservedUser.isBuiltIn)
         assertEquals(userPreset.importedAtEpochMs, preservedUser.importedAtEpochMs)
     }
+
+    @Test
+    fun realAssetsDirectoryFixtureIsDiscoveredParsedAndPreservesBuiltInsAndUserPresets() = runBlocking {
+        val assetsRoot = listOf(
+            File("src/main/assets"),
+            File("app/src/main/assets"),
+            File("android/app/src/main/assets")
+        ).firstOrNull { it.isDirectory }
+            ?: error("Could not locate src/main/assets directory from ${File("").absolutePath}")
+
+        val diskAssetSource = object : MilkDropAssetSource {
+            override fun list(path: String): List<String> {
+                val target = if (path.isBlank()) assetsRoot else File(assetsRoot, path)
+                if (!target.isDirectory) return emptyList()
+                // Mirror Android AAPT2 packaging: dotfiles like .gitkeep are omitted in packaged APKs,
+                // and empty directories do not appear in APK asset listings.
+                return target.listFiles()
+                    ?.filter { child ->
+                        !child.name.startsWith(".") &&
+                            (child.isFile || hasPackagedAssets(child))
+                    }
+                    ?.map { it.name }
+                    ?.sorted()
+                    .orEmpty()
+            }
+
+            override fun openBytes(path: String): ByteArray? {
+                val target = File(assetsRoot, path)
+                return if (target.isFile && !target.name.startsWith(".")) target.readBytes() else null
+            }
+
+            private fun hasPackagedAssets(dir: File): Boolean {
+                return dir.walkTopDown().any { it.isFile && !it.name.startsWith(".") }
+            }
+        }
+
+        val dao = FakeMilkDropPresetDao()
+        val storageDir = File(tempFolder.root, "real_asset_test_storage").apply { mkdirs() }
+        val userBytes = sampleMilk("User Custom Fixture", zoom = "1.09").toByteArray()
+        val uriFiles = mutableMapOf("content://user/fixture_custom.milk" to ("fixture_custom.milk" to userBytes))
+        val repo = MilkDropPresetRepository(
+            dao = dao,
+            presetStorageDir = storageDir,
+            assetSource = diskAssetSource,
+            uriReader = FakeMilkDropUriReader(uriFiles)
+        )
+
+        repo.ensureSeededDefaults()
+        repo.importUriStrings(listOf("content://user/fixture_custom.milk"))
+
+        val expectedId = MilkDropPresetRepository.buildAssetPresetId("auralis_test_prism.milk")
+        assertTrue(expectedId.startsWith(MilkDropPresetRepository.ASSET_ID_PREFIX))
+        assertEquals(expectedId, MilkDropPresetRepository.buildAssetPresetId("auralis_test_prism.milk"))
+
+        val all = repo.presets.first()
+        val prism = all.find { it.id == expectedId }
+        assertNotNull("Expected original test fixture auralis_test_prism.milk to be discovered", prism)
+        assertEquals("Auralis Prism Test", prism!!.name)
+        assertEquals("Auralis Audio Labs", prism.author)
+        assertEquals("Auralis Bundled", prism.collectionName)
+        assertEquals("auralis_test_prism.milk", prism.relativePath)
+        assertEquals("asset://milk_presets/auralis_test_prism.milk", prism.sourceUri)
+        assertTrue(prism.isBuiltIn)
+        assertNull(prism.localCopyPath)
+
+        val parsed = repo.readParsedPreset(prism)
+        assertNotNull("readParsedPreset() must read and parse the asset fixture", parsed)
+        assertEquals("Auralis Prism Test", parsed!!.name)
+        assertEquals(0.972f, parsed.decay, 1e-4f)
+        assertEquals(1.022f, parsed.zoom, 1e-4f)
+        assertEquals(4, parsed.perFrameEquations.size)
+        assertEquals(MilkDropCompatibilityStatus.FULL_MILKDROP_CORE, parsed.compatibility)
+
+        // All 6 existing built-in presets and user-imported preset remain intact
+        val builtInIds = all.filter { it.id.startsWith("milk_builtin_") }.map { it.id }.toSet()
+        assertEquals(6, builtInIds.size)
+        assertEquals(BuiltInMilkDropPresets.entries.map { it.id }.toSet(), builtInIds)
+        assertNotNull(all.find { it.id.startsWith(MilkDropPresetRepository.IMPORTED_ID_PREFIX) })
+    }
+
+    @Test
+    fun emptySubdirectoriesWithOnlyGitkeepDoNotCrashAndAreIgnored() = runBlocking {
+        val (repo, _, _) = newRepo(
+            assets = mapOf(
+                "milk_presets/.gitkeep" to ByteArray(0),
+                "milk_presets/EmptyFolder/.gitkeep" to ByteArray(0),
+                "milk_presets/Nested/Empty/.gitkeep" to ByteArray(0),
+                "milk/.gitkeep" to ByteArray(0),
+                "milk_textures/.gitkeep" to ByteArray(0)
+            )
+        )
+
+        repo.ensureSeededDefaults()
+
+        val all = repo.presets.first()
+        assertEquals(6, all.size)
+        assertTrue(all.none { it.id.startsWith(MilkDropPresetRepository.ASSET_ID_PREFIX) })
+    }
 }
+
