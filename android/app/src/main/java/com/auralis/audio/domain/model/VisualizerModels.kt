@@ -39,6 +39,16 @@ data class VisualizerState(
     val activeShaderPassCount: Int = 1,
     val activeShaderUsesFeedback: Boolean = false,
     val activeShaderBufferFormat: String = ShaderBufferFormat.RGBA8.displayName,
+    val activeShaderFormat: ShaderFormat = ShaderFormat.SHADERTOY_GLSL,
+    val activeShaderDescription: String = "",
+    val activeShaderLicense: String = "Auralis Original",
+    val activeShaderCompatibility: IsfCompatibilityStatus = IsfCompatibilityStatus.COMPATIBLE,
+    val activeShaderDiagnostics: List<ShaderDiagnostic> = emptyList(),
+    val activeIsfShaderId: String = "auralis_isf_pulse_grid",
+    val activeIsfInputs: List<IsfInputDefinition> = emptyList(),
+    val activeIsfPasses: List<IsfPassDefinition> = emptyList(),
+    val isfInputValues: Map<String, IsfInputValue> = emptyMap(),
+    val isfImportStatusMessage: String? = null,
     val availableShaders: List<ShaderMetadata> = emptyList(),
     val shaderCompilationStatus: ShaderCompilationStatus = ShaderCompilationStatus()
 )

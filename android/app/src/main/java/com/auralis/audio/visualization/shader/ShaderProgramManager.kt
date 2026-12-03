@@ -1,17 +1,42 @@
 package com.auralis.audio.visualization.shader
 
 import android.opengl.GLES30
+import com.auralis.audio.domain.model.IsfGlslAdapter
+import com.auralis.audio.domain.model.IsfInputDefinition
+import com.auralis.audio.domain.model.IsfParsedDocument
 import com.auralis.audio.domain.model.ShaderCompilationState
 import com.auralis.audio.domain.model.ShaderCompilationStatus
 import com.auralis.audio.domain.model.ShaderDefinition
 import com.auralis.audio.domain.model.ShaderDiagnostic
 import com.auralis.audio.domain.model.ShaderDiagnosticsParser
+import com.auralis.audio.domain.model.ShaderFormat
 import com.auralis.audio.domain.model.ShaderPassGraphBuilder
 import com.auralis.audio.domain.model.ShaderPassKind
 import com.auralis.audio.domain.model.ShaderPassPlan
 import com.auralis.audio.domain.model.ShaderPassSource
 import com.auralis.audio.domain.model.ShaderSourceValidator
+import com.auralis.audio.domain.model.ShaderTextureFilter
+import com.auralis.audio.domain.model.ShaderTextureWrap
 import com.auralis.audio.domain.model.ShadertoyGlslAdapter
+
+data class IsfBoundInputUniform(
+    val definition: IsfInputDefinition,
+    val uniformLoc: Int,
+    val imgRectLoc: Int = -1,
+    val imgSizeLoc: Int = -1,
+    val flipLoc: Int = -1
+)
+
+data class IsfBoundTargetUniform(
+    val targetName: String,
+    val slotKey: String,
+    val samplerLoc: Int,
+    val imgRectLoc: Int = -1,
+    val imgSizeLoc: Int = -1,
+    val flipLoc: Int = -1,
+    val filter: ShaderTextureFilter = ShaderTextureFilter.LINEAR,
+    val wrap: ShaderTextureWrap = ShaderTextureWrap.CLAMP
+)
 
 data class ShaderUniformLocations(
     val posAttrLoc: Int,
@@ -40,7 +65,17 @@ data class ShaderUniformLocations(
     val uAudioActive: Int,
     val uAudioSensitivity: Int,
     val uBeatSensitivity: Int,
-    val uBrightness: Int
+    val uBrightness: Int,
+    // ISF v2 standard + dynamic uniforms
+    val passIndexLoc: Int = -1,
+    val renderSizeLoc: Int = -1,
+    val isfTimeLoc: Int = -1,
+    val isfTimeDeltaLoc: Int = -1,
+    val isfDateLoc: Int = -1,
+    val isfFrameIndexLoc: Int = -1,
+    val uAuralisAudioLoc: Int = -1,
+    val isfInputUniforms: List<IsfBoundInputUniform> = emptyList(),
+    val isfTargetUniforms: List<IsfBoundTargetUniform> = emptyList()
 )
 
 class CachedShaderProgram(
@@ -48,6 +83,13 @@ class CachedShaderProgram(
     val programId: Int,
     val uniforms: ShaderUniformLocations,
     val compilationStatus: ShaderCompilationStatus
+)
+
+class CachedBlitProgram(
+    val programId: Int,
+    val posAttrLoc: Int,
+    val uvAttrLoc: Int,
+    val texLoc: Int
 )
 
 data class ProgramCompileResult(
@@ -59,7 +101,8 @@ data class CompiledMultipassPlan(
     val programKey: String,
     val plan: ShaderPassPlan,
     val passPrograms: Map<ShaderPassKind, CachedShaderProgram>,
-    val status: ShaderCompilationStatus
+    val status: ShaderCompilationStatus,
+    val orderedPassPrograms: List<CachedShaderProgram> = emptyList()
 )
 
 data class MultipassCompileResult(
@@ -69,8 +112,8 @@ data class MultipassCompileResult(
 
 /**
  * Manages GLES 3.0 vertex/fragment compilation, linking, uniform location caching,
- * multipass plan compilation, bounded LRU program caching, and context-loss cleanup.
- * Must be called only on the GL thread.
+ * multipass plan compilation (both Shadertoy GLSL and ISF v2), bounded LRU program caching,
+ * and context-loss cleanup. Must be called only on the GL thread.
  */
 class ShaderProgramManager(
     private val maxCachedPrograms: Int = 32
@@ -86,13 +129,16 @@ class ShaderProgramManager(
         }
     }
 
+    private var blitProgram: CachedBlitProgram? = null
+
     fun getOrCompile(definition: ShaderDefinition): ProgramCompileResult {
         val key = definition.programCacheKey()
         val primaryPass = definition.effectivePasses().first()
         return compileOrGetSinglePass(
             definition = definition,
             pass = primaryPass,
-            cacheKey = key
+            cacheKey = key,
+            isfDoc = definition.resolvedIsfDocument()
         )
     }
 
@@ -113,7 +159,9 @@ class ShaderProgramManager(
             return MultipassCompileResult(null, status)
         }
 
+        val isfDoc = definition.resolvedIsfDocument()
         val passPrograms = LinkedHashMap<ShaderPassKind, CachedShaderProgram>(plan.executionOrder.size)
+        val orderedPassPrograms = ArrayList<CachedShaderProgram>(plan.executionOrder.size)
         val collectedDiagnostics = mutableListOf<ShaderDiagnostic>()
         collectedDiagnostics += plan.diagnostics.filter { !it.isError }
 
@@ -123,16 +171,22 @@ class ShaderProgramManager(
             val passResult = compileOrGetSinglePass(
                 definition = definition,
                 pass = pass,
-                cacheKey = passKey
+                cacheKey = passKey,
+                isfDoc = isfDoc
             )
             if (passResult.program == null) {
                 val firstErr = passResult.status.diagnostics.firstOrNull { it.isError }
                     ?: passResult.status.diagnostics.firstOrNull()
+                val label = if (pass.kind == ShaderPassKind.ISF_PASS) {
+                    pass.targetName?.let { "Pass ${pass.passIndex} ($it)" } ?: "Pass ${pass.passIndex}"
+                } else {
+                    pass.kind.displayName
+                }
                 val errStatus = ShaderCompilationStatus(
                     state = ShaderCompilationState.ERROR,
                     shaderId = definition.metadata.id,
                     programKey = shaderKey,
-                    summary = "[${pass.kind.displayName}] ${firstErr?.message ?: passResult.status.summary}",
+                    summary = "[$label] ${firstErr?.message ?: passResult.status.summary}",
                     diagnostics = collectedDiagnostics + passResult.status.diagnostics,
                     infoLog = passResult.status.infoLog,
                     compiledAtMs = System.currentTimeMillis()
@@ -140,6 +194,7 @@ class ShaderProgramManager(
                 return MultipassCompileResult(null, errStatus)
             }
             passPrograms[pass.kind] = passResult.program
+            orderedPassPrograms += passResult.program
             collectedDiagnostics += passResult.status.diagnostics
             if (passResult.status.infoLog.isNotBlank()) {
                 infoLogBuilder.append('[').append(pass.kind.displayName).append("] ")
@@ -148,9 +203,10 @@ class ShaderProgramManager(
         }
 
         val passCount = plan.executionOrder.size
+        val formatLabel = if (definition.metadata.format == ShaderFormat.ISF_GLSL) "ISF ES 3.00" else "ES 3.00"
         val summary = if (collectedDiagnostics.isEmpty()) {
-            if (passCount == 1) "Compiled cleanly (ES 3.00)"
-            else "Compiled cleanly ($passCount passes, ES 3.00)"
+            if (passCount == 1) "Compiled cleanly ($formatLabel)"
+            else "Compiled cleanly ($passCount passes, $formatLabel)"
         } else {
             "Compiled ($passCount pass${if (passCount == 1) "" else "es"}, ${collectedDiagnostics.size} notice(s))"
         }
@@ -169,16 +225,74 @@ class ShaderProgramManager(
                 programKey = shaderKey,
                 plan = plan,
                 passPrograms = passPrograms,
-                status = status
+                status = status,
+                orderedPassPrograms = orderedPassPrograms
             ),
             status = status
         )
     }
 
+    fun getOrCreateBlitProgram(): CachedBlitProgram? {
+        blitProgram?.let { existing ->
+            if (existing.programId != 0 && GLES30.glIsProgram(existing.programId)) {
+                return existing
+            }
+            blitProgram = null
+        }
+        val vsRes = compileShader(
+            type = GLES30.GL_VERTEX_SHADER,
+            source = ShadertoyGlslAdapter.DEFAULT_VERTEX_SHADER,
+            stageName = "BLIT_VS",
+            userCodeStartLine = 1,
+            passKind = ShaderPassKind.ISF_PASS
+        )
+        if (vsRes.shaderId == 0) return null
+
+        val fsRes = compileShader(
+            type = GLES30.GL_FRAGMENT_SHADER,
+            source = PASSTHROUGH_BLIT_FRAGMENT,
+            stageName = "BLIT_FS",
+            userCodeStartLine = 1,
+            passKind = ShaderPassKind.ISF_PASS
+        )
+        if (fsRes.shaderId == 0) {
+            GLES30.glDeleteShader(vsRes.shaderId)
+            return null
+        }
+
+        val programId = GLES30.glCreateProgram()
+        if (programId == 0) {
+            GLES30.glDeleteShader(vsRes.shaderId)
+            GLES30.glDeleteShader(fsRes.shaderId)
+            return null
+        }
+        GLES30.glAttachShader(programId, vsRes.shaderId)
+        GLES30.glAttachShader(programId, fsRes.shaderId)
+        GLES30.glLinkProgram(programId)
+        val linkStatus = IntArray(1)
+        GLES30.glGetProgramiv(programId, GLES30.GL_LINK_STATUS, linkStatus, 0)
+        GLES30.glDeleteShader(vsRes.shaderId)
+        GLES30.glDeleteShader(fsRes.shaderId)
+
+        if (linkStatus[0] == 0) {
+            GLES30.glDeleteProgram(programId)
+            return null
+        }
+        val created = CachedBlitProgram(
+            programId = programId,
+            posAttrLoc = GLES30.glGetAttribLocation(programId, "aPos"),
+            uvAttrLoc = GLES30.glGetAttribLocation(programId, "aUv"),
+            texLoc = GLES30.glGetUniformLocation(programId, "uTexture")
+        )
+        blitProgram = created
+        return created
+    }
+
     private fun compileOrGetSinglePass(
         definition: ShaderDefinition,
         pass: ShaderPassSource,
-        cacheKey: String
+        cacheKey: String,
+        isfDoc: IsfParsedDocument?
     ): ProgramCompileResult {
         cache[cacheKey]?.let { cached ->
             if (cached.programId != 0 && GLES30.glIsProgram(cached.programId)) {
@@ -207,10 +321,18 @@ class ShaderProgramManager(
 
         val vertexSource = pass.vertexSource?.takeIf { it.isNotBlank() }
             ?: ShadertoyGlslAdapter.DEFAULT_VERTEX_SHADER
-        val adaptedFragment = ShadertoyGlslAdapter.adaptFragmentShader(
-            rawFragmentSource = pass.fragmentSource,
-            passKind = pass.kind
-        )
+
+        val adaptedFragment = if (definition.metadata.format == ShaderFormat.ISF_GLSL && isfDoc != null) {
+            IsfGlslAdapter.adaptFragmentShader(
+                doc = isfDoc,
+                passIndex = pass.passIndex
+            )
+        } else {
+            ShadertoyGlslAdapter.adaptFragmentShader(
+                rawFragmentSource = pass.fragmentSource,
+                passKind = pass.kind
+            )
+        }
 
         val vsRes = compileShader(
             type = GLES30.GL_VERTEX_SHADER,
@@ -296,7 +418,10 @@ class ShaderProgramManager(
             return ProgramCompileResult(null, status)
         }
 
-        val uniforms = resolveUniformLocations(programId)
+        val uniforms = resolveUniformLocations(
+            programId = programId,
+            isfDoc = if (definition.metadata.format == ShaderFormat.ISF_GLSL) isfDoc else null
+        )
         if (uniforms.posAttrLoc < 0) {
             GLES30.glDeleteProgram(programId)
             val status = ShaderCompilationStatus(
@@ -343,10 +468,15 @@ class ShaderProgramManager(
             }
         }
         cache.clear()
+        blitProgram?.let {
+            if (it.programId != 0) GLES30.glDeleteProgram(it.programId)
+        }
+        blitProgram = null
     }
 
     fun onContextLost() {
         cache.clear()
+        blitProgram = null
     }
 
     private data class CompileStageResult(
@@ -388,7 +518,45 @@ class ShaderProgramManager(
         return CompileStageResult(shader, infoLog, parsed)
     }
 
-    private fun resolveUniformLocations(programId: Int): ShaderUniformLocations {
+    private fun resolveUniformLocations(
+        programId: Int,
+        isfDoc: IsfParsedDocument?
+    ): ShaderUniformLocations {
+        val isfInputUniforms = if (isfDoc != null) {
+            isfDoc.metadata.inputs.map { input ->
+                IsfBoundInputUniform(
+                    definition = input,
+                    uniformLoc = GLES30.glGetUniformLocation(programId, input.name),
+                    imgRectLoc = GLES30.glGetUniformLocation(programId, "_${input.name}_imgRect"),
+                    imgSizeLoc = GLES30.glGetUniformLocation(programId, "_${input.name}_imgSize"),
+                    flipLoc = GLES30.glGetUniformLocation(programId, "_${input.name}_flip")
+                )
+            }
+        } else {
+            emptyList()
+        }
+
+        val isfTargetUniforms = if (isfDoc != null) {
+            isfDoc.metadata.passes
+                .filter { !it.target.isNullOrBlank() }
+                .distinctBy { it.target }
+                .map { pass ->
+                    val target = pass.target!!
+                    IsfBoundTargetUniform(
+                        targetName = target,
+                        slotKey = "ISF:$target",
+                        samplerLoc = GLES30.glGetUniformLocation(programId, target),
+                        imgRectLoc = GLES30.glGetUniformLocation(programId, "_${target}_imgRect"),
+                        imgSizeLoc = GLES30.glGetUniformLocation(programId, "_${target}_imgSize"),
+                        flipLoc = GLES30.glGetUniformLocation(programId, "_${target}_flip"),
+                        filter = pass.filter,
+                        wrap = pass.wrap
+                    )
+                }
+        } else {
+            emptyList()
+        }
+
         return ShaderUniformLocations(
             posAttrLoc = GLES30.glGetAttribLocation(programId, "aPos"),
             uvAttrLoc = GLES30.glGetAttribLocation(programId, "aUv"),
@@ -421,7 +589,28 @@ class ShaderProgramManager(
             uAudioActive = GLES30.glGetUniformLocation(programId, "uAudioActive"),
             uAudioSensitivity = GLES30.glGetUniformLocation(programId, "uAudioSensitivity"),
             uBeatSensitivity = GLES30.glGetUniformLocation(programId, "uBeatSensitivity"),
-            uBrightness = GLES30.glGetUniformLocation(programId, "uBrightness")
+            uBrightness = GLES30.glGetUniformLocation(programId, "uBrightness"),
+            passIndexLoc = if (isfDoc != null) GLES30.glGetUniformLocation(programId, "PASSINDEX") else -1,
+            renderSizeLoc = if (isfDoc != null) GLES30.glGetUniformLocation(programId, "RENDERSIZE") else -1,
+            isfTimeLoc = if (isfDoc != null) GLES30.glGetUniformLocation(programId, "TIME") else -1,
+            isfTimeDeltaLoc = if (isfDoc != null) GLES30.glGetUniformLocation(programId, "TIMEDELTA") else -1,
+            isfDateLoc = if (isfDoc != null) GLES30.glGetUniformLocation(programId, "DATE") else -1,
+            isfFrameIndexLoc = if (isfDoc != null) GLES30.glGetUniformLocation(programId, "FRAMEINDEX") else -1,
+            uAuralisAudioLoc = if (isfDoc != null) GLES30.glGetUniformLocation(programId, "uAuralisAudio") else -1,
+            isfInputUniforms = isfInputUniforms,
+            isfTargetUniforms = isfTargetUniforms
         )
+    }
+
+    private companion object {
+        private const val PASSTHROUGH_BLIT_FRAGMENT = """#version 300 es
+precision highp float;
+uniform sampler2D uTexture;
+in vec2 vUv;
+out vec4 auralisFragColor;
+void main() {
+    auralisFragColor = vec4(clamp(texture(uTexture, vUv).rgb, 0.0, 1.0), 1.0);
+}
+"""
     }
 }

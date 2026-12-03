@@ -3,8 +3,11 @@ package com.auralis.audio.ui.screen
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.net.Uri
 import android.opengl.GLSurfaceView
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -28,12 +31,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Fullscreen
 import androidx.compose.material.icons.outlined.FullscreenExit
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.Upload
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -63,7 +69,10 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.auralis.audio.domain.model.ControlMode
+import com.auralis.audio.domain.model.IsfCompatibilityStatus
+import com.auralis.audio.domain.model.IsfInputValue
 import com.auralis.audio.domain.model.OscilloscopeSettings
+import com.auralis.audio.domain.model.ShaderFormat
 import com.auralis.audio.domain.model.VisualizationEngineMode
 import com.auralis.audio.domain.model.VisualizerQuality
 import com.auralis.audio.ui.components.SectionSurfaceCard
@@ -90,11 +99,26 @@ fun VisualizerScreen(
     onTogglePlayPause: () -> Unit,
     onSurfaceActiveChanged: (String, Boolean) -> Unit = { _, _ -> },
     onSelectShader: (String) -> Unit = {},
+    onUpdateIsfInputValue: (String, IsfInputValue) -> Unit = { _, _ -> },
+    onSelectIsfImageUri: (String, Uri) -> Unit = { _, _ -> },
+    onTriggerIsfEvent: (String) -> Unit = {},
+    onResetIsfInputs: () -> Unit = {},
+    onImportIsfFromUri: (Uri) -> Unit = {},
+    onDeleteLocalShader: (String) -> Unit = {},
+    onClearIsfImportStatus: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val vis = uiState.visualizer
     val mode = uiState.settings.controlMode
     val keepScreenOn = uiState.settings.keepScreenOnVisualizer
+
+    val isfImportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            onImportIsfFromUri(uri)
+        }
+    }
 
     if (vis.isFullScreen) {
         FullScreenVisualizerOverlay(
@@ -105,6 +129,8 @@ fun VisualizerScreen(
             onExitFullScreen = { onSetFullScreen(false) },
             onSelectVisualizationMode = onSelectVisualizationMode,
             onSelectShader = onSelectShader,
+            onUpdateIsfInputValue = onUpdateIsfInputValue,
+            onTriggerIsfEvent = onTriggerIsfEvent,
             onUpdateOscilloscopeSettings = onUpdateOscilloscopeSettings,
             onTogglePlayPause = onTogglePlayPause,
             onUpdateBrightness = onUpdateBrightness,
@@ -128,7 +154,9 @@ fun VisualizerScreen(
             title = vis.engineName,
             subtitle = when (activeEngineMode) {
                 VisualizationEngineMode.SHADER_ENGINE ->
-                    "${vis.activeShaderName} · ${vis.shaderCompilationStatus.state.displayName}"
+                    "${vis.activeShaderName} · Shadertoy · ${vis.shaderCompilationStatus.state.displayName}"
+                VisualizationEngineMode.ISF_ENGINE ->
+                    "${vis.activeShaderName} · ISF v2 · ${vis.activeShaderCompatibility.displayName}"
                 VisualizationEngineMode.CLASSIC_OSCILLOSCOPE -> {
                     val trig = if (oscTelemetry.triggered) "Trigger Lock" else "Auto Sweep"
                     val shownTb = if (oscTelemetry.effectiveTimebaseMsPerDiv > 0f &&
@@ -259,7 +287,8 @@ fun VisualizerScreen(
 
                 // Bottom canvas overlay badge
                 when (activeEngineMode) {
-                    VisualizationEngineMode.SHADER_ENGINE -> {
+                    VisualizationEngineMode.SHADER_ENGINE,
+                    VisualizationEngineMode.ISF_ENGINE -> {
                         Row(
                             modifier = Modifier
                                 .align(Alignment.BottomStart)
@@ -270,13 +299,26 @@ fun VisualizerScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = vis.activeShaderName,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = Color.White,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = vis.activeShaderName,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = Color.White,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    FormatPill(
+                                        text = if (activeEngineMode == VisualizationEngineMode.ISF_ENGINE) "ISF v2" else "Shadertoy",
+                                        isWarning = activeEngineMode == VisualizationEngineMode.ISF_ENGINE &&
+                                            vis.activeShaderCompatibility == IsfCompatibilityStatus.COMPATIBLE_WITH_WARNINGS,
+                                        isError = activeEngineMode == VisualizationEngineMode.ISF_ENGINE &&
+                                            vis.activeShaderCompatibility == IsfCompatibilityStatus.UNSUPPORTED
+                                    )
+                                }
                                 val passBadge = if (vis.activeShaderPassCount > 1) {
                                     "${vis.activeShaderPassCount} passes · ${vis.activeShaderBufferFormat}"
                                 } else {
@@ -336,7 +378,9 @@ fun VisualizerScreen(
             Spacer(modifier = Modifier.height(12.dp))
 
             // Mode-appropriate live meters / instrumentation readouts
-            if (activeEngineMode == VisualizationEngineMode.SHADER_ENGINE) {
+            if (activeEngineMode == VisualizationEngineMode.SHADER_ENGINE ||
+                activeEngineMode == VisualizationEngineMode.ISF_ENGINE
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -364,7 +408,8 @@ fun VisualizerScreen(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = when (activeEngineMode) {
-                            VisualizationEngineMode.SHADER_ENGINE -> "Enable Shader Engine"
+                            VisualizationEngineMode.SHADER_ENGINE -> "Enable Shadertoy Engine"
+                            VisualizationEngineMode.ISF_ENGINE -> "Enable ISF Shader Engine"
                             VisualizationEngineMode.CLASSIC_OSCILLOSCOPE,
                             VisualizationEngineMode.STEREO_XY_OSCILLOSCOPE -> "Enable Oscilloscope Engine"
                         },
@@ -416,25 +461,122 @@ fun VisualizerScreen(
                 )
             }
         } else {
+            val isIsfMode = activeEngineMode == VisualizationEngineMode.ISF_ENGINE
+            val targetFormat = if (isIsfMode) ShaderFormat.ISF_GLSL else ShaderFormat.SHADERTOY_GLSL
+            val modeShaders = vis.availableShaders.filter { it.format == targetFormat }
+
             SectionSurfaceCard {
-                Text(
-                    text = "Shader Engine",
-                    style = MaterialTheme.typography.titleMedium
-                )
-                if (vis.availableShaders.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = if (isIsfMode) "ISF Shader Library" else "Shadertoy Engine",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        FormatPill(
+                            text = targetFormat.shortLabel,
+                            isWarning = false,
+                            isError = false
+                        )
+                    }
+                    if (isIsfMode) {
+                        OutlinedButton(onClick = { isfImportLauncher.launch(arrayOf("*/*")) }) {
+                            Icon(
+                                imageVector = Icons.Outlined.Upload,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Import .fs")
+                        }
+                    }
+                }
+
+                if (isIsfMode && !vis.isfImportStatusMessage.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = vis.isfImportStatusMessage,
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.weight(1f)
+                            )
+                            IconButton(
+                                onClick = onClearIsfImportStatus,
+                                modifier = Modifier.size(28.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Close,
+                                    contentDescription = "Dismiss import status",
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (modeShaders.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(8.dp))
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        vis.availableShaders.forEach { shaderMeta ->
-                            FilterChip(
-                                selected = vis.activeShaderId == shaderMeta.id,
-                                onClick = { onSelectShader(shaderMeta.id) },
-                                label = { Text(shaderMeta.name, maxLines = 1) }
-                            )
+                        modeShaders.forEach { shaderMeta ->
+                            val isSelected = if (isIsfMode) {
+                                vis.activeIsfShaderId == shaderMeta.id
+                            } else {
+                                vis.activeShaderId == shaderMeta.id
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                FilterChip(
+                                    selected = isSelected,
+                                    onClick = { onSelectShader(shaderMeta.id) },
+                                    label = {
+                                        val suffix = if (shaderMeta.format == ShaderFormat.ISF_GLSL &&
+                                            shaderMeta.compatibilityStatus == IsfCompatibilityStatus.UNSUPPORTED
+                                        ) {
+                                            " (!)"
+                                        } else {
+                                            ""
+                                        }
+                                        Text("${shaderMeta.name}$suffix", maxLines = 1)
+                                    }
+                                )
+                                if (shaderMeta.supportsDeletion) {
+                                    IconButton(
+                                        onClick = { onDeleteLocalShader(shaderMeta.id) },
+                                        modifier = Modifier.size(28.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.DeleteOutline,
+                                            contentDescription = "Delete imported shader",
+                                            modifier = Modifier.size(16.dp),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -521,6 +663,16 @@ fun VisualizerScreen(
                     )
                 }
             }
+
+            if (isIsfMode) {
+                IsfControlsPanel(
+                    vis = vis,
+                    onUpdateInputValue = onUpdateIsfInputValue,
+                    onSelectImageUri = onSelectIsfImageUri,
+                    onTriggerEvent = onTriggerIsfEvent,
+                    onResetInputs = onResetIsfInputs
+                )
+            }
         }
     }
 }
@@ -534,6 +686,8 @@ private fun FullScreenVisualizerOverlay(
     onExitFullScreen: () -> Unit,
     onSelectVisualizationMode: (VisualizationEngineMode) -> Unit,
     onSelectShader: (String) -> Unit,
+    onUpdateIsfInputValue: (String, IsfInputValue) -> Unit,
+    onTriggerIsfEvent: (String) -> Unit,
     onUpdateOscilloscopeSettings: (OscilloscopeSettings) -> Unit,
     onTogglePlayPause: () -> Unit,
     onUpdateBrightness: (Float) -> Unit,
@@ -612,6 +766,7 @@ private fun FullScreenVisualizerOverlay(
                         Text(
                             text = when (activeEngineMode) {
                                 VisualizationEngineMode.SHADER_ENGINE -> vis.activeShaderName
+                                VisualizationEngineMode.ISF_ENGINE -> "${vis.activeShaderName} · ISF"
                                 VisualizationEngineMode.CLASSIC_OSCILLOSCOPE -> "Classic Oscilloscope (X-T)"
                                 VisualizationEngineMode.STEREO_XY_OSCILLOSCOPE -> "Stereo XY (Lissajous)"
                             },
@@ -622,7 +777,8 @@ private fun FullScreenVisualizerOverlay(
                         )
                         Text(
                             text = when (activeEngineMode) {
-                                VisualizationEngineMode.SHADER_ENGINE ->
+                                VisualizationEngineMode.SHADER_ENGINE,
+                                VisualizationEngineMode.ISF_ENGINE ->
                                     "${vis.measuredFps} FPS · Bass ${String.format("%.2f", vis.currentBassLevel)} · ${uiState.playback.currentTrack?.title ?: "No Track"}"
                                 VisualizationEngineMode.CLASSIC_OSCILLOSCOPE -> {
                                     val shownTb = if (oscTelemetry.effectiveTimebaseMsPerDiv > 0f &&
@@ -686,23 +842,42 @@ private fun FullScreenVisualizerOverlay(
                         Spacer(modifier = Modifier.height(6.dp))
 
                         when (activeEngineMode) {
-                            VisualizationEngineMode.SHADER_ENGINE -> {
-                                if (vis.availableShaders.isNotEmpty()) {
+                            VisualizationEngineMode.SHADER_ENGINE,
+                            VisualizationEngineMode.ISF_ENGINE -> {
+                                val targetFmt = if (activeEngineMode == VisualizationEngineMode.ISF_ENGINE) {
+                                    ShaderFormat.ISF_GLSL
+                                } else {
+                                    ShaderFormat.SHADERTOY_GLSL
+                                }
+                                val filteredShaders = vis.availableShaders.filter { it.format == targetFmt }
+                                if (filteredShaders.isNotEmpty()) {
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .horizontalScroll(rememberScrollState()),
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        vis.availableShaders.forEach { shaderMeta ->
+                                        filteredShaders.forEach { shaderMeta ->
+                                            val isSelected = if (activeEngineMode == VisualizationEngineMode.ISF_ENGINE) {
+                                                vis.activeIsfShaderId == shaderMeta.id
+                                            } else {
+                                                vis.activeShaderId == shaderMeta.id
+                                            }
                                             FilterChip(
-                                                selected = vis.activeShaderId == shaderMeta.id,
+                                                selected = isSelected,
                                                 onClick = { onSelectShader(shaderMeta.id) },
                                                 label = { Text(shaderMeta.name, maxLines = 1) }
                                             )
                                         }
                                     }
                                     Spacer(modifier = Modifier.height(6.dp))
+                                }
+                                if (activeEngineMode == VisualizationEngineMode.ISF_ENGINE) {
+                                    IsfQuickControlsOverlay(
+                                        vis = vis,
+                                        onUpdateInputValue = onUpdateIsfInputValue,
+                                        onTriggerEvent = onTriggerIsfEvent
+                                    )
                                 }
                                 SliderControlRow(
                                     label = "Brightness",
@@ -774,7 +949,8 @@ private fun FullScreenVisualizerOverlay(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         when (activeEngineMode) {
-                            VisualizationEngineMode.SHADER_ENGINE -> {
+                            VisualizationEngineMode.SHADER_ENGINE,
+                            VisualizationEngineMode.ISF_ENGINE -> {
                                 OutlinedButton(onClick = { onSelectVisualizationMode(VisualizationEngineMode.CLASSIC_OSCILLOSCOPE) }) {
                                     Text("Oscilloscope")
                                 }

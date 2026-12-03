@@ -104,19 +104,24 @@ class ShaderEngineIntegrationTest {
     }
 
     @Test
-    fun visualizationModeEnumAndFoundationEnginePreserveThreeModesAndMultipassSelection() = runBlocking {
-        assertEquals(3, VisualizationEngineMode.entries.size)
+    fun visualizationModeEnumAndFoundationEnginePreserveFourModesAndMultipassSelection() = runBlocking {
+        assertEquals(4, VisualizationEngineMode.entries.size)
         assertTrue(VisualizationEngineMode.entries.contains(VisualizationEngineMode.SHADER_ENGINE))
+        assertTrue(VisualizationEngineMode.entries.contains(VisualizationEngineMode.ISF_ENGINE))
         assertTrue(VisualizationEngineMode.entries.contains(VisualizationEngineMode.CLASSIC_OSCILLOSCOPE))
         assertTrue(VisualizationEngineMode.entries.contains(VisualizationEngineMode.STEREO_XY_OSCILLOSCOPE))
 
         assertEquals(
-            "Auralis OpenGL ES 3.0 Shader Engine",
+            "Auralis OpenGL ES 3.0 Shadertoy Engine",
             AuralisVisualizerEngine.engineNameForMode(VisualizationEngineMode.SHADER_ENGINE)
+        )
+        assertEquals(
+            "Auralis OpenGL ES 3.0 ISF Engine",
+            AuralisVisualizerEngine.engineNameForMode(VisualizationEngineMode.ISF_ENGINE)
         )
 
         val engine = FoundationVisualizerEngine()
-        assertEquals(2, engine.visualizerState.value.availableShaders.size)
+        assertEquals(5, engine.visualizerState.value.availableShaders.size)
 
         engine.setActiveShader(BuiltInTestShaders.multipassAuroraEchoShader())
         assertEquals(BuiltInTestShaders.DEFAULT_MULTIPASS_SHADER_ID, engine.visualizerState.value.activeShaderId)
@@ -130,6 +135,9 @@ class ShaderEngineIntegrationTest {
 
         engine.setVisualizationMode(VisualizationEngineMode.SHADER_ENGINE)
         assertEquals(VisualizationEngineMode.SHADER_ENGINE, engine.visualizerState.value.visualizationMode)
+
+        engine.setVisualizationMode(VisualizationEngineMode.ISF_ENGINE)
+        assertEquals(VisualizationEngineMode.ISF_ENGINE, engine.visualizerState.value.visualizationMode)
 
         engine.setVisualizationMode(VisualizationEngineMode.CLASSIC_OSCILLOSCOPE)
         assertEquals(VisualizationEngineMode.CLASSIC_OSCILLOSCOPE, engine.visualizerState.value.visualizationMode)
@@ -171,6 +179,10 @@ class ShaderEngineIntegrationTest {
         assertEquals(
             VisualizationEngineMode.SHADER_ENGINE,
             VisualizationEngineMode.fromPersistedName("SHADER_ENGINE")
+        )
+        assertEquals(
+            VisualizationEngineMode.ISF_ENGINE,
+            VisualizationEngineMode.fromPersistedName("ISF_ENGINE")
         )
     }
 }

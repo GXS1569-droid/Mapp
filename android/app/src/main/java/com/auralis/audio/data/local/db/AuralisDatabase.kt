@@ -13,15 +13,18 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         EffectPresetEntity::class,
         FavoriteTrackEntity::class,
         PlaylistEntity::class,
-        AlbumArtworkEntity::class
+        AlbumArtworkEntity::class,
+        LocalShaderEntity::class,
+        ShaderInputStateEntity::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = true
 )
 abstract class AuralisDatabase : RoomDatabase() {
     abstract fun presetDao(): PresetDao
     abstract fun effectPresetDao(): EffectPresetDao
     abstract fun libraryDao(): LibraryDao
+    abstract fun localShaderDao(): LocalShaderDao
 
     companion object {
         private const val DATABASE_NAME = "auralis_audio.db"
@@ -36,13 +39,51 @@ abstract class AuralisDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Explicit non-destructive migration from v6 -> v7 adding persistent local shader
+         * definitions (`local_shaders`) and per-shader input parameter states (`shader_input_states`).
+         */
+        val MIGRATION_6_7: Migration = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `local_shaders` (
+                        `id` TEXT NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `author` TEXT NOT NULL,
+                        `description` TEXT NOT NULL,
+                        `category` TEXT NOT NULL,
+                        `format` TEXT NOT NULL,
+                        `license` TEXT NOT NULL,
+                        `version` TEXT NOT NULL,
+                        `rawSource` TEXT NOT NULL,
+                        `compatibilityStatus` TEXT NOT NULL,
+                        `createdAtEpochMs` INTEGER NOT NULL,
+                        `updatedAtEpochMs` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `shader_input_states` (
+                        `shaderId` TEXT NOT NULL,
+                        `serializedInputs` TEXT NOT NULL,
+                        `updatedAtEpochMs` INTEGER NOT NULL,
+                        PRIMARY KEY(`shaderId`)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun create(context: Context): AuralisDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
                 AuralisDatabase::class.java,
                 DATABASE_NAME
             )
-                .addMigrations(MIGRATION_5_6)
+                .addMigrations(MIGRATION_5_6, MIGRATION_6_7)
                 .build()
     }
 }

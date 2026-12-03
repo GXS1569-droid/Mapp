@@ -6,9 +6,9 @@ package com.auralis.audio.domain.model
  * all logic can be unit-tested on a standard JVM.
  */
 
-enum class ShaderFormat(val displayName: String) {
-    SHADERTOY_GLSL("Shadertoy GLSL"),
-    ISF_GLSL("ISF GLSL")
+enum class ShaderFormat(val displayName: String, val shortLabel: String) {
+    SHADERTOY_GLSL("Shadertoy GLSL", "Shadertoy"),
+    ISF_GLSL("ISF GLSL", "ISF v2")
 }
 
 enum class ShaderCompilationState(val displayName: String) {
@@ -79,8 +79,27 @@ data class ShaderPassSource(
     val channels: List<ShaderChannelBinding> = listOf(
         ShaderChannelBinding(index = 0, kind = ShaderChannelInputKind.AUDIO_FFT_WAVE)
     ),
-    val scaleFactor: Float = 1.0f
-)
+    val scaleFactor: Float = 1.0f,
+    val passIndex: Int = 0,
+    val targetName: String? = null,
+    val persistent: Boolean = false,
+    val widthExpr: String? = null,
+    val heightExpr: String? = null,
+    val preferFloatBuffer: Boolean = false,
+    val isfFilter: ShaderTextureFilter = ShaderTextureFilter.LINEAR,
+    val isfWrap: ShaderTextureWrap = ShaderTextureWrap.CLAMP,
+    val isFinalScreenPass: Boolean = (kind == ShaderPassKind.IMAGE)
+) {
+    val isOffscreenSlot: Boolean
+        get() = kind.isOffscreenBuffer || (kind == ShaderPassKind.ISF_PASS && !targetName.isNullOrBlank())
+
+    fun targetSlotKey(): String =
+        if (kind == ShaderPassKind.ISF_PASS && !targetName.isNullOrBlank()) {
+            "ISF:$targetName"
+        } else {
+            kind.name
+        }
+}
 
 data class ShaderMetadata(
     val id: String,
@@ -93,7 +112,12 @@ data class ShaderMetadata(
     val version: String = "1.0",
     val tags: List<String> = emptyList(),
     val isBuiltIn: Boolean = true,
-    val isAudioReactive: Boolean = true
+    val isAudioReactive: Boolean = true,
+    val compatibilityStatus: IsfCompatibilityStatus = IsfCompatibilityStatus.COMPATIBLE,
+    val diagnostics: List<ShaderDiagnostic> = emptyList(),
+    val inputCount: Int = 0,
+    val passCount: Int = 1,
+    val supportsDeletion: Boolean = false
 )
 
 data class ShaderDiagnostic(
@@ -253,28 +277,68 @@ data class ShaderDefinition(
     val metadata: ShaderMetadata,
     val primaryFragmentSource: String,
     val primaryVertexSource: String? = null,
-    val passes: List<ShaderPassSource> = emptyList()
+    val passes: List<ShaderPassSource> = emptyList(),
+    val isfDocument: IsfParsedDocument? = null
 ) {
+    fun resolvedIsfDocument(): IsfParsedDocument? {
+        if (metadata.format != ShaderFormat.ISF_GLSL) return null
+        return isfDocument ?: IsfMetadataParser.parse(primaryFragmentSource)
+    }
+
     fun effectivePasses(): List<ShaderPassSource> {
-        return passes.ifEmpty {
-            listOf(
+        if (passes.isNotEmpty()) return passes
+        if (metadata.format == ShaderFormat.ISF_GLSL) {
+            val doc = resolvedIsfDocument()!!
+            val isfPasses = doc.metadata.effectivePasses()
+            return isfPasses.mapIndexed { idx, p ->
                 ShaderPassSource(
-                    kind = ShaderPassKind.IMAGE,
-                    fragmentSource = primaryFragmentSource,
+                    kind = ShaderPassKind.ISF_PASS,
+                    fragmentSource = doc.glslBody,
                     vertexSource = primaryVertexSource,
-                    channels = listOf(
-                        ShaderChannelBinding(index = 0, kind = ShaderChannelInputKind.AUDIO_FFT_WAVE)
-                    )
+                    channels = emptyList(),
+                    passIndex = p.index,
+                    targetName = p.target,
+                    persistent = p.persistent,
+                    widthExpr = p.widthExpr,
+                    heightExpr = p.heightExpr,
+                    preferFloatBuffer = p.floatTarget,
+                    isfFilter = p.filter,
+                    isfWrap = p.wrap,
+                    isFinalScreenPass = idx == isfPasses.lastIndex && p.target.isNullOrBlank()
+                )
+            }
+        }
+        return listOf(
+            ShaderPassSource(
+                kind = ShaderPassKind.IMAGE,
+                fragmentSource = primaryFragmentSource,
+                vertexSource = primaryVertexSource,
+                channels = listOf(
+                    ShaderChannelBinding(index = 0, kind = ShaderChannelInputKind.AUDIO_FFT_WAVE)
                 )
             )
-        }
+        )
     }
 
     fun programCacheKey(): String {
         val raw = buildString {
             append(metadata.id).append('|').append(metadata.format.name)
+            val doc = resolvedIsfDocument()
+            if (doc != null) {
+                for (input in doc.metadata.inputs) {
+                    append("|in:").append(input.name).append(':').append(input.type.name)
+                }
+            }
             for (pass in effectivePasses()) {
                 append('|').append(pass.kind.name)
+                append('|').append(pass.passIndex)
+                append('|').append(pass.targetName.orEmpty())
+                append('|').append(pass.persistent)
+                append('|').append(pass.widthExpr.orEmpty())
+                append('|').append(pass.heightExpr.orEmpty())
+                append('|').append(pass.preferFloatBuffer)
+                append('|').append(pass.isfFilter.name)
+                append('|').append(pass.isfWrap.name)
                 append('|').append(pass.scaleFactor)
                 append('|').append(pass.vertexSource.orEmpty())
                 append('|').append(pass.fragmentSource)
@@ -294,10 +358,21 @@ data class ShaderDefinition(
         val raw = buildString {
             append(metadata.id).append('|').append(metadata.format.name)
             append('|').append(pass.kind.name)
+            append('|').append(pass.passIndex)
+            append('|').append(pass.targetName.orEmpty())
             append('|').append(pass.vertexSource.orEmpty())
             append('|').append(pass.fragmentSource)
+            val doc = resolvedIsfDocument()
+            if (doc != null) {
+                for (input in doc.metadata.inputs) {
+                    append("|in:").append(input.name).append(':').append(input.type.name)
+                }
+                for (t in doc.metadata.passes.mapNotNull { it.target }) {
+                    append("|t:").append(t)
+                }
+            }
         }
-        return "${metadata.id}_${pass.kind.name}_${fnv1a64(raw).toString(16)}"
+        return "${metadata.id}_${pass.kind.name}_p${pass.passIndex}_${fnv1a64(raw).toString(16)}"
     }
 
     private fun fnv1a64(raw: String): ULong {
@@ -319,6 +394,7 @@ data class ShaderValidationResult(
 object ShaderSourceValidator {
     private val MAIN_IMAGE_REGEX = Regex("""void\s+mainImage\s*\(""")
     private val MAIN_REGEX = Regex("""void\s+main\s*\(""")
+    private val ISF_LEADING_HEADER_REGEX = Regex("""^(?:\s|//[^\n]*\n)*/\*\s*\{""")
 
     fun validate(
         source: String,
@@ -337,6 +413,17 @@ object ShaderSourceValidator {
         }
 
         val normalized = source.replace("\r\n", "\n")
+
+        if (format == ShaderFormat.ISF_GLSL && ISF_LEADING_HEADER_REGEX.containsMatchIn(normalized)) {
+            val doc = IsfMetadataParser.parse(normalized)
+            val hasMain = MAIN_REGEX.containsMatchIn(stripCommentsAndStrings(doc.glslBody))
+            return ShaderValidationResult(
+                isValid = !doc.hasErrors(),
+                diagnostics = doc.diagnostics,
+                detectedEntryPoint = if (hasMain) "main" else null
+            )
+        }
+
         val stripped = stripCommentsAndStrings(normalized)
         val hasMainImage = MAIN_IMAGE_REGEX.containsMatchIn(stripped)
         val hasMain = MAIN_REGEX.containsMatchIn(stripped)

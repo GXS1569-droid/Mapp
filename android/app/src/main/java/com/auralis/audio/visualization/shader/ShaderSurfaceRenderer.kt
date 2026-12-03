@@ -2,13 +2,19 @@ package com.auralis.audio.visualization.shader
 
 import android.opengl.GLES30
 import android.opengl.GLSurfaceView
+import com.auralis.audio.domain.model.IsfInputType
+import com.auralis.audio.domain.model.IsfInputValue
 import com.auralis.audio.domain.model.ShaderBufferFormat
 import com.auralis.audio.domain.model.ShaderChannelBinding
 import com.auralis.audio.domain.model.ShaderChannelInputKind
 import com.auralis.audio.domain.model.ShaderCompilationState
 import com.auralis.audio.domain.model.ShaderCompilationStatus
 import com.auralis.audio.domain.model.ShaderDefinition
+import com.auralis.audio.domain.model.ShaderFormat
+import com.auralis.audio.domain.model.ShaderPassKind
 import com.auralis.audio.domain.model.ShaderRenderTelemetry
+import com.auralis.audio.domain.model.ShaderTextureFilter
+import com.auralis.audio.domain.model.ShaderTextureWrap
 import com.auralis.audio.domain.model.ShaderUniformSnapshot
 import com.auralis.audio.domain.model.VisualizerQuality
 import java.nio.ByteBuffer
@@ -108,9 +114,10 @@ internal class ShaderRendererClockState {
 }
 
 /**
- * Dedicated Android OpenGL ES 3.0 multipass renderer for Shadertoy-compatible GLSL visualizations.
- * Coordinates [AudioAnalysisSource], [AudioTextureBridge], [ShaderProgramManager], and
- * [ShaderPassFramebufferPool] with zero per-frame heap allocations or per-frame shader compilations.
+ * Shared Android OpenGL ES 3.0 multipass renderer powering both Shadertoy-compatible GLSL and
+ * Interactive Shader Format (ISF v2) pipelines.
+ * Coordinates [AudioAnalysisSource], [AudioTextureBridge], [UserImageTextureLoader],
+ * [ShaderProgramManager], and [ShaderPassFramebufferPool] with zero per-frame heap allocations.
  */
 class ShaderSurfaceRenderer(
     private val audioAnalysisSource: AudioAnalysisSource,
@@ -120,7 +127,8 @@ class ShaderSurfaceRenderer(
     private val fboPool: ShaderPassFramebufferPool = ShaderPassFramebufferPool(),
     private val onTelemetryUpdate: (ShaderRenderTelemetry) -> Unit = {},
     private val onCompilationStatusChanged: (ShaderCompilationStatus) -> Unit = {},
-    private val onEngineError: (String?) -> Unit = {}
+    private val onEngineError: (String?) -> Unit = {},
+    private val userImageTextureLoader: UserImageTextureLoader = UserImageTextureLoader()
 ) : GLSurfaceView.Renderer {
 
     @Volatile
@@ -148,6 +156,10 @@ class ShaderSurfaceRenderer(
 
     @Volatile
     private var compileDirty: Boolean = true
+
+    @Volatile
+    private var isfInputValuesSnapshot: Map<String, IsfInputValue> = emptyMap()
+    private val lastConsumedEventCounts = HashMap<String, Long>(8)
 
     private var activePlan: CompiledMultipassPlan? = null
     private var lastValidFallbackPlan: CompiledMultipassPlan? = null
@@ -177,6 +189,7 @@ class ShaderSurfaceRenderer(
     private val clockState = ShaderRendererClockState()
     private val audioSnapshot = AudioAnalysisSnapshot()
     private val passTargetSize = IntArray(2)
+    private val imageSizeScratch = FloatArray(2)
     private val quadVboScratch = IntArray(1)
     private val channelBindingsScratch = arrayOfNulls<ShaderChannelBinding>(4)
     private val channelTime = floatArrayOf(0f, 0f, 0f, 0f)
@@ -196,6 +209,10 @@ class ShaderSurfaceRenderer(
                 compileDirty = true
             }
         }
+    }
+
+    fun setIsfInputValues(values: Map<String, IsfInputValue>) {
+        isfInputValuesSnapshot = HashMap(values)
     }
 
     fun currentShader(): ShaderDefinition = requestedShader
@@ -311,11 +328,13 @@ class ShaderSurfaceRenderer(
         val executionOrder = planToDraw.plan.executionOrder
         for (passIdx in executionOrder.indices) {
             val pass = executionOrder[passIdx]
-            val program = planToDraw.passPrograms[pass.kind] ?: continue
+            val program = planToDraw.orderedPassPrograms.getOrNull(passIdx)
+                ?: planToDraw.passPrograms[pass.kind]
+                ?: continue
             val u = program.uniforms
 
             fboPool.beginPassTarget(
-                kind = pass.kind,
+                pass = pass,
                 surfaceWidth = surfaceWidth,
                 surfaceHeight = surfaceHeight,
                 outSize = passTargetSize
@@ -324,8 +343,21 @@ class ShaderSurfaceRenderer(
             val passH = passTargetSize[1].toFloat()
 
             GLES30.glUseProgram(program.programId)
-            bindPassChannels(pass.channels, u)
-            bindUniforms(u, passW, passH, dtSec)
+
+            val boundUnitCount = if (pass.kind == ShaderPassKind.ISF_PASS) {
+                bindIsfPassUniformsAndTextures(
+                    u = u,
+                    passIndex = pass.passIndex,
+                    passWidth = passW,
+                    passHeight = passH,
+                    dtSec = dtSec,
+                    isLastPass = passIdx == executionOrder.lastIndex
+                )
+            } else {
+                bindPassChannels(pass.channels, u)
+                bindUniforms(u, passW, passH, dtSec)
+                4
+            }
 
             GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, quadVbo)
             GLES30.glEnableVertexAttribArray(u.posAttrLoc)
@@ -341,14 +373,20 @@ class ShaderSurfaceRenderer(
             if (u.uvAttrLoc >= 0) {
                 GLES30.glDisableVertexAttribArray(u.uvAttrLoc)
             }
-            audioTextureBridge.unbindAll(4)
+            audioTextureBridge.unbindAll(boundUnitCount)
 
-            if (pass.kind.isOffscreenBuffer) {
-                fboPool.commitPassWrite(pass.kind)
+            if (pass.isOffscreenSlot) {
+                fboPool.commitPassWrite(pass.targetSlotKey())
             }
         }
 
-        fboPool.presentImageToScreenIfScaled(surfaceWidth, surfaceHeight)
+        val finalOffscreenSlot = planToDraw.plan.finalTargetSlotKey
+        if (finalOffscreenSlot != null) {
+            presentOffscreenTargetToScreen(finalOffscreenSlot)
+        } else {
+            fboPool.presentImageToScreenIfScaled(surfaceWidth, surfaceHeight)
+        }
+
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
         GLES30.glUseProgram(0)
 
@@ -368,6 +406,7 @@ class ShaderSurfaceRenderer(
         }
         fboPool.release()
         audioTextureBridge.release()
+        userImageTextureLoader.release()
         programManager.releaseAll()
         activePlan = null
         lastValidFallbackPlan = null
@@ -378,6 +417,7 @@ class ShaderSurfaceRenderer(
         quadVbo = 0
         fboPool.onContextLost()
         audioTextureBridge.onContextLost()
+        userImageTextureLoader.onContextLost()
         programManager.onContextLost()
         activePlan = null
         lastValidFallbackPlan = null
@@ -408,6 +448,7 @@ class ShaderSurfaceRenderer(
             val isNewShader = compiled.programKey != lastCompiledShaderKey
             if (isNewShader) {
                 clockState.resetTimeAndFrames(System.nanoTime())
+                lastConsumedEventCounts.clear()
             }
             val fboConfigured = fboPool.ensureConfigured(
                 plan = compiled.plan,
@@ -433,14 +474,182 @@ class ShaderSurfaceRenderer(
             val errMsg = "Shader '${target.metadata.name}' failed$passSuffix$lineSuffix: ${result.status.summary}"
             onEngineError(errMsg)
 
-            if (lastValidFallbackPlan == null && target.metadata.id != BuiltInTestShaders.DEFAULT_TEST_SHADER_ID) {
-                val fallbackRes = programManager.getOrCompileMultipass(BuiltInTestShaders.defaultTestShader())
-                if (fallbackRes.compiledPlan != null) {
-                    lastValidFallbackPlan = fallbackRes.compiledPlan
+            if (lastValidFallbackPlan == null) {
+                val fallbackDef = if (target.metadata.format == ShaderFormat.ISF_GLSL &&
+                    target.metadata.id != BuiltInIsfShaders.DEFAULT_ISF_SHADER_ID
+                ) {
+                    BuiltInIsfShaders.pulseGridIsfShader()
+                } else if (target.metadata.id != BuiltInTestShaders.DEFAULT_TEST_SHADER_ID) {
+                    BuiltInTestShaders.defaultTestShader()
+                } else {
+                    null
+                }
+                if (fallbackDef != null) {
+                    val fallbackRes = programManager.getOrCompileMultipass(fallbackDef)
+                    if (fallbackRes.compiledPlan != null) {
+                        lastValidFallbackPlan = fallbackRes.compiledPlan
+                    }
                 }
             }
             activePlan = null
         }
+    }
+
+    private fun bindIsfPassUniformsAndTextures(
+        u: ShaderUniformLocations,
+        passIndex: Int,
+        passWidth: Float,
+        passHeight: Float,
+        dtSec: Float,
+        isLastPass: Boolean
+    ): Int {
+        var nextUnit = 0
+        val t = clockState.elapsedTimeSec
+
+        if (u.passIndexLoc >= 0) GLES30.glUniform1i(u.passIndexLoc, passIndex)
+        if (u.renderSizeLoc >= 0) GLES30.glUniform2f(u.renderSizeLoc, passWidth, passHeight)
+        if (u.isfTimeLoc >= 0) GLES30.glUniform1f(u.isfTimeLoc, t)
+        if (u.isfTimeDeltaLoc >= 0) GLES30.glUniform1f(u.isfTimeDeltaLoc, dtSec)
+        if (u.isfDateLoc >= 0) GLES30.glUniform4f(u.isfDateLoc, dateYear, dateMonth, dateDay, dateSeconds)
+        if (u.isfFrameIndexLoc >= 0) GLES30.glUniform1i(u.isfFrameIndexLoc, clockState.frameCount)
+
+        bindAuralisAudioUniforms(u)
+
+        if (u.uAuralisAudioLoc >= 0 && nextUnit < 16) {
+            audioTextureBridge.bindAudioTexture(nextUnit, ShaderTextureFilter.LINEAR, ShaderTextureWrap.CLAMP)
+            GLES30.glUniform1i(u.uAuralisAudioLoc, nextUnit)
+            nextUnit++
+        }
+
+        val inputs = u.isfInputUniforms
+        val inputValues = isfInputValuesSnapshot
+        for (i in inputs.indices) {
+            val bound = inputs[i]
+            val def = bound.definition
+            val value = inputValues[def.name] ?: def.defaultValue()
+            when (def.type) {
+                IsfInputType.FLOAT -> {
+                    val f = (value as? IsfInputValue.FloatValue)?.value ?: def.defaultFloat
+                    if (bound.uniformLoc >= 0) {
+                        GLES30.glUniform1f(bound.uniformLoc, f.coerceIn(def.minFloat, def.maxFloat))
+                    }
+                }
+                IsfInputType.LONG -> {
+                    val l = (value as? IsfInputValue.LongValue)?.value ?: def.defaultLong
+                    if (bound.uniformLoc >= 0) {
+                        GLES30.glUniform1i(bound.uniformLoc, l)
+                    }
+                }
+                IsfInputType.BOOL -> {
+                    val b = (value as? IsfInputValue.BoolValue)?.value ?: def.defaultBool
+                    if (bound.uniformLoc >= 0) {
+                        GLES30.glUniform1i(bound.uniformLoc, if (b) 1 else 0)
+                    }
+                }
+                IsfInputType.POINT_2D -> {
+                    val pt = value as? IsfInputValue.Point2DValue
+                    val px = (pt?.x ?: def.defaultPointX).coerceIn(def.minPointX, def.maxPointX)
+                    val py = (pt?.y ?: def.defaultPointY).coerceIn(def.minPointY, def.maxPointY)
+                    if (bound.uniformLoc >= 0) {
+                        GLES30.glUniform2f(bound.uniformLoc, px, py)
+                    }
+                }
+                IsfInputType.COLOR -> {
+                    val col = value as? IsfInputValue.ColorValue
+                    val r = (col?.r ?: def.defaultColorR).coerceIn(0f, 1f)
+                    val g = (col?.g ?: def.defaultColorG).coerceIn(0f, 1f)
+                    val b = (col?.b ?: def.defaultColorB).coerceIn(0f, 1f)
+                    val a = (col?.a ?: def.defaultColorA).coerceIn(0f, 1f)
+                    if (bound.uniformLoc >= 0) {
+                        GLES30.glUniform4f(bound.uniformLoc, r, g, b, a)
+                    }
+                }
+                IsfInputType.EVENT -> {
+                    val triggerCount = (value as? IsfInputValue.EventValue)?.triggerCount ?: 0L
+                    val lastConsumed = lastConsumedEventCounts[def.name] ?: 0L
+                    val activePulse = triggerCount > lastConsumed
+                    if (bound.uniformLoc >= 0) {
+                        GLES30.glUniform1i(bound.uniformLoc, if (activePulse) 1 else 0)
+                    }
+                    if (isLastPass && triggerCount != lastConsumed) {
+                        lastConsumedEventCounts[def.name] = triggerCount
+                    }
+                }
+                IsfInputType.IMAGE -> {
+                    if (nextUnit < 16) {
+                        val imgUri = (value as? IsfInputValue.ImageValue)?.uriString
+                        userImageTextureLoader.bindImageTexture(
+                            uriString = imgUri,
+                            textureUnitIndex = nextUnit,
+                            filter = ShaderTextureFilter.LINEAR,
+                            wrap = ShaderTextureWrap.CLAMP,
+                            audioTextureBridge = audioTextureBridge,
+                            outSize = imageSizeScratch
+                        )
+                        if (bound.uniformLoc >= 0) GLES30.glUniform1i(bound.uniformLoc, nextUnit)
+                        val iw = imageSizeScratch[0]
+                        val ih = imageSizeScratch[1]
+                        if (bound.imgSizeLoc >= 0) GLES30.glUniform2f(bound.imgSizeLoc, iw, ih)
+                        if (bound.imgRectLoc >= 0) GLES30.glUniform4f(bound.imgRectLoc, 0f, 0f, iw, ih)
+                        if (bound.flipLoc >= 0) GLES30.glUniform1i(bound.flipLoc, 0)
+                        nextUnit++
+                    }
+                }
+            }
+        }
+
+        val targets = u.isfTargetUniforms
+        for (i in targets.indices) {
+            if (nextUnit >= 16) break
+            val target = targets[i]
+            val texId = fboPool.readTextureId(target.slotKey)
+            if (texId != 0) {
+                audioTextureBridge.bindExternalTexture(nextUnit, texId, target.filter, target.wrap)
+                val tw = fboPool.bufferWidth(target.slotKey, surfaceWidth).toFloat()
+                val th = fboPool.bufferHeight(target.slotKey, surfaceHeight).toFloat()
+                if (target.samplerLoc >= 0) GLES30.glUniform1i(target.samplerLoc, nextUnit)
+                if (target.imgSizeLoc >= 0) GLES30.glUniform2f(target.imgSizeLoc, tw, th)
+                if (target.imgRectLoc >= 0) GLES30.glUniform4f(target.imgRectLoc, 0f, 0f, tw, th)
+                if (target.flipLoc >= 0) GLES30.glUniform1i(target.flipLoc, 0)
+            } else {
+                audioTextureBridge.bindFallbackTexture(nextUnit)
+                if (target.samplerLoc >= 0) GLES30.glUniform1i(target.samplerLoc, nextUnit)
+                if (target.imgSizeLoc >= 0) GLES30.glUniform2f(target.imgSizeLoc, 1f, 1f)
+                if (target.imgRectLoc >= 0) GLES30.glUniform4f(target.imgRectLoc, 0f, 0f, 1f, 1f)
+                if (target.flipLoc >= 0) GLES30.glUniform1i(target.flipLoc, 0)
+            }
+            nextUnit++
+        }
+
+        return nextUnit
+    }
+
+    private fun presentOffscreenTargetToScreen(slotKey: String) {
+        val texId = fboPool.readTextureId(slotKey)
+        val blit = programManager.getOrCreateBlitProgram() ?: return
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+        GLES30.glViewport(0, 0, surfaceWidth, surfaceHeight)
+        if (texId == 0) {
+            GLES30.glClearColor(0f, 0f, 0f, 1f)
+            GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
+            return
+        }
+        GLES30.glUseProgram(blit.programId)
+        audioTextureBridge.bindExternalTexture(0, texId, ShaderTextureFilter.LINEAR, ShaderTextureWrap.CLAMP)
+        if (blit.texLoc >= 0) GLES30.glUniform1i(blit.texLoc, 0)
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, quadVbo)
+        GLES30.glEnableVertexAttribArray(blit.posAttrLoc)
+        GLES30.glVertexAttribPointer(blit.posAttrLoc, 2, GLES30.GL_FLOAT, false, 16, 0)
+        if (blit.uvAttrLoc >= 0) {
+            GLES30.glEnableVertexAttribArray(blit.uvAttrLoc)
+            GLES30.glVertexAttribPointer(blit.uvAttrLoc, 2, GLES30.GL_FLOAT, false, 16, 8)
+        }
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
+        GLES30.glDisableVertexAttribArray(blit.posAttrLoc)
+        if (blit.uvAttrLoc >= 0) {
+            GLES30.glDisableVertexAttribArray(blit.uvAttrLoc)
+        }
+        audioTextureBridge.unbindAll(1)
     }
 
     private fun bindPassChannels(
@@ -532,6 +741,23 @@ class ShaderSurfaceRenderer(
             calendar.get(Calendar.SECOND)) + calendar.get(Calendar.MILLISECOND) * 0.001f
     }
 
+    private fun bindAuralisAudioUniforms(u: ShaderUniformLocations) {
+        if (u.uBass >= 0) GLES30.glUniform1f(u.uBass, audioSnapshot.bass)
+        if (u.uMid >= 0) GLES30.glUniform1f(u.uMid, audioSnapshot.mid)
+        if (u.uTreble >= 0) GLES30.glUniform1f(u.uTreble, audioSnapshot.treble)
+        if (u.uBassAtt >= 0) GLES30.glUniform1f(u.uBassAtt, audioSnapshot.bassAtt)
+        if (u.uMidAtt >= 0) GLES30.glUniform1f(u.uMidAtt, audioSnapshot.midAtt)
+        if (u.uTrebleAtt >= 0) GLES30.glUniform1f(u.uTrebleAtt, audioSnapshot.trebleAtt)
+        if (u.uRms >= 0) GLES30.glUniform1f(u.uRms, audioSnapshot.rms)
+        if (u.uPeakLeft >= 0) GLES30.glUniform1f(u.uPeakLeft, audioSnapshot.peakLeft)
+        if (u.uPeakRight >= 0) GLES30.glUniform1f(u.uPeakRight, audioSnapshot.peakRight)
+        if (u.uStereoCorrelation >= 0) GLES30.glUniform1f(u.uStereoCorrelation, audioSnapshot.stereoCorrelation)
+        if (u.uAudioActive >= 0) GLES30.glUniform1f(u.uAudioActive, if (audioSnapshot.isActiveSignal) 1.0f else 0.0f)
+        if (u.uAudioSensitivity >= 0) GLES30.glUniform1f(u.uAudioSensitivity, audioSensitivity.coerceIn(0.2f, 2.5f))
+        if (u.uBeatSensitivity >= 0) GLES30.glUniform1f(u.uBeatSensitivity, beatSensitivity.coerceIn(0.2f, 2.5f))
+        if (u.uBrightness >= 0) GLES30.glUniform1f(u.uBrightness, brightness.coerceIn(0.4f, 1.6f))
+    }
+
     private fun bindUniforms(
         u: ShaderUniformLocations,
         passWidth: Float,
@@ -570,20 +796,7 @@ class ShaderSurfaceRenderer(
             GLES30.glUniform3fv(u.iChannelResolution, 4, channelResolution, 0)
         }
 
-        if (u.uBass >= 0) GLES30.glUniform1f(u.uBass, audioSnapshot.bass)
-        if (u.uMid >= 0) GLES30.glUniform1f(u.uMid, audioSnapshot.mid)
-        if (u.uTreble >= 0) GLES30.glUniform1f(u.uTreble, audioSnapshot.treble)
-        if (u.uBassAtt >= 0) GLES30.glUniform1f(u.uBassAtt, audioSnapshot.bassAtt)
-        if (u.uMidAtt >= 0) GLES30.glUniform1f(u.uMidAtt, audioSnapshot.midAtt)
-        if (u.uTrebleAtt >= 0) GLES30.glUniform1f(u.uTrebleAtt, audioSnapshot.trebleAtt)
-        if (u.uRms >= 0) GLES30.glUniform1f(u.uRms, audioSnapshot.rms)
-        if (u.uPeakLeft >= 0) GLES30.glUniform1f(u.uPeakLeft, audioSnapshot.peakLeft)
-        if (u.uPeakRight >= 0) GLES30.glUniform1f(u.uPeakRight, audioSnapshot.peakRight)
-        if (u.uStereoCorrelation >= 0) GLES30.glUniform1f(u.uStereoCorrelation, audioSnapshot.stereoCorrelation)
-        if (u.uAudioActive >= 0) GLES30.glUniform1f(u.uAudioActive, if (audioSnapshot.isActiveSignal) 1.0f else 0.0f)
-        if (u.uAudioSensitivity >= 0) GLES30.glUniform1f(u.uAudioSensitivity, audioSensitivity.coerceIn(0.2f, 2.5f))
-        if (u.uBeatSensitivity >= 0) GLES30.glUniform1f(u.uBeatSensitivity, beatSensitivity.coerceIn(0.2f, 2.5f))
-        if (u.uBrightness >= 0) GLES30.glUniform1f(u.uBrightness, brightness.coerceIn(0.4f, 1.6f))
+        bindAuralisAudioUniforms(u)
     }
 
     private fun dispatchTelemetry(
@@ -595,7 +808,8 @@ class ShaderSurfaceRenderer(
         if (!force && nowMs - lastTelemetryDispatchMs < 60L) return
         lastTelemetryDispatchMs = nowMs
         val passCount = plan?.plan?.executionOrder?.size ?: 1
-        val usesFeedback = plan?.plan?.feedbackPasses?.isNotEmpty() == true
+        val usesFeedback = plan?.plan?.feedbackPasses?.isNotEmpty() == true ||
+            plan?.plan?.feedbackSlotKeys?.isNotEmpty() == true
         val formatName = fboPool.activeBufferFormat().displayName
 
         if (inactive) {

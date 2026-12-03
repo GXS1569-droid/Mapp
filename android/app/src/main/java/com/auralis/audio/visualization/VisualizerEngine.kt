@@ -1,7 +1,9 @@
 package com.auralis.audio.visualization
 
+import com.auralis.audio.domain.model.IsfInputValue
 import com.auralis.audio.domain.model.OscilloscopeSettings
 import com.auralis.audio.domain.model.ShaderDefinition
+import com.auralis.audio.domain.model.ShaderMetadata
 import com.auralis.audio.domain.model.VisualizationEngineMode
 import com.auralis.audio.domain.model.VisualizerQuality
 import com.auralis.audio.domain.model.VisualizerState
@@ -49,8 +51,8 @@ interface AudioSpectrumSink {
 }
 
 /**
- * Contract for Auralis's OpenGL ES 3.0 visualization engine supporting the Shadertoy-compatible
- * GLSL Shader Engine and the Dual-Mode Oscilloscopes (Classic X-T & Stereo XY).
+ * Contract for Auralis's OpenGL ES 3.0 visualization engine supporting Shadertoy-compatible
+ * GLSL, Interactive Shader Format (ISF v2), and Dual-Mode Oscilloscopes (Classic X-T & Stereo XY).
  */
 interface VisualizerEngine : AudioSpectrumSink {
     val visualizerState: StateFlow<VisualizerState>
@@ -66,6 +68,14 @@ interface VisualizerEngine : AudioSpectrumSink {
     suspend fun setEnabled(enabled: Boolean)
     suspend fun setFullScreen(fullScreen: Boolean)
     suspend fun setActiveShader(definition: ShaderDefinition) {}
+    suspend fun restoreModeShaders(
+        shadertoyDefinition: ShaderDefinition,
+        isfDefinition: ShaderDefinition
+    ) {}
+    fun activeShadertoyId(): String = visualizerState.value.activeShaderId
+    suspend fun setIsfInputValues(values: Map<String, IsfInputValue>) {}
+    suspend fun updateAvailableShaders(shaders: List<ShaderMetadata>) {}
+    suspend fun setImportStatusMessage(message: String?) {}
     suspend fun updateSensitivity(audioSensitivity: Float, beatSensitivity: Float)
     suspend fun updateBrightness(brightness: Float)
     suspend fun updateTargetFps(fps: Int)

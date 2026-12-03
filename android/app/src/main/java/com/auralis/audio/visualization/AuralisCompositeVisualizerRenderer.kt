@@ -45,7 +45,8 @@ class AuralisCompositeVisualizerRenderer(
         }
 
         when (currentMode) {
-            VisualizationEngineMode.SHADER_ENGINE -> shaderRenderer.onDrawFrameInternal()
+            VisualizationEngineMode.SHADER_ENGINE,
+            VisualizationEngineMode.ISF_ENGINE -> shaderRenderer.onDrawFrameInternal()
             VisualizationEngineMode.CLASSIC_OSCILLOSCOPE,
             VisualizationEngineMode.STEREO_XY_OSCILLOSCOPE -> {
                 oscilloscopeRenderer.mode = currentMode

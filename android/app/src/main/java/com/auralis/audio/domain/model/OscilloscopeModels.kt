@@ -6,9 +6,14 @@ enum class VisualizationEngineMode(
     val subtitle: String
 ) {
     SHADER_ENGINE(
-        displayName = "Shader Engine (GLSL)",
-        shortLabel = "Shader",
+        displayName = "Shadertoy Shader Engine",
+        shortLabel = "Shadertoy",
         subtitle = "OpenGL ES 3.0 Shadertoy GLSL Engine"
+    ),
+    ISF_ENGINE(
+        displayName = "ISF Shader Engine",
+        shortLabel = "ISF",
+        subtitle = "OpenGL ES 3.0 Interactive Shader Format (ISF v2)"
     ),
     CLASSIC_OSCILLOSCOPE(
         displayName = "Classic Oscilloscope (X-T)",

@@ -10,6 +10,7 @@ import com.auralis.audio.data.repository.AudioSessionRepository
 import com.auralis.audio.data.repository.MusicLibraryRepository
 import com.auralis.audio.data.repository.PresetRepository
 import com.auralis.audio.data.repository.SettingsRepository
+import com.auralis.audio.data.repository.ShaderLibraryRepository
 import com.auralis.audio.dsp.AndroidDspEngine
 import com.auralis.audio.dsp.DspEngine
 import com.auralis.audio.playback.AndroidMedia3PlaybackController
@@ -71,12 +72,17 @@ class AppContainer(context: Context) {
         presetDao = database.presetDao(),
         effectPresetDao = database.effectPresetDao()
     )
+    val shaderLibraryRepository: ShaderLibraryRepository = ShaderLibraryRepository(
+        context = context,
+        localShaderDao = database.localShaderDao()
+    )
     val audioSessionRepository: AudioSessionRepository = AudioSessionRepository(
         playbackController = playbackController,
         dspEngine = dspEngine,
         visualizerEngine = visualizerEngine,
         presetRepository = presetRepository,
-        settingsRepository = settingsRepository
+        settingsRepository = settingsRepository,
+        shaderLibraryRepository = shaderLibraryRepository
     )
 
     init {

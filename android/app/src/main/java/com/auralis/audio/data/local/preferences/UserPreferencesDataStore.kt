@@ -35,7 +35,8 @@ data class PersistedVisualizerSettings(
     val beatSensitivity: Float = 1.0f,
     val visualizationMode: VisualizationEngineMode = VisualizationEngineMode.SHADER_ENGINE,
     val oscilloscopeSettings: OscilloscopeSettings = OscilloscopeSettings(),
-    val activeShaderId: String = "auralis_shader_spectral_horizon"
+    val activeShaderId: String = "auralis_shader_spectral_horizon",
+    val activeIsfShaderId: String = "auralis_isf_pulse_grid"
 )
 
 data class PersistedPlaybackSession(
@@ -72,6 +73,7 @@ class UserPreferencesDataStore(private val context: Context) {
         val VIS_MODE = stringPreferencesKey("vis_mode")
         val OSCILLOSCOPE_SETTINGS = stringPreferencesKey("oscilloscope_settings")
         val VIS_ACTIVE_SHADER_ID = stringPreferencesKey("vis_active_shader_id")
+        val VIS_ACTIVE_ISF_SHADER_ID = stringPreferencesKey("vis_active_isf_shader_id")
 
         // Legacy keys cleaned on write during upgrade from earlier app versions
         val LEGACY_VIS_TRANSITION_SEC = floatPreferencesKey("vis_transition_sec")
@@ -148,7 +150,10 @@ class UserPreferencesDataStore(private val context: Context) {
                     ?: OscilloscopeSettings(),
                 activeShaderId = prefs[Keys.VIS_ACTIVE_SHADER_ID]
                     ?.takeIf { it.isNotBlank() }
-                    ?: "auralis_shader_spectral_horizon"
+                    ?: "auralis_shader_spectral_horizon",
+                activeIsfShaderId = prefs[Keys.VIS_ACTIVE_ISF_SHADER_ID]
+                    ?.takeIf { it.isNotBlank() }
+                    ?: "auralis_isf_pulse_grid"
             )
         }
 
@@ -262,6 +267,7 @@ class UserPreferencesDataStore(private val context: Context) {
             prefs[Keys.VIS_MODE] = settings.visualizationMode.name
             prefs[Keys.OSCILLOSCOPE_SETTINGS] = settings.oscilloscopeSettings.serialize()
             prefs[Keys.VIS_ACTIVE_SHADER_ID] = settings.activeShaderId
+            prefs[Keys.VIS_ACTIVE_ISF_SHADER_ID] = settings.activeIsfShaderId
             prefs.remove(Keys.LEGACY_VIS_TRANSITION_SEC)
             prefs.remove(Keys.LEGACY_VIS_AUTO_SWITCH)
             prefs.remove(Keys.LEGACY_VIS_AUTO_SWITCH_INTERVAL)

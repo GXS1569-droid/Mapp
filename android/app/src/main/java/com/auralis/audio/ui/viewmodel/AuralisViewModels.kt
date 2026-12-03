@@ -25,6 +25,7 @@ import com.auralis.audio.domain.model.EffectPreset
 import com.auralis.audio.domain.model.EqChannelAssignment
 import com.auralis.audio.domain.model.EqualizerState
 import com.auralis.audio.domain.model.EqualizerTopology
+import com.auralis.audio.domain.model.IsfInputValue
 import com.auralis.audio.domain.model.LibrarySortOrder
 import com.auralis.audio.domain.model.LibraryTab
 import com.auralis.audio.domain.model.OnlineArtworkCandidate
@@ -714,7 +715,35 @@ class AuralisMainViewModel(
     }
 
     fun selectShader(shaderId: String) {
-        viewModelScope.launch { audioSessionRepository.selectBuiltInShader(shaderId) }
+        viewModelScope.launch { audioSessionRepository.selectShader(shaderId) }
+    }
+
+    fun updateIsfInputValue(inputName: String, value: IsfInputValue) {
+        viewModelScope.launch { audioSessionRepository.updateIsfInputValue(inputName, value) }
+    }
+
+    fun selectIsfImageUri(inputName: String, uri: Uri) {
+        viewModelScope.launch { audioSessionRepository.selectIsfImageUri(inputName, uri) }
+    }
+
+    fun triggerIsfEvent(inputName: String) {
+        viewModelScope.launch { audioSessionRepository.triggerIsfEvent(inputName) }
+    }
+
+    fun resetIsfInputsToDefaults() {
+        viewModelScope.launch { audioSessionRepository.resetIsfInputsToDefaults() }
+    }
+
+    fun importIsfFromUri(uri: Uri) {
+        viewModelScope.launch { audioSessionRepository.importIsfFromUri(uri) }
+    }
+
+    fun deleteLocalShader(shaderId: String) {
+        viewModelScope.launch { audioSessionRepository.deleteLocalShader(shaderId) }
+    }
+
+    fun clearIsfImportStatus() {
+        viewModelScope.launch { audioSessionRepository.clearIsfImportStatus() }
     }
 
     fun updateOscilloscopeSettings(settings: OscilloscopeSettings) {

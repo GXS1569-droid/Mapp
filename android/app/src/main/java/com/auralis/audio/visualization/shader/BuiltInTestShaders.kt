@@ -21,18 +21,25 @@ object BuiltInTestShaders {
     const val DEFAULT_TEST_SHADER_ID = "auralis_shader_spectral_horizon"
     const val DEFAULT_MULTIPASS_SHADER_ID = "auralis_shader_aurora_echo"
 
-    fun allBuiltInShaders(): List<ShaderDefinition> = listOf(
+    fun allShadertoyShaders(): List<ShaderDefinition> = listOf(
         defaultTestShader(),
         multipassAuroraEchoShader()
     )
 
+    fun allIsfShaders(): List<ShaderDefinition> = BuiltInIsfShaders.allBuiltInShaders()
+
+    fun allBuiltInShaders(): List<ShaderDefinition> =
+        allShadertoyShaders() + allIsfShaders()
+
     fun allBuiltInMetadata(): List<ShaderMetadata> = allBuiltInShaders().map { it.metadata }
 
+    fun findByIdOrNull(id: String?): ShaderDefinition? {
+        if (id.isNullOrBlank()) return null
+        return allBuiltInShaders().firstOrNull { it.metadata.id == id }
+    }
+
     fun findById(id: String?): ShaderDefinition {
-        return when (id) {
-            DEFAULT_MULTIPASS_SHADER_ID -> multipassAuroraEchoShader()
-            else -> defaultTestShader()
-        }
+        return findByIdOrNull(id) ?: defaultTestShader()
     }
 
     fun defaultTestShader(): ShaderDefinition = ShaderDefinition(

@@ -1,13 +1,18 @@
 package com.auralis.audio.visualization.shader
 
 import android.opengl.GLES30
+import com.auralis.audio.domain.model.IsfPassSizeEvaluator
 import com.auralis.audio.domain.model.ShaderBufferFormat
 import com.auralis.audio.domain.model.ShaderFramebufferBudget
 import com.auralis.audio.domain.model.ShaderPassKind
 import com.auralis.audio.domain.model.ShaderPassPlan
+import com.auralis.audio.domain.model.ShaderPassSource
+import com.auralis.audio.domain.model.ShaderTextureFilter
+import com.auralis.audio.domain.model.ShaderTextureWrap
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 /**
  * Pure Kotlin helper tracking framebuffer layout state and format capability decisions without
@@ -31,7 +36,8 @@ internal object ShaderFramebufferPolicy {
 
 /**
  * Manages GLES 3.0 offscreen Framebuffer Objects (FBOs) and ping-pong textures for multipass
- * Shadertoy pipelines (`Buffer A..D`) as well as optional adaptive-resolution Image targets.
+ * Shadertoy pipelines (`Buffer A..D`), ISF `PASSES` named targets (`PERSISTENT` ping-pong or
+ * single-frame targets), and optional adaptive-resolution Image targets.
  *
  * Enforces explicit VRAM budgeting (`<= 64 MiB`), `GL_MAX_TEXTURE_SIZE` clamping, `RGBA16F` -> `RGBA8`
  * completeness fallback, zero per-frame allocations, and safe context-loss cleanup.
@@ -40,7 +46,7 @@ internal object ShaderFramebufferPolicy {
 class ShaderPassFramebufferPool {
 
     private class BufferSlot(
-        val kind: ShaderPassKind,
+        val slotKey: String,
         val width: Int,
         val height: Int,
         val isPingPong: Boolean,
@@ -57,7 +63,7 @@ class ShaderPassFramebufferPool {
         }
     }
 
-    private val slots = LinkedHashMap<ShaderPassKind, BufferSlot>(4)
+    private val slots = LinkedHashMap<String, BufferSlot>(6)
     private val intScratch = IntArray(4)
     private val fboScratch = IntArray(2)
     private val texScratch = IntArray(2)
@@ -86,16 +92,24 @@ class ShaderPassFramebufferPool {
     ): Boolean {
         val safeW = max(1, surfaceWidth)
         val safeH = max(1, surfaceHeight)
-        val offscreenPasses = plan.executionOrder.filter { it.kind.isOffscreenBuffer }
+        val offscreenPasses = plan.executionOrder.filter { it.isOffscreenSlot }
+        val useScaledImageTarget = plan.finalTargetSlotKey == null &&
+            ShaderFramebufferPolicy.shouldUseScaledImageTarget(qualityScale)
 
         val configKey = buildString {
             append(safeW).append('x').append(safeH)
             append('|').append((qualityScale * 100f).roundToInt())
             append('|').append(preferredFormat.name)
+            append('|').append(plan.finalTargetSlotKey.orEmpty())
             for (p in offscreenPasses) {
-                append('|').append(p.kind.name)
+                append('|').append(p.targetSlotKey())
                 append(':').append((p.scaleFactor * 100f).roundToInt())
-                append(':').append(p.kind in plan.feedbackPasses)
+                append(':').append(p.widthExpr.orEmpty())
+                append(':').append(p.heightExpr.orEmpty())
+                append(':').append(p.preferFloatBuffer)
+                append(':').append(p.isfFilter.name)
+                append(':').append(p.isfWrap.name)
+                append(':').append(isPingPongPass(p, plan))
             }
         }
         if (configKey == lastConfigKey && lastAllocationError == null) {
@@ -107,29 +121,39 @@ class ShaderPassFramebufferPool {
 
         probeGpuCapsIfNeeded()
 
-        val initialFormat = ShaderFramebufferPolicy.chooseBufferFormat(
-            preferred = preferredFormat,
-            extensions = glExtensionsCached.orEmpty()
-        )
+        val wantsFloat = offscreenPasses.any { pass ->
+            if (pass.kind == ShaderPassKind.ISF_PASS) pass.preferFloatBuffer
+            else preferredFormat == ShaderBufferFormat.RGBA16F
+        }
+        val initialFormat = if (wantsFloat) {
+            ShaderFramebufferPolicy.chooseBufferFormat(
+                preferred = ShaderBufferFormat.RGBA16F,
+                extensions = glExtensionsCached.orEmpty()
+            )
+        } else {
+            ShaderBufferFormat.RGBA8
+        }
 
         if (offscreenPasses.isNotEmpty()) {
             var allocatedOk = allocateOffscreenSlots(
                 offscreenPasses = offscreenPasses,
-                feedbackPasses = plan.feedbackPasses,
+                plan = plan,
                 surfaceWidth = safeW,
                 surfaceHeight = safeH,
                 qualityScale = qualityScale,
-                format = initialFormat
+                useScaledImageTarget = useScaledImageTarget,
+                globalFormat = initialFormat
             )
             if (!allocatedOk && initialFormat == ShaderBufferFormat.RGBA16F) {
                 releaseOffscreenSlots()
                 allocatedOk = allocateOffscreenSlots(
                     offscreenPasses = offscreenPasses,
-                    feedbackPasses = plan.feedbackPasses,
+                    plan = plan,
                     surfaceWidth = safeW,
                     surfaceHeight = safeH,
                     qualityScale = qualityScale,
-                    format = ShaderBufferFormat.RGBA8
+                    useScaledImageTarget = useScaledImageTarget,
+                    globalFormat = ShaderBufferFormat.RGBA8
                 )
             }
             if (!allocatedOk) {
@@ -142,7 +166,7 @@ class ShaderPassFramebufferPool {
             activeFormat = ShaderBufferFormat.RGBA8
         }
 
-        if (ShaderFramebufferPolicy.shouldUseScaledImageTarget(qualityScale)) {
+        if (useScaledImageTarget) {
             allocateScaledImageTarget(safeW, safeH, qualityScale)
         }
 
@@ -174,28 +198,34 @@ class ShaderPassFramebufferPool {
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
     }
 
-    fun readTextureId(kind: ShaderPassKind): Int {
-        return slots[kind]?.readTexId() ?: 0
+    fun readTextureId(kind: ShaderPassKind): Int = readTextureId(kind.name)
+
+    fun readTextureId(slotKey: String): Int {
+        return slots[slotKey]?.readTexId() ?: 0
     }
 
     fun bufferWidth(kind: ShaderPassKind, surfaceWidth: Int): Int {
         if (kind == ShaderPassKind.IMAGE) {
             return if (imageFboId != 0) imageWidth else max(1, surfaceWidth)
         }
-        return slots[kind]?.width ?: max(1, surfaceWidth)
+        return bufferWidth(kind.name, surfaceWidth)
+    }
+
+    fun bufferWidth(slotKey: String, surfaceWidth: Int): Int {
+        return slots[slotKey]?.width ?: max(1, surfaceWidth)
     }
 
     fun bufferHeight(kind: ShaderPassKind, surfaceHeight: Int): Int {
         if (kind == ShaderPassKind.IMAGE) {
             return if (imageFboId != 0) imageHeight else max(1, surfaceHeight)
         }
-        return slots[kind]?.height ?: max(1, surfaceHeight)
+        return bufferHeight(kind.name, surfaceHeight)
     }
 
-    /**
-     * Binds the render target FBO for [kind], sets its exact GL viewport, and writes `(w, h)` into
-     * [outSize] (`length >= 2`).
-     */
+    fun bufferHeight(slotKey: String, surfaceHeight: Int): Int {
+        return slots[slotKey]?.height ?: max(1, surfaceHeight)
+    }
+
     fun beginPassTarget(
         kind: ShaderPassKind,
         surfaceWidth: Int,
@@ -203,7 +233,7 @@ class ShaderPassFramebufferPool {
         outSize: IntArray
     ) {
         if (kind.isOffscreenBuffer) {
-            val slot = slots[kind]
+            val slot = slots[kind.name]
             if (slot != null && slot.writeFboId() != 0) {
                 GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, slot.writeFboId())
                 GLES30.glViewport(0, 0, slot.width, slot.height)
@@ -212,7 +242,39 @@ class ShaderPassFramebufferPool {
                 return
             }
         }
-        if (kind == ShaderPassKind.IMAGE && imageFboId != 0) {
+        bindImageOrDefaultScreen(kind == ShaderPassKind.IMAGE, surfaceWidth, surfaceHeight, outSize)
+    }
+
+    /**
+     * Binds the render target FBO for [pass] (supports both Shadertoy buffers and named ISF targets),
+     * sets its exact GL viewport, and writes `(w, h)` into [outSize] (`length >= 2`).
+     */
+    fun beginPassTarget(
+        pass: ShaderPassSource,
+        surfaceWidth: Int,
+        surfaceHeight: Int,
+        outSize: IntArray
+    ) {
+        if (pass.isOffscreenSlot) {
+            val slot = slots[pass.targetSlotKey()]
+            if (slot != null && slot.writeFboId() != 0) {
+                GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, slot.writeFboId())
+                GLES30.glViewport(0, 0, slot.width, slot.height)
+                outSize[0] = slot.width
+                outSize[1] = slot.height
+                return
+            }
+        }
+        bindImageOrDefaultScreen(pass.isFinalScreenPass, surfaceWidth, surfaceHeight, outSize)
+    }
+
+    private fun bindImageOrDefaultScreen(
+        canUseScaledImageTarget: Boolean,
+        surfaceWidth: Int,
+        surfaceHeight: Int,
+        outSize: IntArray
+    ) {
+        if (canUseScaledImageTarget && imageFboId != 0) {
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, imageFboId)
             GLES30.glViewport(0, 0, imageWidth, imageHeight)
             outSize[0] = imageWidth
@@ -228,7 +290,11 @@ class ShaderPassFramebufferPool {
     }
 
     fun commitPassWrite(kind: ShaderPassKind) {
-        slots[kind]?.flip()
+        commitPassWrite(kind.name)
+    }
+
+    fun commitPassWrite(slotKey: String) {
+        slots[slotKey]?.flip()
     }
 
     fun presentImageToScreenIfScaled(surfaceWidth: Int, surfaceHeight: Int) {
@@ -265,6 +331,12 @@ class ShaderPassFramebufferPool {
         glExtensionsCached = null
     }
 
+    private fun isPingPongPass(pass: ShaderPassSource, plan: ShaderPassPlan): Boolean {
+        return pass.persistent ||
+            pass.targetSlotKey() in plan.feedbackSlotKeys ||
+            pass.kind in plan.feedbackPasses
+    }
+
     private fun probeGpuCapsIfNeeded() {
         GLES30.glGetIntegerv(GLES30.GL_MAX_TEXTURE_SIZE, intScratch, 0)
         if (intScratch[0] >= 64) {
@@ -276,36 +348,50 @@ class ShaderPassFramebufferPool {
     }
 
     private fun allocateOffscreenSlots(
-        offscreenPasses: List<com.auralis.audio.domain.model.ShaderPassSource>,
-        feedbackPasses: Set<ShaderPassKind>,
+        offscreenPasses: List<ShaderPassSource>,
+        plan: ShaderPassPlan,
         surfaceWidth: Int,
         surfaceHeight: Int,
         qualityScale: Float,
-        format: ShaderBufferFormat
+        useScaledImageTarget: Boolean,
+        globalFormat: ShaderBufferFormat
     ): Boolean {
-        val internalFormat = if (format == ShaderBufferFormat.RGBA16F) GLES30.GL_RGBA16F else GLES30.GL_RGBA8
-        val pixelType = if (format == ShaderBufferFormat.RGBA16F) GLES30.GL_HALF_FLOAT else GLES30.GL_UNSIGNED_BYTE
-
-        // Reserve up to 16 MiB if a scaled image target is also active, keeping total FBO footprint <= 64 MiB
-        val offscreenBudget = if (ShaderFramebufferPolicy.shouldUseScaledImageTarget(qualityScale)) {
+        val offscreenBudget = if (useScaledImageTarget) {
             48L * 1024L * 1024L
         } else {
             ShaderFramebufferBudget.DEFAULT_MAX_BUDGET_BYTES
         }
 
+        val pingPongCount = offscreenPasses.count { isPingPongPass(it, plan) }
+        var highestFormat = ShaderBufferFormat.RGBA8
+
         for (pass in offscreenPasses) {
-            val isPingPong = pass.kind in feedbackPasses
-            val dims = ShaderFramebufferBudget.computeDimensions(
+            val isPingPong = isPingPongPass(pass, plan)
+            val passFormat = if (pass.kind == ShaderPassKind.ISF_PASS && !pass.preferFloatBuffer) {
+                ShaderBufferFormat.RGBA8
+            } else {
+                globalFormat
+            }
+            if (passFormat == ShaderBufferFormat.RGBA16F) {
+                highestFormat = ShaderBufferFormat.RGBA16F
+            }
+
+            val internalFormat = if (passFormat == ShaderBufferFormat.RGBA16F) GLES30.GL_RGBA16F else GLES30.GL_RGBA8
+            val pixelType = if (passFormat == ShaderBufferFormat.RGBA16F) GLES30.GL_HALF_FLOAT else GLES30.GL_UNSIGNED_BYTE
+
+            val dims = computeSlotDimensions(
+                pass = pass,
                 surfaceWidth = surfaceWidth,
                 surfaceHeight = surfaceHeight,
                 qualityScale = qualityScale,
-                passScale = pass.scaleFactor,
-                maxTextureSize = maxTextureSizeCached,
                 activeBufferCount = offscreenPasses.size,
-                pingPongBufferCount = feedbackPasses.size,
-                bytesPerPixel = format.bytesPerPixel,
+                pingPongBufferCount = pingPongCount,
+                bytesPerPixel = passFormat.bytesPerPixel,
                 maxBudgetBytes = offscreenBudget
             )
+
+            val glFilter = if (pass.isfFilter == ShaderTextureFilter.NEAREST) GLES30.GL_NEAREST else GLES30.GL_LINEAR
+            val glWrap = if (pass.isfWrap == ShaderTextureWrap.REPEAT) GLES30.GL_REPEAT else GLES30.GL_CLAMP_TO_EDGE
 
             val surfaceCount = if (isPingPong) 2 else 1
             val fbos = IntArray(2)
@@ -333,10 +419,10 @@ class ShaderPassFramebufferPool {
                     pixelType,
                     null
                 )
-                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
-                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
-                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
-                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, glFilter)
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, glFilter)
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, glWrap)
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, glWrap)
 
                 GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fbos[i])
                 GLES30.glFramebufferTexture2D(
@@ -357,8 +443,9 @@ class ShaderPassFramebufferPool {
                 GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
             }
 
-            slots[pass.kind] = BufferSlot(
-                kind = pass.kind,
+            val key = pass.targetSlotKey()
+            slots[key] = BufferSlot(
+                slotKey = key,
                 width = dims.width,
                 height = dims.height,
                 isPingPong = isPingPong,
@@ -368,8 +455,55 @@ class ShaderPassFramebufferPool {
             )
         }
 
-        activeFormat = format
+        activeFormat = highestFormat
         return true
+    }
+
+    private fun computeSlotDimensions(
+        pass: ShaderPassSource,
+        surfaceWidth: Int,
+        surfaceHeight: Int,
+        qualityScale: Float,
+        activeBufferCount: Int,
+        pingPongBufferCount: Int,
+        bytesPerPixel: Int,
+        maxBudgetBytes: Long
+    ): com.auralis.audio.domain.model.ShaderPassDimensions {
+        if (pass.kind == ShaderPassKind.ISF_PASS && (!pass.widthExpr.isNullOrBlank() || !pass.heightExpr.isNullOrBlank())) {
+            val clampedMaxTex = max(ShaderFramebufferBudget.MIN_DIMENSION_PX, maxTextureSizeCached)
+            val qScale = qualityScale.coerceIn(0.25f, 1.5f)
+            val baseW = IsfPassSizeEvaluator.evaluate(pass.widthExpr, surfaceWidth, surfaceHeight, surfaceWidth)
+            val baseH = IsfPassSizeEvaluator.evaluate(pass.heightExpr, surfaceWidth, surfaceHeight, surfaceHeight)
+            var w = (baseW * qScale).roundToInt().coerceIn(ShaderFramebufferBudget.MIN_DIMENSION_PX, clampedMaxTex)
+            var h = (baseH * qScale).roundToInt().coerceIn(ShaderFramebufferBudget.MIN_DIMENSION_PX, clampedMaxTex)
+            val nonFeedbackCount = max(0, activeBufferCount - pingPongBufferCount)
+            val totalSurfaces = max(1, nonFeedbackCount + pingPongBufferCount * 2)
+            val rawBytes = w.toLong() * h.toLong() * bytesPerPixel.toLong() * totalSurfaces.toLong()
+            var budgetScaled = false
+            if (rawBytes > maxBudgetBytes && maxBudgetBytes > 0L) {
+                val scaleDown = sqrt(maxBudgetBytes.toDouble() / rawBytes.toDouble()).toFloat()
+                w = (w * scaleDown).roundToInt().coerceIn(ShaderFramebufferBudget.MIN_DIMENSION_PX, clampedMaxTex)
+                h = (h * scaleDown).roundToInt().coerceIn(ShaderFramebufferBudget.MIN_DIMENSION_PX, clampedMaxTex)
+                budgetScaled = true
+            }
+            return com.auralis.audio.domain.model.ShaderPassDimensions(
+                width = w,
+                height = h,
+                estimatedMemoryBytes = w.toLong() * h.toLong() * bytesPerPixel.toLong() * totalSurfaces.toLong(),
+                wasBudgetScaled = budgetScaled
+            )
+        }
+        return ShaderFramebufferBudget.computeDimensions(
+            surfaceWidth = surfaceWidth,
+            surfaceHeight = surfaceHeight,
+            qualityScale = qualityScale,
+            passScale = pass.scaleFactor,
+            maxTextureSize = maxTextureSizeCached,
+            activeBufferCount = activeBufferCount,
+            pingPongBufferCount = pingPongBufferCount,
+            bytesPerPixel = bytesPerPixel,
+            maxBudgetBytes = maxBudgetBytes
+        )
     }
 
     private fun allocateScaledImageTarget(

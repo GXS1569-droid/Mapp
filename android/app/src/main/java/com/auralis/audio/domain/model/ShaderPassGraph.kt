@@ -15,10 +15,13 @@ data class ShaderPassPlan(
     val executionOrder: List<ShaderPassSource>,
     val feedbackPasses: Set<ShaderPassKind>,
     val referencedBuffers: Set<ShaderPassKind>,
-    val diagnostics: List<ShaderDiagnostic>
+    val diagnostics: List<ShaderDiagnostic>,
+    val feedbackSlotKeys: Set<String> = emptySet(),
+    val referencedSlotKeys: Set<String> = emptySet(),
+    val finalTargetSlotKey: String? = null
 ) {
     val hasMultipassBuffers: Boolean
-        get() = executionOrder.any { it.kind.isOffscreenBuffer }
+        get() = executionOrder.any { it.isOffscreenSlot }
 }
 
 data class ShaderPassDimensions(
@@ -40,6 +43,10 @@ object ShaderPassGraphBuilder {
     )
 
     fun build(definition: ShaderDefinition): ShaderPassPlan {
+        if (definition.metadata.format == ShaderFormat.ISF_GLSL) {
+            return buildIsfPlan(definition)
+        }
+
         val passes = definition.effectivePasses()
         val diagnostics = mutableListOf<ShaderDiagnostic>()
 
@@ -198,8 +205,127 @@ object ShaderPassGraphBuilder {
             executionOrder = if (sortedPasses.size == passMap.size) sortedPasses else emptyList(),
             feedbackPasses = feedbackPasses,
             referencedBuffers = referencedBuffers,
-            diagnostics = diagnostics
+            diagnostics = diagnostics,
+            feedbackSlotKeys = feedbackPasses.mapTo(LinkedHashSet()) { it.name },
+            referencedSlotKeys = referencedBuffers.mapTo(LinkedHashSet()) { it.name },
+            finalTargetSlotKey = null
         )
+    }
+
+    private fun buildIsfPlan(definition: ShaderDefinition): ShaderPassPlan {
+        val doc = definition.resolvedIsfDocument()
+            ?: return ShaderPassPlan(
+                isValid = false,
+                executionOrder = emptyList(),
+                feedbackPasses = emptySet(),
+                referencedBuffers = emptySet(),
+                diagnostics = listOf(ShaderDiagnostic("ISF_META", message = "Missing ISF document."))
+            )
+
+        val diagnostics = doc.diagnostics.toMutableList()
+        val passes = definition.effectivePasses()
+        if (passes.isEmpty()) {
+            diagnostics += ShaderDiagnostic(
+                stage = "ISF_PASS",
+                message = "ISF shader contains no executable passes.",
+                passKind = ShaderPassKind.ISF_PASS
+            )
+            return ShaderPassPlan(
+                isValid = false,
+                executionOrder = emptyList(),
+                feedbackPasses = emptySet(),
+                referencedBuffers = emptySet(),
+                diagnostics = diagnostics
+            )
+        }
+
+        val feedbackPasses = LinkedHashSet<ShaderPassKind>()
+        val referencedBuffers = LinkedHashSet<ShaderPassKind>()
+        val feedbackSlotKeys = LinkedHashSet<String>()
+        val referencedSlotKeys = LinkedHashSet<String>()
+        val seenTargets = HashSet<String>()
+        val targetIndexByName = HashMap<String, Int>()
+        val persistentTargets = HashSet<String>()
+
+        for (pass in passes) {
+            val target = pass.targetName
+            if (!target.isNullOrBlank()) {
+                if (!seenTargets.add(target)) {
+                    diagnostics += ShaderDiagnostic(
+                        stage = "ISF_PASS",
+                        message = "Duplicate ISF target '$target' across passes.",
+                        isError = true,
+                        passKind = ShaderPassKind.ISF_PASS
+                    )
+                }
+                targetIndexByName[target] = pass.passIndex
+                val slotKey = pass.targetSlotKey()
+                referencedBuffers += ShaderPassKind.ISF_PASS
+                referencedSlotKeys += slotKey
+                if (pass.persistent) {
+                    persistentTargets += target
+                    feedbackPasses += ShaderPassKind.ISF_PASS
+                    feedbackSlotKeys += slotKey
+                }
+            }
+        }
+
+        // Validate explicit PASSINDEX == k branches for forward/self reads of non-persistent targets
+        val strippedBody = ShaderSourceValidator.stripCommentsAndStrings(doc.glslBody)
+        for ((passIdx, pass) in passes.withIndex()) {
+            val branchBody = extractPassIndexBranchBody(strippedBody, pass.passIndex)
+            if (branchBody != null) {
+                for ((targetName, producerOrder) in targetIndexByName) {
+                    val producerIdx = passes.indexOfFirst { it.targetName == targetName }.takeIf { it >= 0 } ?: producerOrder
+                    val readsTarget = Regex("""\b${Regex.escape(targetName)}\b""").containsMatchIn(branchBody)
+                    if (readsTarget && producerIdx >= passIdx && targetName !in persistentTargets) {
+                        val relation = if (producerIdx == passIdx) "itself" else "a later pass ($producerIdx)"
+                        diagnostics += ShaderDiagnostic(
+                            stage = "ISF_PASS",
+                            message = "Pass ${pass.passIndex} reads target '$targetName' from $relation without PERSISTENT=true.",
+                            isError = false,
+                            passKind = ShaderPassKind.ISF_PASS
+                        )
+                    }
+                }
+            }
+        }
+
+        val finalTargetSlotKey = passes.lastOrNull()
+            ?.takeIf { it.isOffscreenSlot }
+            ?.targetSlotKey()
+
+        val hasErrors = diagnostics.any { it.isError }
+        return ShaderPassPlan(
+            isValid = !hasErrors,
+            executionOrder = if (hasErrors) emptyList() else passes,
+            feedbackPasses = feedbackPasses,
+            referencedBuffers = referencedBuffers,
+            diagnostics = diagnostics,
+            feedbackSlotKeys = feedbackSlotKeys,
+            referencedSlotKeys = referencedSlotKeys,
+            finalTargetSlotKey = finalTargetSlotKey
+        )
+    }
+
+    private fun extractPassIndexBranchBody(strippedBody: String, passIndex: Int): String? {
+        val pattern = Regex("""\bif\s*\(\s*(?:PASSINDEX\s*==\s*$passIndex|$passIndex\s*==\s*PASSINDEX)\s*\)\s*\{""")
+        val match = pattern.find(strippedBody) ?: return null
+        val openBraceIdx = match.range.last
+        var depth = 1
+        var i = openBraceIdx + 1
+        while (i < strippedBody.length && depth > 0) {
+            when (strippedBody[i]) {
+                '{' -> depth++
+                '}' -> depth--
+            }
+            i++
+        }
+        return if (depth == 0) {
+            strippedBody.substring(openBraceIdx + 1, i - 1)
+        } else {
+            null
+        }
     }
 
     private fun findCyclePath(
