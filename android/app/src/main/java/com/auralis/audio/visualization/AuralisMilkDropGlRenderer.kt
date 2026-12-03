@@ -31,7 +31,8 @@ class AuralisMilkDropGlRenderer(
     private val spectrumAnalyzer: AudioSpectrumAnalyzer,
     private val onTelemetryUpdate: (fps: Int, bass: Float, mid: Float, treb: Float, rms: Float) -> Unit,
     private val onEngineError: (String?) -> Unit,
-    private val shaderLoader: MilkDropShaderLoader = MilkDropShaderLoader()
+    private val shaderLoader: MilkDropShaderLoader = MilkDropShaderLoader(),
+    private val textureManager: MilkDropTextureManager = MilkDropTextureManager()
 ) : GLSurfaceView.Renderer {
 
     @Volatile
@@ -262,10 +263,10 @@ class AuralisMilkDropGlRenderer(
         warpMeshVbo = 0
         warpMeshEbo = 0
         lastShaderError = null
+        textureManager.onGlContextLost()
 
-        val maxTex = IntArray(1)
-        GLES30.glGetIntegerv(GLES30.GL_MAX_TEXTURE_SIZE, maxTex, 0)
-        maxTextureSize = maxTex[0].coerceIn(512, 4096)
+        val texCaps = TextureCapabilityInfo.detectFromCurrentGlContext()
+        maxTextureSize = texCaps.max2dTextureSize.coerceIn(512, 4096)
 
         // Load optional GLSL shader assets on the GL thread; never compile or link on the UI thread.
         val shaderBundle = runCatching { shaderLoader.loadBundle(targetGlEsMajorVersion = 3) }
@@ -346,6 +347,12 @@ class AuralisMilkDropGlRenderer(
         GLES30.glDisable(GLES30.GL_DEPTH_TEST)
         GLES30.glEnable(GLES30.GL_BLEND)
         GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+
+        // Initialize MilkDrop texture registry, procedural noise, samplers & neutral fallback on GL thread
+        runCatching {
+            textureManager.onGlContextReady(capabilities = texCaps)
+            textureManager.preparePresetTextures(currentPreset)
+        }
         onEngineError(null)
     }
 
@@ -456,6 +463,7 @@ class AuralisMilkDropGlRenderer(
             }
             currentPreset = incoming
             evaluator.reset(incoming)
+            runCatching { textureManager.preparePresetTextures(incoming) }
         }
 
         ensureFbosAllocated()
@@ -583,6 +591,7 @@ class AuralisMilkDropGlRenderer(
         GLES30.glDisable(GLES30.GL_BLEND)
 
         GLES30.glUseProgram(warpProgram)
+        textureManager.bindPreparedTextures(mainFeedbackTexId = fboTexIds[readIndex])
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, fboTexIds[readIndex])
         val wrapMode = if (currentPreset.texWrap) GLES30.GL_MIRRORED_REPEAT else GLES30.GL_CLAMP_TO_EDGE
@@ -854,6 +863,7 @@ class AuralisMilkDropGlRenderer(
         GLES30.glDisable(GLES30.GL_BLEND)
         GLES30.glUseProgram(compositeProgram)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glBindSampler(0, 0)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, fboTexIds[writeIndex])
 
         val hints = currentPreset.shaderHints
@@ -1257,6 +1267,7 @@ class AuralisMilkDropGlRenderer(
     }
 
     private fun releaseGlResources() {
+        textureManager.releaseGlResources()
         deleteFbos()
         val bufs = intArrayOf(quadVbo, warpMeshVbo, warpMeshEbo)
         GLES30.glDeleteBuffers(3, bufs, 0)

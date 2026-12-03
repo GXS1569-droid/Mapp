@@ -68,7 +68,8 @@ class AuralisMilkDropEngine(
                 )
             }
         },
-        shaderLoader = MilkDropShaderLoader(context)
+        shaderLoader = MilkDropShaderLoader(context),
+        textureManager = MilkDropTextureManager(context)
     )
 
     override fun submitPcmFrames(interleavedSamples: ShortArray, sampleRateHz: Int, channelCount: Int) {

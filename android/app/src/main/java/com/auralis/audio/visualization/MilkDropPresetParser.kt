@@ -22,6 +22,35 @@ data class MilkDropShaderCompositeHints(
     val swizzleBgr: Boolean = false
 )
 
+enum class MilkDropTextureFilter {
+    POINT,
+    LINEAR
+}
+
+enum class MilkDropTextureWrap {
+    WRAP,
+    CLAMP
+}
+
+enum class MilkDropSamplerCategory {
+    MAIN_FEEDBACK,
+    BLUR_PYRAMID,
+    NOISE_2D,
+    NOISE_3D_VOLUME,
+    EXTERNAL_TEXTURE
+}
+
+data class MilkDropSamplerRef(
+    val samplerSymbol: String,
+    val rawName: String,
+    val resolvedName: String,
+    val prefix: String?,
+    val filter: MilkDropTextureFilter,
+    val wrap: MilkDropTextureWrap,
+    val category: MilkDropSamplerCategory,
+    val hasExplicitSamplingPrefix: Boolean
+)
+
 object MilkDropCollectionSplitter {
     private val beginRegex = Regex("""^=+\s*BEGIN\s+PRESET:\s*(.+?)\s*=+$""", RegexOption.IGNORE_CASE)
     private val endRegex = Regex("""^=+\s*END\s+PRESET:\s*(.+?)\s*=+$""", RegexOption.IGNORE_CASE)
@@ -232,6 +261,8 @@ data class ParsedMilkDropPreset(
     val hasHlslShaders: Boolean = false,
     val hasPerPixelEquations: Boolean = false,
     val shaderHints: MilkDropShaderCompositeHints = MilkDropShaderCompositeHints(),
+    val samplerRefs: List<MilkDropSamplerRef> = emptyList(),
+    val externalTextureRefs: List<String> = emptyList(),
     val missingTextureRefs: List<String> = emptyList(),
     val supportedFeatures: List<String> = emptyList(),
     val partialFeatures: List<String> = emptyList(),
@@ -242,11 +273,73 @@ data class ParsedMilkDropPreset(
 
 object MilkDropPresetParser {
 
+    val BUNDLED_TEXTURE_NAMES: Set<String> = setOf("cells", "clouds")
+
+    private val MAIN_NAMES: Set<String> = setOf("main")
+    private val BLUR_NAMES: Set<String> = setOf("blur1", "blur2", "blur3")
+    private val NOISE_2D_NAMES: Set<String> = setOf("noise_lq", "noise_lq_lite", "noise_mq", "noise_hq")
+    private val NOISE_3D_NAMES: Set<String> = setOf("noisevol_lq", "noisevol_hq")
+
     private val waveEqRegex = Regex("""^wave_([0-3])_(init|per_frame|per_point)_?(\d+)$""")
     private val shapeEqRegex = Regex("""^shape_([0-3])_(init|per_frame)_?(\d+)$""")
-    private val samplerRegex = Regex("""sampler_([A-Za-z0-9_]+)""")
+    private val samplerRegex = Regex("""\bsampler_([A-Za-z0-9_]+)""")
     private val blurRegex = Regex("""GetBlur[123]\s*\(""", RegexOption.IGNORE_CASE)
     private val mvAlphaAssignRegex = Regex("""\bmv_a\s*=""")
+
+    /**
+     * Parses a MilkDrop sampler suffix (the part after `sampler_`) or full `sampler_*` symbol,
+     * stripping `pw_`, `pc_`, `fw_`, `fc_` sampling prefixes case-insensitively and preserving
+     * filtering/wrapping modes.
+     */
+    fun parseSamplerReference(rawToken: String): MilkDropSamplerRef {
+        val trimmed = rawToken.trim()
+        val withoutSampler = if (trimmed.startsWith("sampler_", ignoreCase = true)) {
+            trimmed.substring(8)
+        } else {
+            trimmed
+        }
+        val cleaned = withoutSampler.ifEmpty { "main" }
+        val lower = cleaned.lowercase()
+        val prefix = when {
+            lower.startsWith("pw_") && lower.length > 3 -> "pw"
+            lower.startsWith("pc_") && lower.length > 3 -> "pc"
+            lower.startsWith("fw_") && lower.length > 3 -> "fw"
+            lower.startsWith("fc_") && lower.length > 3 -> "fc"
+            else -> null
+        }
+        val resolvedName = if (prefix != null) lower.substring(3) else lower
+        val category = when (resolvedName) {
+            in MAIN_NAMES -> MilkDropSamplerCategory.MAIN_FEEDBACK
+            in BLUR_NAMES -> MilkDropSamplerCategory.BLUR_PYRAMID
+            in NOISE_2D_NAMES -> MilkDropSamplerCategory.NOISE_2D
+            in NOISE_3D_NAMES -> MilkDropSamplerCategory.NOISE_3D_VOLUME
+            else -> MilkDropSamplerCategory.EXTERNAL_TEXTURE
+        }
+        val filter = when (prefix) {
+            "pw", "pc" -> MilkDropTextureFilter.POINT
+            "fw", "fc" -> MilkDropTextureFilter.LINEAR
+            else -> MilkDropTextureFilter.LINEAR
+        }
+        val wrap = when (prefix) {
+            "pw", "fw" -> MilkDropTextureWrap.WRAP
+            "pc", "fc" -> MilkDropTextureWrap.CLAMP
+            else -> if (category == MilkDropSamplerCategory.BLUR_PYRAMID) {
+                MilkDropTextureWrap.CLAMP
+            } else {
+                MilkDropTextureWrap.WRAP
+            }
+        }
+        return MilkDropSamplerRef(
+            samplerSymbol = "sampler_$cleaned",
+            rawName = cleaned,
+            resolvedName = resolvedName,
+            prefix = prefix,
+            filter = filter,
+            wrap = wrap,
+            category = category,
+            hasExplicitSamplingPrefix = prefix != null
+        )
+    }
 
     private fun parseFloatFlex(raw: String?, def: Float): Float {
         if (raw == null) return def
@@ -276,7 +369,8 @@ object MilkDropPresetParser {
     fun parse(
         rawContent: String,
         fallbackName: String = "Imported Preset",
-        fallbackAuthor: String = "Unknown"
+        fallbackAuthor: String = "Unknown",
+        availableTextureNames: Set<String> = BUNDLED_TEXTURE_NAMES
     ): ParsedMilkDropPreset? {
         val stripped = rawContent.removePrefix("\uFEFF")
         if (stripped.isBlank()) return null
@@ -313,7 +407,10 @@ object MilkDropPresetParser {
         val shapeInitEq = Array(4) { mutableListOf<Pair<Int, String>>() }
         val shapeFrameEq = Array(4) { mutableListOf<Pair<Int, String>>() }
 
-        val textureRefs = mutableSetOf<String>()
+        val normalizedAvailableTextures = availableTextureNames.mapTo(HashSet()) { it.lowercase() }
+        val samplerRefsByKey = LinkedHashMap<String, MilkDropSamplerRef>()
+        val externalTextureRefs = linkedSetOf<String>()
+        val missingTextureRefs = linkedSetOf<String>()
         val shaderBuiltinRefs = mutableSetOf<String>()
 
         for (line in lines) {
@@ -344,12 +441,26 @@ object MilkDropPresetParser {
                 lower.startsWith("warp_") -> {
                     val idx = lower.removePrefix("warp_").toIntOrNull() ?: warpLines.size
                     if (value.isNotEmpty()) warpLines.add(idx to value)
-                    inspectShaderLine(value, textureRefs, shaderBuiltinRefs)
+                    inspectShaderLine(
+                        value = value,
+                        availableTextureNames = normalizedAvailableTextures,
+                        samplerRefsByKey = samplerRefsByKey,
+                        externalTextureRefs = externalTextureRefs,
+                        missingTextureRefs = missingTextureRefs,
+                        shaderBuiltinRefs = shaderBuiltinRefs
+                    )
                 }
                 lower.startsWith("comp_") -> {
                     val idx = lower.removePrefix("comp_").toIntOrNull() ?: compLines.size
                     if (value.isNotEmpty()) compLines.add(idx to value)
-                    inspectShaderLine(value, textureRefs, shaderBuiltinRefs)
+                    inspectShaderLine(
+                        value = value,
+                        availableTextureNames = normalizedAvailableTextures,
+                        samplerRefsByKey = samplerRefsByKey,
+                        externalTextureRefs = externalTextureRefs,
+                        missingTextureRefs = missingTextureRefs,
+                        shaderBuiltinRefs = shaderBuiltinRefs
+                    )
                 }
                 waveMatch != null -> {
                     val wIdx = waveMatch.groupValues[1].toInt()
@@ -553,10 +664,10 @@ object MilkDropPresetParser {
             unsupportedFeatures.add("Full multi-pass HLSL blur pyramid (GetBlur1/GetBlur2/GetBlur3)")
         }
         if ("sampler_noise" in shaderBuiltinRefs) {
-            unsupportedFeatures.add("HLSL noise samplers (sampler_noise_lq/mq/hq) omitted in GLSL fallback")
+            unsupportedFeatures.add("HLSL noise samplers prepared in texture registry; pending custom HLSL shader execution")
         }
-        if (textureRefs.isNotEmpty()) {
-            unsupportedFeatures.add("External preset textures (${textureRefs.joinToString()})")
+        if (missingTextureRefs.isNotEmpty()) {
+            unsupportedFeatures.add("Missing external preset textures (${missingTextureRefs.joinToString()})")
         }
 
         val notes = partialFeatures + unsupportedFeatures
@@ -641,7 +752,9 @@ object MilkDropPresetParser {
             hasHlslShaders = sortedWarp.isNotEmpty() || sortedComp.isNotEmpty(),
             hasPerPixelEquations = sortedPixel.isNotEmpty(),
             shaderHints = shaderHints,
-            missingTextureRefs = textureRefs.toList(),
+            samplerRefs = samplerRefsByKey.values.toList(),
+            externalTextureRefs = externalTextureRefs.toList(),
+            missingTextureRefs = missingTextureRefs.toList(),
             supportedFeatures = supportedFeatures,
             partialFeatures = partialFeatures,
             unsupportedFeatures = unsupportedFeatures,
@@ -701,18 +814,39 @@ object MilkDropPresetParser {
 
     private fun inspectShaderLine(
         value: String,
-        textureRefs: MutableSet<String>,
+        availableTextureNames: Set<String>,
+        samplerRefsByKey: MutableMap<String, MilkDropSamplerRef>,
+        externalTextureRefs: MutableSet<String>,
+        missingTextureRefs: MutableSet<String>,
         shaderBuiltinRefs: MutableSet<String>
     ) {
-        if (blurRegex.containsMatchIn(value)) {
+        val uncommented = value.removePrefix("`").substringBefore("//")
+        if (uncommented.isBlank()) return
+
+        if (blurRegex.containsMatchIn(uncommented)) {
             shaderBuiltinRefs.add("GetBlur")
         }
-        for (match in samplerRegex.findAll(value)) {
-            val texName = match.groupValues[1]
-            if (texName.startsWith("noise_")) {
-                shaderBuiltinRefs.add("sampler_noise")
-            } else if (texName !in setOf("main", "fc_main", "pw_main", "pc_main")) {
-                textureRefs.add(texName)
+        for (match in samplerRegex.findAll(uncommented)) {
+            val rawSuffix = match.groupValues[1]
+            val ref = parseSamplerReference(rawSuffix)
+            val dedupeKey = "${ref.prefix.orEmpty()}_${ref.resolvedName}"
+            samplerRefsByKey.putIfAbsent(dedupeKey, ref)
+
+            when (ref.category) {
+                MilkDropSamplerCategory.MAIN_FEEDBACK -> Unit
+                MilkDropSamplerCategory.BLUR_PYRAMID -> {
+                    shaderBuiltinRefs.add("GetBlur")
+                }
+                MilkDropSamplerCategory.NOISE_2D,
+                MilkDropSamplerCategory.NOISE_3D_VOLUME -> {
+                    shaderBuiltinRefs.add("sampler_noise")
+                }
+                MilkDropSamplerCategory.EXTERNAL_TEXTURE -> {
+                    externalTextureRefs.add(ref.resolvedName)
+                    if (ref.resolvedName !in availableTextureNames) {
+                        missingTextureRefs.add(ref.resolvedName)
+                    }
+                }
             }
         }
     }
