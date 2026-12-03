@@ -131,9 +131,14 @@ class ShaderLibraryTest {
             assertTrue(entries.all { it.origin == ShaderOrigin.BUILT_IN && !it.supportsDeletion && it.isAvailable })
             assertTrue(entries.any { it.format == ShaderFormat.SHADERTOY_GLSL && it.id == BuiltInTestShaders.DEFAULT_TEST_SHADER_ID })
             assertTrue(entries.any { it.format == ShaderFormat.SHADERTOY_GLSL && it.id == BuiltInTestShaders.DEFAULT_MULTIPASS_SHADER_ID })
-            assertTrue(entries.any { it.format == ShaderFormat.ISF_GLSL && it.id == BuiltInIsfShaders.PULSE_GRID_ID })
-            assertTrue(entries.any { it.format == ShaderFormat.ISF_GLSL && it.id == BuiltInIsfShaders.SPECTRUM_MATRIX_ID })
-            assertTrue(entries.any { it.format == ShaderFormat.ISF_GLSL && it.id == BuiltInIsfShaders.FEEDBACK_TRAILS_ID })
+            // Three built-in ISF shaders: Pulse Grid, Feedback Echo Trails, and Chromatic Image Warp
+            assertTrue(entries.any { it.format == ShaderFormat.ISF_GLSL && it.id == BuiltInIsfShaders.DEFAULT_ISF_SHADER_ID })
+            assertTrue(entries.any { it.format == ShaderFormat.ISF_GLSL && it.id == BuiltInIsfShaders.MULTIPASS_ISF_SHADER_ID })
+            assertTrue(entries.any {
+                it.format == ShaderFormat.ISF_GLSL &&
+                    it.id == BuiltInIsfShaders.IMAGE_ISF_SHADER_ID &&
+                    it.name == "Chromatic Image Warp (ISF)"
+            })
         }
     }
 
