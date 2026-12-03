@@ -242,7 +242,7 @@ void main() {
 }
 """
 
-    private const val FEEDBACK_TRAILS_ISF_SOURCE = """/*{
+    private val FEEDBACK_TRAILS_ISF_SOURCE = """/*{
     "ISF_VERSION": "2.0",
     "DESCRIPTION": "Multipass ISF v2 visualizer using a persistent floating-point feedback buffer with dynamic vortex advection, event burst injection, and screen bloom compositing.",
     "CATEGORIES": ["Multipass", "Feedback", "Audio Reactive", "Auralis"],
@@ -251,8 +251,8 @@ void main() {
         {
             "TARGET": "trailBuffer",
             "PERSISTENT": true,
-            "WIDTH": "$WIDTH*0.75",
-            "HEIGHT": "$HEIGHT*0.75",
+            "WIDTH": "${'$'}WIDTH*0.75",
+            "HEIGHT": "${'$'}HEIGHT*0.75",
             "FLOAT": true,
             "FILTER": "LINEAR",
             "WRAP": "CLAMP"
