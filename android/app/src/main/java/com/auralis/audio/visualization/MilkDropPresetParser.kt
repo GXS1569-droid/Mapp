@@ -171,6 +171,9 @@ data class ParsedCustomShape(
     val numInst: Int = 1,
     val radius: Float,
     val ang: Float = 0f,
+    val texAng: Float = 0f,
+    val texZoom: Float = 1.0f,
+    val textureRef: String? = null,
     val x: Float,
     val y: Float,
     val r: Float,
@@ -518,6 +521,21 @@ object MilkDropPresetParser {
         val customShapes = (0..3).mapNotNull { idx ->
             val enabled = parseBoolFlex(scalars["shapecode_${idx}_enabled"], false)
             if (!enabled) return@mapNotNull null
+            val rawTexRef = (
+                scalars["shapecode_${idx}_texture"]
+                    ?: scalars["shapecode_${idx}_image"]
+                    ?: scalars["shapecode_${idx}_tex"]
+                )?.trim()?.takeIf { it.isNotEmpty() }
+            if (rawTexRef != null) {
+                inspectShapeTextureRef(
+                    rawTextureRef = rawTexRef,
+                    availableTextureNames = normalizedAvailableTextures,
+                    samplerRefsByKey = samplerRefsByKey,
+                    externalTextureRefs = externalTextureRefs,
+                    missingTextureRefs = missingTextureRefs,
+                    shaderBuiltinRefs = shaderBuiltinRefs
+                )
+            }
             ParsedCustomShape(
                 index = idx,
                 enabled = true,
@@ -528,6 +546,9 @@ object MilkDropPresetParser {
                 numInst = parseIntFlex(scalars["shapecode_${idx}_num_inst"], 1).coerceIn(1, 128),
                 radius = parseFloatFlex(scalars["shapecode_${idx}_rad"], 0.1f),
                 ang = parseFloatFlex(scalars["shapecode_${idx}_ang"], 0f),
+                texAng = parseFloatFlex(scalars["shapecode_${idx}_tex_ang"], 0f),
+                texZoom = parseFloatFlex(scalars["shapecode_${idx}_tex_zoom"], 1.0f),
+                textureRef = rawTexRef,
                 x = parseFloatFlex(scalars["shapecode_${idx}_x"], 0.5f),
                 y = parseFloatFlex(scalars["shapecode_${idx}_y"], 0.5f),
                 r = parseFloatFlex(scalars["shapecode_${idx}_r"], 1.0f),
@@ -593,7 +614,6 @@ object MilkDropPresetParser {
         val ibAlpha = parseFloatFlex(scalars["ib_a"], 0f)
 
         val usesMotionVectors = mvAlpha > 0.001f || sortedFrame.any { mvAlphaAssignRegex.containsMatchIn(it.lowercase()) }
-        val hasTexturedShapes = customShapes.any { it.textured }
         val hasCustomWaveEq = customWaves.any {
             it.initEquations.isNotEmpty() || it.perFrameEquations.isNotEmpty() || it.perPointEquations.isNotEmpty()
         }
@@ -625,9 +645,13 @@ object MilkDropPresetParser {
             )
         }
         if (customShapes.isNotEmpty()) {
+            val texturedCount = customShapes.count { it.textured }
             supportedFeatures.add(
                 "Custom shapes (${customShapes.size} active${if (hasCustomShapeEq) " with init/per-frame EEL" else ""})"
             )
+            if (texturedCount > 0) {
+                supportedFeatures.add("Textured custom shapes ($texturedCount textured with tex_ang/tex_zoom)")
+            }
         }
         if (videoEchoAlpha > 0.001f) {
             supportedFeatures.add("Video echo overlay (alpha=${String.format("%.2f", videoEchoAlpha)}, orientation=$videoEchoOrientation)")
@@ -655,13 +679,13 @@ object MilkDropPresetParser {
         if (sortedComp.isNotEmpty()) {
             partialFeatures.add("HLSL comp_ PS2 shader (${sortedComp.size} lines) -> composite shader fallback")
         }
-        if (hasTexturedShapes) {
-            partialFeatures.add("Textured custom shapes (shapecode_textured=1) -> untextured gradient fill/outline fallback")
-        }
 
         val unsupportedFeatures = mutableListOf<String>()
         if ("GetBlur" in shaderBuiltinRefs) {
             unsupportedFeatures.add("Full multi-pass HLSL blur pyramid (GetBlur1/GetBlur2/GetBlur3)")
+        }
+        if ("shape_3d" in shaderBuiltinRefs) {
+            unsupportedFeatures.add("3D volume textures on 2D custom shapes -> neutral fallback")
         }
         if ("sampler_noise" in shaderBuiltinRefs) {
             unsupportedFeatures.add("HLSL noise samplers prepared in texture registry; pending custom HLSL shader execution")
@@ -846,6 +870,44 @@ object MilkDropPresetParser {
                     if (ref.resolvedName !in availableTextureNames) {
                         missingTextureRefs.add(ref.resolvedName)
                     }
+                }
+            }
+        }
+    }
+
+    private fun inspectShapeTextureRef(
+        rawTextureRef: String,
+        availableTextureNames: Set<String>,
+        samplerRefsByKey: MutableMap<String, MilkDropSamplerRef>,
+        externalTextureRefs: MutableSet<String>,
+        missingTextureRefs: MutableSet<String>,
+        shaderBuiltinRefs: MutableSet<String>
+    ) {
+        val trimmed = rawTextureRef.trim()
+        if (trimmed.isEmpty()) return
+        if (trimmed.contains("..") || trimmed.contains('\\') || trimmed.startsWith('.')) {
+            missingTextureRefs.add(trimmed)
+            return
+        }
+        val ref = parseSamplerReference(trimmed)
+        val dedupeKey = "${ref.prefix.orEmpty()}_${ref.resolvedName}"
+        samplerRefsByKey.putIfAbsent(dedupeKey, ref)
+
+        when (ref.category) {
+            MilkDropSamplerCategory.MAIN_FEEDBACK,
+            MilkDropSamplerCategory.NOISE_2D -> Unit
+            MilkDropSamplerCategory.BLUR_PYRAMID -> {
+                shaderBuiltinRefs.add("GetBlur")
+            }
+            MilkDropSamplerCategory.NOISE_3D_VOLUME -> {
+                shaderBuiltinRefs.add("shape_3d")
+            }
+            MilkDropSamplerCategory.EXTERNAL_TEXTURE -> {
+                val baseName = ref.resolvedName.substringBeforeLast('.')
+                val displayName = if (baseName.isNotEmpty() && ref.resolvedName.contains('.')) baseName else ref.resolvedName
+                externalTextureRefs.add(displayName)
+                if (ref.resolvedName !in availableTextureNames && displayName !in availableTextureNames) {
+                    missingTextureRefs.add(displayName)
                 }
             }
         }

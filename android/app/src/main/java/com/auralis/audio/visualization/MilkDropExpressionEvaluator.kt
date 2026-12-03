@@ -42,7 +42,9 @@ data class EvaluatedCustomShape(
     val borderA: Float = 0f,
     val additive: Boolean = false,
     val thickOutline: Boolean = false,
-    val textured: Boolean = false
+    val textured: Boolean = false,
+    val texAng: Float = 0f,
+    val texZoom: Float = 1.0f
 )
 
 data class EvaluatedCustomWavePoint(
@@ -297,7 +299,7 @@ class MilkDropExpressionEvaluator {
     }
 
     fun evaluateCustomShape(index: Int, instance: Int = 0): EvaluatedCustomShape? {
-        val scratch = FloatArray(20)
+        val scratch = FloatArray(22)
         if (!evaluateCustomShapeInto(index, instance, scratch)) return null
         return EvaluatedCustomShape(
             x = scratch[0],
@@ -319,14 +321,16 @@ class MilkDropExpressionEvaluator {
             borderA = scratch[16],
             additive = scratch[17] >= 0.5f,
             thickOutline = scratch[18] >= 0.5f,
-            textured = scratch[19] >= 0.5f
+            textured = scratch[19] >= 0.5f,
+            texAng = scratch[20],
+            texZoom = scratch[21]
         )
     }
 
     /**
-     * Evaluates `shape_M_per_frame` for [instance] and writes 20 floats into [outParams]
-     * `[x, y, rad, ang, r, g, b, a, sides, r2, g2, b2, a2, borderR, borderG, borderB, borderA, additive, thick, textured]`
-     * with zero heap allocations.
+     * Evaluates `shape_M_per_frame` for [instance] and writes up to 22 floats into [outParams]
+     * `[x, y, rad, ang, r, g, b, a, sides, r2, g2, b2, a2, borderR, borderG, borderB, borderA, additive, thick, textured, tex_ang, tex_zoom]`
+     * with zero heap allocations. Callers passing a 20-element buffer remain supported.
      */
     fun evaluateCustomShapeInto(index: Int, instance: Int = 0, outParams: FloatArray): Boolean {
         if (outParams.size < 20) return false
@@ -349,6 +353,8 @@ class MilkDropExpressionEvaluator {
         sv["y"] = s.y.toDouble()
         sv["rad"] = s.radius.toDouble()
         sv["ang"] = s.ang.toDouble()
+        sv["tex_ang"] = s.texAng.toDouble()
+        sv["tex_zoom"] = s.texZoom.toDouble()
         sv["r"] = s.r.toDouble()
         sv["g"] = s.g.toDouble()
         sv["b"] = s.b.toDouble()
@@ -388,6 +394,13 @@ class MilkDropExpressionEvaluator {
         outParams[17] = if ((sv["additive"] ?: 0.0) >= 0.5) 1f else 0f
         outParams[18] = if ((sv["thick"] ?: 0.0) >= 0.5) 1f else 0f
         outParams[19] = if ((sv["textured"] ?: 0.0) >= 0.5) 1f else 0f
+        if (outParams.size > 20) {
+            outParams[20] = finiteFloat(sv["tex_ang"], s.texAng)
+        }
+        if (outParams.size > 21) {
+            val rawZoom = finiteFloat(sv["tex_zoom"], s.texZoom)
+            outParams[21] = MilkDropCustomShapeGeometry.sanitizeTexZoom(rawZoom)
+        }
         return true
     }
 

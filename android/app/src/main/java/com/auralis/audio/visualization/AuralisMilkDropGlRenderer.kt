@@ -22,6 +22,97 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
+ * Pure geometry and UV helper for MilkDrop custom shapes (`textured = 1`, `tex_ang`, `tex_zoom`).
+ * Kept GL-free so UV rotation, zoom, and triangle-fan vertex generation can be unit-tested on JVM.
+ */
+object MilkDropCustomShapeGeometry {
+    const val MIN_TEX_ZOOM = 0.005f
+    const val MAX_TEX_ZOOM = 100.0f
+    const val FLOATS_PER_VERTEX = 8
+
+    fun sanitizeTexZoom(texZoom: Float): Float {
+        if (!texZoom.isFinite()) return 1.0f
+        if (abs(texZoom) < MIN_TEX_ZOOM) {
+            return if (texZoom < 0f) -MIN_TEX_ZOOM else MIN_TEX_ZOOM
+        }
+        return texZoom.coerceIn(-MAX_TEX_ZOOM, MAX_TEX_ZOOM)
+    }
+
+    fun computeRimUv(
+        vertexIndex: Int,
+        sides: Int,
+        texAng: Float,
+        texZoom: Float
+    ): Pair<Float, Float> {
+        val safeSides = sides.coerceIn(3, 100)
+        val safeZoom = sanitizeTexZoom(texZoom)
+        val baseAngle = (vertexIndex.toFloat() / safeSides.toFloat()) * (2f * PI.toFloat())
+        val texAngle = baseAngle + if (texAng.isFinite()) texAng else 0f
+        val uvRadius = 0.5f / safeZoom
+        val u = 0.5f + cos(texAngle) * uvRadius
+        val v = 0.5f + sin(texAngle) * uvRadius
+        return u to v
+    }
+
+    fun writeTexturedFanVertices(
+        out: FloatArray,
+        cxNdc: Float,
+        cyNdc: Float,
+        rx: Float,
+        ry: Float,
+        sides: Int,
+        ang: Float,
+        texAng: Float,
+        texZoom: Float,
+        r: Float,
+        g: Float,
+        b: Float,
+        a: Float,
+        r2: Float,
+        g2: Float,
+        b2: Float,
+        a2: Float
+    ): Int {
+        val safeSides = sides.coerceIn(3, 100)
+        val vertexCount = safeSides + 2
+        if (out.size < vertexCount * FLOATS_PER_VERTEX) return 0
+
+        val safeAng = if (ang.isFinite()) ang else 0f
+        val safeTexAng = if (texAng.isFinite()) texAng else 0f
+        val safeZoom = sanitizeTexZoom(texZoom)
+        val uvRadius = 0.5f / safeZoom
+        val twoPiOverSides = (2f * PI.toFloat()) / safeSides.toFloat()
+
+        var offset = 0
+        // Center vertex
+        out[offset++] = cxNdc
+        out[offset++] = cyNdc
+        out[offset++] = 0.5f
+        out[offset++] = 0.5f
+        out[offset++] = r
+        out[offset++] = g
+        out[offset++] = b
+        out[offset++] = a
+
+        // Rim vertices
+        for (i in 0..safeSides) {
+            val baseAngle = i.toFloat() * twoPiOverSides
+            val posAngle = baseAngle + safeAng
+            val texAngle = baseAngle + safeTexAng
+            out[offset++] = cxNdc + cos(posAngle) * rx
+            out[offset++] = cyNdc + sin(posAngle) * ry
+            out[offset++] = 0.5f + cos(texAngle) * uvRadius
+            out[offset++] = 0.5f + sin(texAngle) * uvRadius
+            out[offset++] = r2
+            out[offset++] = g2
+            out[offset++] = b2
+            out[offset++] = a2
+        }
+        return vertexCount
+    }
+}
+
+/**
  * OpenGL ES 3.0 MilkDrop-compatible renderer using dual ping-pong FBO feedback textures,
  * GLSL ES 3.00 warp/decay/composite shaders, 24x18 deformed vertex grid for `per_pixel` equations,
  * per-vertex RGBA geometry (shapes with radial gradients + borders, motion vectors, waveforms,
@@ -99,6 +190,7 @@ class AuralisMilkDropGlRenderer(
 
     private var warpProgram = 0
     private var lineProgram = 0
+    private var texturedShapeProgram = 0
     private var compositeProgram = 0
     private var blurProgram = 0
     private var blurAaProgram = 0
@@ -133,6 +225,11 @@ class AuralisMilkDropGlRenderer(
     private var lineColorLoc = -1
     private var uLinePointSize = -1
 
+    private var texShapePosLoc = -1
+    private var texShapeUvLoc = -1
+    private var texShapeColorLoc = -1
+    private var uTexShapeTex = -1
+
     private var compPosLoc = -1
     private var compUvLoc = -1
     private var uCompMainTex = -1
@@ -162,9 +259,16 @@ class AuralisMilkDropGlRenderer(
         .order(ByteOrder.nativeOrder())
         .asFloatBuffer()
 
+    // Pre-allocated vertex float buffer for textured custom shape geometry (x, y, u, v, r, g, b, a -> max 102 vertices)
+    private val texturedShapeFloats = FloatArray(128 * MilkDropCustomShapeGeometry.FLOATS_PER_VERTEX)
+    private val texturedShapeBuffer: FloatBuffer = ByteBuffer
+        .allocateDirect(texturedShapeFloats.size * 4)
+        .order(ByteOrder.nativeOrder())
+        .asFloatBuffer()
+
     // Scratch buffers for custom wave, shape, and per-pixel evaluation (zero per-frame allocations)
     private val customWaveScratch = FloatArray(512 * 6)
-    private val shapeScratch = FloatArray(20)
+    private val shapeScratch = FloatArray(22)
     private val perPixelScratch = FloatArray(10)
 
     // Deformed grid mesh for per_pixel evaluation (24x18 quads -> 25x19 vertices)
@@ -256,6 +360,7 @@ class AuralisMilkDropGlRenderer(
         fboTexIds.fill(0)
         warpProgram = 0
         lineProgram = 0
+        texturedShapeProgram = 0
         compositeProgram = 0
         blurProgram = 0
         blurAaProgram = 0
@@ -316,6 +421,11 @@ class AuralisMilkDropGlRenderer(
             vertexSrc = shaderBundle.blurVertex.source,
             fragmentSrc = shaderBundle.blurAaFragment.source,
             label = "BlurAaShader"
+        )
+        texturedShapeProgram = buildOptionalProgram(
+            vertexSrc = TEXTURED_SHAPE_VERTEX_SHADER,
+            fragmentSrc = TEXTURED_SHAPE_FRAGMENT_SHADER,
+            label = "TexturedShapeShader"
         )
 
         cacheShaderLocations()
@@ -381,6 +491,18 @@ class AuralisMilkDropGlRenderer(
         linePosLoc = GLES30.glGetAttribLocation(lineProgram, "aPos")
         lineColorLoc = GLES30.glGetAttribLocation(lineProgram, "aColor")
         uLinePointSize = GLES30.glGetUniformLocation(lineProgram, "uPointSize")
+
+        if (texturedShapeProgram != 0) {
+            texShapePosLoc = GLES30.glGetAttribLocation(texturedShapeProgram, "aPos")
+            texShapeUvLoc = GLES30.glGetAttribLocation(texturedShapeProgram, "aUv")
+            texShapeColorLoc = GLES30.glGetAttribLocation(texturedShapeProgram, "aColor")
+            uTexShapeTex = GLES30.glGetUniformLocation(texturedShapeProgram, "uShapeTex")
+        } else {
+            texShapePosLoc = -1
+            texShapeUvLoc = -1
+            texShapeColorLoc = -1
+            uTexShapeTex = -1
+        }
 
         compPosLoc = GLES30.glGetAttribLocation(compositeProgram, "aPos")
         compUvLoc = GLES30.glGetAttribLocation(compositeProgram, "aUv")
@@ -671,8 +793,15 @@ class AuralisMilkDropGlRenderer(
             )
         }
 
-        // 2c. Custom Shapes (filled gradient fan + optional border, respecting num_inst without forced spin)
+        // 2c. Custom Shapes (filled gradient/textured fan + optional border, respecting num_inst without forced spin)
         val aspect = fboWidth.toFloat() / max(1, fboHeight).toFloat()
+        val shapeDefaultWrap = if (currentPreset.texWrap) MilkDropTextureWrap.WRAP else MilkDropTextureWrap.CLAMP
+        val hasTexturedShapePipeline = texturedShapeProgram != 0 &&
+            texShapePosLoc >= 0 &&
+            texShapeUvLoc >= 0 &&
+            texShapeColorLoc >= 0 &&
+            uTexShapeTex >= 0
+        var activeGeometryProgram = lineProgram
         val shapes = currentPreset.customShapes
         for (sIdx in shapes.indices) {
             val shape = shapes[sIdx]
@@ -699,6 +828,9 @@ class AuralisMilkDropGlRenderer(
                 val dynBorderA = shapeScratch[16]
                 val blendAdditive = shapeScratch[17] >= 0.5f
                 val thickOutline = shapeScratch[18] >= 0.5f
+                val isTextured = shapeScratch[19] >= 0.5f
+                val dynTexAng = shapeScratch[20]
+                val dynTexZoom = shapeScratch[21]
 
                 if (blendAdditive) {
                     GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
@@ -711,29 +843,73 @@ class AuralisMilkDropGlRenderer(
                 val rx = dynRadius
                 val ry = dynRadius * aspect
 
-                // Filled radial gradient fan (center color r/g/b/a -> rim color r2/g2/b2/a2)
+                // Filled radial gradient or textured fan (center color r/g/b/a -> rim color r2/g2/b2/a2)
                 if (dynA > 0.002f || dynA2 > 0.002f) {
-                    var offset = 0
-                    vertexFloats[offset++] = cxNdc
-                    vertexFloats[offset++] = cyNdc
-                    vertexFloats[offset++] = dynR
-                    vertexFloats[offset++] = dynG
-                    vertexFloats[offset++] = dynB
-                    vertexFloats[offset++] = dynA
-                    for (i in 0..sides) {
-                        val angle = (i.toFloat() / sides.toFloat()) * (2f * PI.toFloat()) + dynAng
-                        vertexFloats[offset++] = cxNdc + cos(angle) * rx
-                        vertexFloats[offset++] = cyNdc + sin(angle) * ry
-                        vertexFloats[offset++] = dynR2
-                        vertexFloats[offset++] = dynG2
-                        vertexFloats[offset++] = dynB2
-                        vertexFloats[offset++] = dynA2
+                    if (isTextured && hasTexturedShapePipeline) {
+                        val texBinding = textureManager.resolveCustomShapeTexture(
+                            textureRef = shape.textureRef,
+                            mainFeedbackTexId = fboTexIds[readIndex],
+                            defaultWrap = shapeDefaultWrap
+                        )
+                        if (activeGeometryProgram != texturedShapeProgram) {
+                            GLES30.glUseProgram(texturedShapeProgram)
+                            activeGeometryProgram = texturedShapeProgram
+                        }
+                        textureManager.bindCustomShapeTexture(texBinding, unit = 0)
+                        GLES30.glUniform1i(uTexShapeTex, 0)
+                        val vertexCount = MilkDropCustomShapeGeometry.writeTexturedFanVertices(
+                            out = texturedShapeFloats,
+                            cxNdc = cxNdc,
+                            cyNdc = cyNdc,
+                            rx = rx,
+                            ry = ry,
+                            sides = sides,
+                            ang = dynAng,
+                            texAng = dynTexAng,
+                            texZoom = dynTexZoom,
+                            r = dynR,
+                            g = dynG,
+                            b = dynB,
+                            a = dynA,
+                            r2 = dynR2,
+                            g2 = dynG2,
+                            b2 = dynB2,
+                            a2 = dynA2
+                        )
+                        drawTexturedShapeVertices(vertexCount)
+                        textureManager.unbindCustomShapeTexture(unit = 0)
+                        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
+                    } else {
+                        if (activeGeometryProgram != lineProgram) {
+                            GLES30.glUseProgram(lineProgram)
+                            activeGeometryProgram = lineProgram
+                        }
+                        var offset = 0
+                        vertexFloats[offset++] = cxNdc
+                        vertexFloats[offset++] = cyNdc
+                        vertexFloats[offset++] = dynR
+                        vertexFloats[offset++] = dynG
+                        vertexFloats[offset++] = dynB
+                        vertexFloats[offset++] = dynA
+                        for (i in 0..sides) {
+                            val angle = (i.toFloat() / sides.toFloat()) * (2f * PI.toFloat()) + dynAng
+                            vertexFloats[offset++] = cxNdc + cos(angle) * rx
+                            vertexFloats[offset++] = cyNdc + sin(angle) * ry
+                            vertexFloats[offset++] = dynR2
+                            vertexFloats[offset++] = dynG2
+                            vertexFloats[offset++] = dynB2
+                            vertexFloats[offset++] = dynA2
+                        }
+                        drawColoredVertices(GLES30.GL_TRIANGLE_FAN, sides + 2)
                     }
-                    drawColoredVertices(GLES30.GL_TRIANGLE_FAN, sides + 2)
                 }
 
                 // Shape border outline when border_a > 0.002
                 if (dynBorderA > 0.002f) {
+                    if (activeGeometryProgram != lineProgram) {
+                        GLES30.glUseProgram(lineProgram)
+                        activeGeometryProgram = lineProgram
+                    }
                     var offset = 0
                     for (i in 0..sides) {
                         val angle = (i.toFloat() / sides.toFloat()) * (2f * PI.toFloat()) + dynAng
@@ -748,6 +924,9 @@ class AuralisMilkDropGlRenderer(
                     drawColoredVertices(GLES30.GL_LINE_STRIP, sides + 1)
                 }
             }
+        }
+        if (activeGeometryProgram != lineProgram) {
+            GLES30.glUseProgram(lineProgram)
         }
 
         // 2d. Main MilkDrop waveform
@@ -1192,6 +1371,57 @@ class AuralisMilkDropGlRenderer(
         vertexBuffer.position(0)
     }
 
+    private fun drawTexturedShapeVertices(vertexCount: Int) {
+        if (vertexCount <= 0 || texShapePosLoc < 0 || texShapeUvLoc < 0 || texShapeColorLoc < 0) return
+        val strideBytes = MilkDropCustomShapeGeometry.FLOATS_PER_VERTEX * 4
+        val floatCount = min(
+            vertexCount * MilkDropCustomShapeGeometry.FLOATS_PER_VERTEX,
+            texturedShapeFloats.size
+        )
+        texturedShapeBuffer.position(0)
+        texturedShapeBuffer.put(texturedShapeFloats, 0, floatCount)
+        texturedShapeBuffer.position(0)
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
+        GLES30.glEnableVertexAttribArray(texShapePosLoc)
+        GLES30.glVertexAttribPointer(
+            texShapePosLoc,
+            2,
+            GLES30.GL_FLOAT,
+            false,
+            strideBytes,
+            texturedShapeBuffer
+        )
+        texturedShapeBuffer.position(2)
+        GLES30.glEnableVertexAttribArray(texShapeUvLoc)
+        GLES30.glVertexAttribPointer(
+            texShapeUvLoc,
+            2,
+            GLES30.GL_FLOAT,
+            false,
+            strideBytes,
+            texturedShapeBuffer
+        )
+        texturedShapeBuffer.position(4)
+        GLES30.glEnableVertexAttribArray(texShapeColorLoc)
+        GLES30.glVertexAttribPointer(
+            texShapeColorLoc,
+            4,
+            GLES30.GL_FLOAT,
+            false,
+            strideBytes,
+            texturedShapeBuffer
+        )
+        GLES30.glDrawArrays(
+            GLES30.GL_TRIANGLE_FAN,
+            0,
+            floatCount / MilkDropCustomShapeGeometry.FLOATS_PER_VERTEX
+        )
+        GLES30.glDisableVertexAttribArray(texShapePosLoc)
+        GLES30.glDisableVertexAttribArray(texShapeUvLoc)
+        GLES30.glDisableVertexAttribArray(texShapeColorLoc)
+        texturedShapeBuffer.position(0)
+    }
+
     private fun ensureFbosAllocated() {
         val scale = quality.renderScale
         val targetW = (surfaceWidth * scale).toInt().coerceIn(128, maxTextureSize)
@@ -1281,6 +1511,10 @@ class AuralisMilkDropGlRenderer(
         if (lineProgram != 0) {
             GLES30.glDeleteProgram(lineProgram)
             lineProgram = 0
+        }
+        if (texturedShapeProgram != 0) {
+            GLES30.glDeleteProgram(texturedShapeProgram)
+            texturedShapeProgram = 0
         }
         if (compositeProgram != 0) {
             GLES30.glDeleteProgram(compositeProgram)
@@ -1594,6 +1828,31 @@ class AuralisMilkDropGlRenderer(
             out vec4 fragColor;
             void main() {
                 fragColor = vColor;
+            }
+        """
+
+        const val TEXTURED_SHAPE_VERTEX_SHADER = """#version 300 es
+            in vec2 aPos;
+            in vec2 aUv;
+            in vec4 aColor;
+            out vec2 vUv;
+            out vec4 vColor;
+            void main() {
+                vUv = aUv;
+                vColor = aColor;
+                gl_Position = vec4(aPos, 0.0, 1.0);
+            }
+        """
+
+        const val TEXTURED_SHAPE_FRAGMENT_SHADER = """#version 300 es
+            precision highp float;
+            in vec2 vUv;
+            in vec4 vColor;
+            uniform sampler2D uShapeTex;
+            out vec4 fragColor;
+            void main() {
+                vec4 texSample = texture(uShapeTex, vUv);
+                fragColor = vec4(texSample.rgb * vColor.rgb, texSample.a * vColor.a);
             }
         """
     }

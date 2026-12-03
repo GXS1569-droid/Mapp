@@ -205,6 +205,14 @@ data class PreparedTextureBinding(
     val isBoundOnGpu: Boolean
 )
 
+data class ShapeTextureBinding(
+    val glTarget: Int,
+    val textureId: Int,
+    val samplerId: Int,
+    val origin: TextureAssetOrigin,
+    val isFallback: Boolean
+)
+
 /**
  * Generates deterministic, seamlessly tileable 2D and 3D RGBA8 procedural noise buffers matching
  * MilkDrop's built-in noise samplers (`noise_lq`, `noise_lq_lite`, `noise_mq`, `noise_hq`,
@@ -965,6 +973,175 @@ class MilkDropTextureManager internal constructor(
 
         glBackend.unbindSamplerUnit(0)
         glBackend.setActiveTextureUnit(0)
+    }
+
+    /**
+     * Resolves the 2D texture and sampler object for a MilkDrop textured custom shape on the GL
+     * thread. Standard MilkDrop shapes (`textureRef == null`) sample the main feedback buffer
+     * (`mainFeedbackTexId`), falling back safely to the 2x2 neutral fallback texture whenever the
+     * target texture is missing, invalid, corrupt, reserved (blur), or 3D-only.
+     */
+    fun resolveCustomShapeTexture(
+        textureRef: String?,
+        mainFeedbackTexId: Int,
+        defaultWrap: MilkDropTextureWrap = MilkDropTextureWrap.WRAP
+    ): ShapeTextureBinding {
+        val defaultSamplerId = getSamplerId(MilkDropTextureFilter.LINEAR, defaultWrap)
+        if (!glReady) {
+            return ShapeTextureBinding(
+                glTarget = GLES30.GL_TEXTURE_2D,
+                textureId = 0,
+                samplerId = defaultSamplerId,
+                origin = TextureAssetOrigin.MISSING_FALLBACK,
+                isFallback = true
+            )
+        }
+
+        val trimmed = textureRef?.trim()?.takeIf { it.isNotEmpty() }
+        if (trimmed == null) {
+            return if (mainFeedbackTexId > 0) {
+                ShapeTextureBinding(
+                    glTarget = GLES30.GL_TEXTURE_2D,
+                    textureId = mainFeedbackTexId,
+                    samplerId = defaultSamplerId,
+                    origin = TextureAssetOrigin.MAIN_FEEDBACK,
+                    isFallback = false
+                )
+            } else {
+                recordDiagnostic(
+                    "shape_main_unavailable",
+                    "Textured custom shape requested main feedback before allocation; bound neutral fallback texture."
+                )
+                val fallback = ensureNeutralFallbackTexture()
+                ShapeTextureBinding(
+                    glTarget = GLES30.GL_TEXTURE_2D,
+                    textureId = fallback.textureId,
+                    samplerId = defaultSamplerId,
+                    origin = TextureAssetOrigin.MISSING_FALLBACK,
+                    isFallback = true
+                )
+            }
+        }
+
+        if (trimmed.contains("..") || trimmed.contains('\\') || trimmed.startsWith('.')) {
+            recordDiagnostic(
+                "shape_invalid:$trimmed",
+                "Invalid custom shape texture reference '$trimmed'; bound neutral fallback texture."
+            )
+            val fallback = ensureNeutralFallbackTexture()
+            return ShapeTextureBinding(
+                glTarget = GLES30.GL_TEXTURE_2D,
+                textureId = fallback.textureId,
+                samplerId = defaultSamplerId,
+                origin = TextureAssetOrigin.MISSING_FALLBACK,
+                isFallback = true
+            )
+        }
+
+        val ref = MilkDropPresetParser.parseSamplerReference(trimmed)
+        val effectiveWrap = if (ref.hasExplicitSamplingPrefix) ref.wrap else defaultWrap
+        val samplerId = getSamplerId(ref.filter, effectiveWrap)
+
+        return when (ref.category) {
+            MilkDropSamplerCategory.MAIN_FEEDBACK -> {
+                if (mainFeedbackTexId > 0) {
+                    ShapeTextureBinding(
+                        glTarget = GLES30.GL_TEXTURE_2D,
+                        textureId = mainFeedbackTexId,
+                        samplerId = samplerId,
+                        origin = TextureAssetOrigin.MAIN_FEEDBACK,
+                        isFallback = false
+                    )
+                } else {
+                    recordDiagnostic(
+                        "shape_main_unavailable",
+                        "Textured custom shape requested main feedback before allocation; bound neutral fallback texture."
+                    )
+                    val fallback = ensureNeutralFallbackTexture()
+                    ShapeTextureBinding(
+                        glTarget = GLES30.GL_TEXTURE_2D,
+                        textureId = fallback.textureId,
+                        samplerId = samplerId,
+                        origin = TextureAssetOrigin.MISSING_FALLBACK,
+                        isFallback = true
+                    )
+                }
+            }
+            MilkDropSamplerCategory.BLUR_PYRAMID -> {
+                recordDiagnostic(
+                    "reserved:${ref.resolvedName}",
+                    "Sampler '${ref.resolvedName}' is reserved for future multi-pass blur pyramid; bound neutral fallback to custom shape."
+                )
+                val fallback = ensureNeutralFallbackTexture()
+                ShapeTextureBinding(
+                    glTarget = GLES30.GL_TEXTURE_2D,
+                    textureId = fallback.textureId,
+                    samplerId = samplerId,
+                    origin = TextureAssetOrigin.RESERVED_BLUR,
+                    isFallback = true
+                )
+            }
+            MilkDropSamplerCategory.NOISE_3D_VOLUME -> {
+                recordDiagnostic(
+                    "shape_unsupported_3d:${ref.resolvedName}",
+                    "3D volume texture '${ref.resolvedName}' is unsupported for 2D custom shape sampling; bound 2D neutral fallback."
+                )
+                val fallback = ensureNeutralFallbackTexture()
+                ShapeTextureBinding(
+                    glTarget = GLES30.GL_TEXTURE_2D,
+                    textureId = fallback.textureId,
+                    samplerId = samplerId,
+                    origin = TextureAssetOrigin.MISSING_FALLBACK,
+                    isFallback = true
+                )
+            }
+            MilkDropSamplerCategory.NOISE_2D,
+            MilkDropSamplerCategory.EXTERNAL_TEXTURE -> {
+                val entry = resolveTextureEntryForSampler(ref, ShaderSamplerType.SAMPLER_2D)
+                val safeTexId = if (entry.glTarget == GLES30.GL_TEXTURE_2D && entry.textureId > 0) {
+                    entry.textureId
+                } else {
+                    ensureNeutralFallbackTexture().textureId
+                }
+                ShapeTextureBinding(
+                    glTarget = GLES30.GL_TEXTURE_2D,
+                    textureId = safeTexId,
+                    samplerId = samplerId,
+                    origin = entry.origin,
+                    isFallback = entry.isFallback || entry.textureId <= 0
+                )
+            }
+        }
+    }
+
+    fun bindCustomShapeTexture(binding: ShapeTextureBinding, unit: Int = 0) {
+        if (!glReady) return
+        if (binding.glTarget == GLES30.GL_TEXTURE_2D && binding.textureId > 0) {
+            glBackend.bindTextureUnit(
+                unit = unit,
+                glTarget = binding.glTarget,
+                textureId = binding.textureId,
+                samplerId = binding.samplerId
+            )
+        } else {
+            val fallback = ensureNeutralFallbackTexture()
+            if (fallback.textureId > 0) {
+                glBackend.bindTextureUnit(
+                    unit = unit,
+                    glTarget = GLES30.GL_TEXTURE_2D,
+                    textureId = fallback.textureId,
+                    samplerId = binding.samplerId
+                )
+            } else {
+                glBackend.unbindSamplerUnit(unit)
+            }
+        }
+    }
+
+    fun unbindCustomShapeTexture(unit: Int = 0) {
+        if (!glReady) return
+        glBackend.unbindSamplerUnit(unit)
+        glBackend.setActiveTextureUnit(unit)
     }
 
     fun getCurrentBindings(): List<PreparedTextureBinding> = preparedBindings

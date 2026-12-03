@@ -246,7 +246,7 @@ class MilkDropEngineAndParserTest {
         val shape = evaluator.evaluateCustomShape(0)
         assertNotNull(shape)
         assertTrue(shape!!.x.isFinite() && shape.r in 0f..1f)
-        assertTrue(parsed.partialFeatures.any { it.contains("Textured custom shapes") })
+        assertTrue(parsed.supportedFeatures.any { it.contains("Textured custom shapes") })
     }
 
     @Test
