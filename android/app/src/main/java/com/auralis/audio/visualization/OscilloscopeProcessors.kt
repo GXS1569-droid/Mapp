@@ -151,6 +151,7 @@ class ClassicTraceOutput(
     var triggerSampleOffset: Int = 0
     var triggerSubSampleFrac: Float = 0f
     var displaySamples: Int = 0
+    var effectiveTimebaseMsPerDiv: Float = 0f
     var metrics: OscilloscopeSignalMetrics = OscilloscopeSignalMetrics()
 }
 
@@ -169,24 +170,29 @@ class ClassicOscilloscopeProcessor(
         const val VERTICAL_NDC_SCALE = 0.88f
         const val PRE_TRIGGER_RATIO = 0.20f
         const val MAX_OUTPUT_POINTS = 1024
-        const val MAX_INPUT_FRAMES = 32768
+        const val MAX_INPUT_FRAMES = AudioSpectrumAnalyzer.RING_SIZE
         private const val SILENCE_PEAK_THRESHOLD = 0.0012f
         private const val SILENCE_RMS_THRESHOLD = 0.0004f
     }
 
-    private val triggerBuffer = FloatArray(maxInputFrames)
-    private val primarySourceBuffer = FloatArray(maxInputFrames)
-    private val secondarySourceBuffer = FloatArray(maxInputFrames)
+    private val triggerBuffer = FloatArray(maxInputFrames.coerceAtLeast(64))
+    private val primarySourceBuffer = FloatArray(maxInputFrames.coerceAtLeast(64))
+    private val secondarySourceBuffer = FloatArray(maxInputFrames.coerceAtLeast(64))
 
     fun computeDisplaySampleCount(timebaseMsPerDiv: Float, sampleRateHz: Int): Int {
-        val clampedTb = timebaseMsPerDiv.coerceIn(
-            OscilloscopeSettings.MIN_TIMEBASE_MS_PER_DIV,
-            OscilloscopeSettings.MAX_TIMEBASE_MS_PER_DIV
-        )
+        val clampedTb = if (timebaseMsPerDiv.isFinite()) {
+            timebaseMsPerDiv.coerceIn(
+                OscilloscopeSettings.MIN_TIMEBASE_MS_PER_DIV,
+                OscilloscopeSettings.MAX_TIMEBASE_MS_PER_DIV
+            )
+        } else {
+            2.0f
+        }
         val totalWindowSec = (clampedTb * HORIZONTAL_DIVS) / 1000.0
+        val maxWindow = (triggerBuffer.size - 256).coerceAtLeast(16)
         return (totalWindowSec * sampleRateHz.coerceIn(8000, 192000))
             .roundToInt()
-            .coerceIn(16, MAX_INPUT_FRAMES - 256)
+            .coerceIn(16, maxWindow)
     }
 
     fun process(
@@ -197,12 +203,14 @@ class ClassicOscilloscopeProcessor(
         settings: OscilloscopeSettings,
         out: ClassicTraceOutput
     ) {
+        val safeSr = sampleRateHz.coerceIn(8000, 192000)
         val safeAvail = min(availableFrames, min(left.size, right.size)).coerceIn(0, triggerBuffer.size)
-        val displaySamples = computeDisplaySampleCount(settings.timebaseMsPerDiv, sampleRateHz)
+        val displaySamples = computeDisplaySampleCount(settings.timebaseMsPerDiv, safeSr)
         out.displaySamples = displaySamples
 
         if (safeAvail < 4) {
             emitFlatZeroLine(out)
+            out.effectiveTimebaseMsPerDiv = (displaySamples.toFloat() * 1000f) / (HORIZONTAL_DIVS.toFloat() * safeSr.toFloat())
             out.metrics = OscilloscopeSignalMetrics()
             out.triggered = false
             out.triggerSampleOffset = 0
@@ -249,6 +257,8 @@ class ClassicOscilloscopeProcessor(
 
         val metricsWindow = min(safeAvail, max(displaySamples, 1024))
         val metricsOffset = safeAvail - metricsWindow
+        val freqWindow = min(safeAvail, max(metricsWindow, (safeSr / 15).coerceIn(1024, 16384)))
+        val freqOffset = safeAvail - freqWindow
         // Compute metrics over recent slice
         var peakL = 0f
         var peakR = 0f
@@ -272,12 +282,12 @@ class ClassicOscilloscopeProcessor(
         val correlation = if (denom > 1e-9) (sumLR / denom).toFloat().coerceIn(-1f, 1f) else 0f
         val trigRms = sqrt(trigSumSq / safeAvail).toFloat()
 
-        // Frequency estimation over recent slice of triggerBuffer
+        // Frequency estimation over a wider slice so low frequencies work even at fast timebases
         val estFreq = estimateSliceFrequency(
             buf = triggerBuffer,
-            start = metricsOffset,
+            start = freqOffset,
             end = safeAvail,
-            sampleRateHz = sampleRateHz,
+            sampleRateHz = safeSr,
             rmsHint = max(rmsL, rmsR)
         )
 
@@ -297,6 +307,9 @@ class ClassicOscilloscopeProcessor(
         val isSilent = trigPeak < SILENCE_PEAK_THRESHOLD || trigRms < SILENCE_RMS_THRESHOLD
 
         val effectiveWindow = min(displaySamples, safeAvail)
+        out.displaySamples = effectiveWindow
+        out.effectiveTimebaseMsPerDiv =
+            (effectiveWindow.toFloat() * 1000f) / (HORIZONTAL_DIVS.toFloat() * safeSr.toFloat())
         val preSamples = (effectiveWindow * PRE_TRIGGER_RATIO).roundToInt().coerceIn(1, effectiveWindow - 2)
         val postSamples = effectiveWindow - preSamples
 
@@ -366,8 +379,8 @@ class ClassicOscilloscopeProcessor(
         hysteresis: Float,
         slope: OscilloscopeTriggerSlope
     ): Int {
-        // Scan backward from latestIdx to earliestIdx for the freshest hysteresis-qualified crossing.
-        val lookbackLimit = 96
+        // Scan backward from latestIdx to earliestIdx for the freshest Schmitt-hysteresis crossing.
+        val lookbackLimit = 4096
         for (i in latestIdx downTo earliestIdx) {
             val prev = buf[i - 1]
             val curr = buf[i]
@@ -377,11 +390,19 @@ class ClassicOscilloscopeProcessor(
             }
             if (!crossed) continue
 
-            // Verify signal was armed on the opposite side beyond hysteresis prior to the crossing.
+            // Walk backward to verify signal first reached the armed hysteresis zone without
+            // re-crossing targetLevel in between (prevents threshold noise double-triggers).
             val checkStart = max(0, i - lookbackLimit)
             var armed = false
             for (k in (i - 1) downTo checkStart) {
                 val sample = buf[k]
+                val reCrossedWithoutArming = when (slope) {
+                    OscilloscopeTriggerSlope.RISING -> sample >= targetLevel
+                    OscilloscopeTriggerSlope.FALLING -> sample <= targetLevel
+                }
+                if (reCrossedWithoutArming) {
+                    break
+                }
                 val ok = when (slope) {
                     OscilloscopeTriggerSlope.RISING -> sample <= targetLevel - hysteresis
                     OscilloscopeTriggerSlope.FALLING -> sample >= targetLevel + hysteresis

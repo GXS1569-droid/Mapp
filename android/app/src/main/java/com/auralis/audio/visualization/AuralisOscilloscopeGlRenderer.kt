@@ -180,6 +180,7 @@ class AuralisOscilloscopeGlRenderer(
     private val snapshotMeta = StereoSnapshotMeta()
     private var lastXyFrameIndex: Long = -1L
     private var lastXyEpoch: Int = -1
+    private var lastXyMetrics: OscilloscopeSignalMetrics = OscilloscopeSignalMetrics()
 
     // Pre-allocated geometry buffers
     private val capsuleVertices = FloatArray(OscilloscopeCapsuleBuilder.MAX_VERTICES * OscilloscopeCapsuleBuilder.FLOATS_PER_VERTEX)
@@ -273,6 +274,7 @@ class AuralisOscilloscopeGlRenderer(
         pendingClearPersistence = true
         lastXyFrameIndex = -1L
         lastXyEpoch = -1
+        lastXyMetrics = OscilloscopeSignalMetrics()
     }
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
@@ -351,12 +353,16 @@ class AuralisOscilloscopeGlRenderer(
             GLES30.glClearColor(bg.red, bg.green, bg.blue, 1f)
             GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
             drawGraticule(s, activeMode)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
+            GLES30.glUseProgram(0)
             dispatchTelemetry(
                 metrics = OscilloscopeSignalMetrics(),
                 triggered = false,
                 triggerOffset = 0,
-                sampleRateHz = 48000,
-                isActiveSignal = false
+                sampleRateHz = spectrumAnalyzer.currentSampleRateHz(),
+                isActiveSignal = false,
+                effectiveTimebaseMsPerDiv = 0f,
+                force = true
             )
             return
         }
@@ -372,13 +378,16 @@ class AuralisOscilloscopeGlRenderer(
         val triggerOffset: Int
         val sampleRateHz: Int
         val isActiveSignal: Boolean
+        val effectiveTimebaseMsPerDiv: Float
+        val shouldDrawXy: Boolean
 
         if (isClassic) {
+            val activeSrHint = spectrumAnalyzer.currentSampleRateHz()
             val neededWindow = classicProcessor.computeDisplaySampleCount(
                 timebaseMsPerDiv = s.timebaseMsPerDiv,
-                sampleRateHz = 48000
+                sampleRateHz = activeSrHint
             )
-            // Read enough margin to handle up to 192 kHz cleanly
+            // Read enough margin for trigger lookback at high sample rates (up to 192 kHz)
             val requestFrames = min(
                 AudioSpectrumAnalyzer.RING_SIZE - 256,
                 max(4096, neededWindow * 4)
@@ -402,6 +411,8 @@ class AuralisOscilloscopeGlRenderer(
             metrics = classicOutput.metrics
             triggered = classicOutput.triggered
             triggerOffset = classicOutput.triggerSampleOffset
+            effectiveTimebaseMsPerDiv = classicOutput.effectiveTimebaseMsPerDiv
+            shouldDrawXy = false
         } else {
             val avail = spectrumAnalyzer.readStereoDeltaWindow(
                 lastFrameIndex = lastXyFrameIndex,
@@ -416,19 +427,35 @@ class AuralisOscilloscopeGlRenderer(
             lastXyEpoch = snapshotMeta.streamEpoch
             sampleRateHz = snapshotMeta.sampleRateHz
             isActiveSignal = snapshotMeta.isActiveSignal
-            stereoXyProcessor.process(
-                left = leftSamples,
-                right = rightSamples,
-                frameCount = avail,
-                sampleRateHz = sampleRateHz,
-                viewportWidth = surfaceWidth,
-                viewportHeight = surfaceHeight,
-                settings = s,
-                out = stereoXyOutput
-            )
-            metrics = stereoXyOutput.metrics
+            if (avail > 0) {
+                stereoXyProcessor.process(
+                    left = leftSamples,
+                    right = rightSamples,
+                    frameCount = avail,
+                    sampleRateHz = sampleRateHz,
+                    viewportWidth = surfaceWidth,
+                    viewportHeight = surfaceHeight,
+                    settings = s,
+                    out = stereoXyOutput
+                )
+                lastXyMetrics = stereoXyOutput.metrics
+                metrics = stereoXyOutput.metrics
+                shouldDrawXy = stereoXyOutput.pointCount > 0
+            } else if (isActiveSignal) {
+                // Between audio buffer callbacks on 90/120 Hz displays: decay phosphor without
+                // emitting a synthetic (0, 0) center dot or zeroing telemetry metrics.
+                metrics = lastXyMetrics
+                shouldDrawXy = false
+            } else {
+                lastXyFrameIndex = -1L
+                lastXyEpoch = -1
+                lastXyMetrics = OscilloscopeSignalMetrics()
+                metrics = lastXyMetrics
+                shouldDrawXy = false
+            }
             triggered = false
             triggerOffset = 0
+            effectiveTimebaseMsPerDiv = 0f
         }
 
         val primaryColor = s.effectivePrimaryArgb()
@@ -486,7 +513,7 @@ class AuralisOscilloscopeGlRenderer(
                     targetW = fboWidth,
                     targetH = fboHeight
                 )
-            } else {
+            } else if (shouldDrawXy) {
                 drawPolylineTrace(
                     xs = stereoXyOutput.xNdc,
                     ys = stereoXyOutput.yNdc,
@@ -554,7 +581,7 @@ class AuralisOscilloscopeGlRenderer(
                     targetW = surfaceWidth,
                     targetH = surfaceHeight
                 )
-            } else {
+            } else if (shouldDrawXy) {
                 drawPolylineTrace(
                     xs = stereoXyOutput.xNdc,
                     ys = stereoXyOutput.yNdc,
@@ -570,12 +597,16 @@ class AuralisOscilloscopeGlRenderer(
             GLES30.glDisable(GLES30.GL_BLEND)
         }
 
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
+        GLES30.glUseProgram(0)
+
         dispatchTelemetry(
             metrics = metrics,
             triggered = triggered,
             triggerOffset = triggerOffset,
             sampleRateHz = sampleRateHz,
-            isActiveSignal = isActiveSignal
+            isActiveSignal = isActiveSignal,
+            effectiveTimebaseMsPerDiv = effectiveTimebaseMsPerDiv
         )
 
         paceFrameRate(frameStartNs)
@@ -822,6 +853,10 @@ class AuralisOscilloscopeGlRenderer(
             if (GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER) != GLES30.GL_FRAMEBUFFER_COMPLETE) {
                 GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
                 GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
+                GLES30.glDeleteFramebuffers(2, fboIds, 0)
+                fboIds.fill(0)
+                GLES30.glDeleteTextures(2, fboTexIds, 0)
+                fboTexIds.fill(0)
                 fboInitialized = false
                 return
             }
@@ -871,15 +906,25 @@ class AuralisOscilloscopeGlRenderer(
 
     private fun compilePrograms(): String? {
         val decayRes = linkProgram(QUAD_VERTEX_SHADER, DECAY_FRAGMENT_SHADER)
-        if (decayRes.second != null) return "Oscilloscope decay shader error: ${decayRes.second}"
+        if (decayRes.second != null) {
+            releaseGlResources()
+            return "Oscilloscope decay shader error: ${decayRes.second}"
+        }
         decayProgram = decayRes.first
         decayPosLoc = GLES30.glGetAttribLocation(decayProgram, "aPos")
         decayUvLoc = GLES30.glGetAttribLocation(decayProgram, "aUv")
         uDecayPrevTex = GLES30.glGetUniformLocation(decayProgram, "uPrevTex")
         uDecayFactor = GLES30.glGetUniformLocation(decayProgram, "uDecay")
+        if (decayPosLoc < 0 || decayUvLoc < 0 || uDecayPrevTex < 0 || uDecayFactor < 0) {
+            releaseGlResources()
+            return "Oscilloscope decay shader missing required attribute/uniform location"
+        }
 
         val capRes = linkProgram(CAPSULE_VERTEX_SHADER, CAPSULE_FRAGMENT_SHADER)
-        if (capRes.second != null) return "Oscilloscope trace shader error: ${capRes.second}"
+        if (capRes.second != null) {
+            releaseGlResources()
+            return "Oscilloscope trace shader error: ${capRes.second}"
+        }
         capsuleProgram = capRes.first
         capPosLoc = GLES30.glGetAttribLocation(capsuleProgram, "aPos")
         capLocalLoc = GLES30.glGetAttribLocation(capsuleProgram, "aLocal")
@@ -887,9 +932,18 @@ class AuralisOscilloscopeGlRenderer(
         uCapColor = GLES30.glGetUniformLocation(capsuleProgram, "uColor")
         uCapBrightness = GLES30.glGetUniformLocation(capsuleProgram, "uBrightness")
         uCapHalo = GLES30.glGetUniformLocation(capsuleProgram, "uHaloStrength")
+        if (capPosLoc < 0 || capLocalLoc < 0 || capMetaLoc < 0 ||
+            uCapColor < 0 || uCapBrightness < 0 || uCapHalo < 0
+        ) {
+            releaseGlResources()
+            return "Oscilloscope trace shader missing required attribute/uniform location"
+        }
 
         val compRes = linkProgram(QUAD_VERTEX_SHADER, COMPOSITE_FRAGMENT_SHADER)
-        if (compRes.second != null) return "Oscilloscope composite shader error: ${compRes.second}"
+        if (compRes.second != null) {
+            releaseGlResources()
+            return "Oscilloscope composite shader error: ${compRes.second}"
+        }
         compositeProgram = compRes.first
         compPosLoc = GLES30.glGetAttribLocation(compositeProgram, "aPos")
         compUvLoc = GLES30.glGetAttribLocation(compositeProgram, "aUv")
@@ -897,14 +951,27 @@ class AuralisOscilloscopeGlRenderer(
         uCompTexelSize = GLES30.glGetUniformLocation(compositeProgram, "uTexelSize")
         uCompGlow = GLES30.glGetUniformLocation(compositeProgram, "uGlowIntensity")
         uCompBrightness = GLES30.glGetUniformLocation(compositeProgram, "uBrightness")
+        if (compPosLoc < 0 || compUvLoc < 0 || uCompTraceTex < 0 ||
+            uCompTexelSize < 0 || uCompGlow < 0 || uCompBrightness < 0
+        ) {
+            releaseGlResources()
+            return "Oscilloscope composite shader missing required attribute/uniform location"
+        }
 
         val gratRes = linkProgram(GRATICULE_VERTEX_SHADER, GRATICULE_FRAGMENT_SHADER)
-        if (gratRes.second != null) return "Oscilloscope graticule shader error: ${gratRes.second}"
+        if (gratRes.second != null) {
+            releaseGlResources()
+            return "Oscilloscope graticule shader error: ${gratRes.second}"
+        }
         graticuleProgram = gratRes.first
         gratPosLoc = GLES30.glGetAttribLocation(graticuleProgram, "aPos")
         gratAlphaLoc = GLES30.glGetAttribLocation(graticuleProgram, "aAlpha")
         uGratColor = GLES30.glGetUniformLocation(graticuleProgram, "uGridColor")
         uGratBrightness = GLES30.glGetUniformLocation(graticuleProgram, "uGridBrightness")
+        if (gratPosLoc < 0 || gratAlphaLoc < 0 || uGratColor < 0 || uGratBrightness < 0) {
+            releaseGlResources()
+            return "Oscilloscope graticule shader missing required attribute/uniform location"
+        }
 
         return null
     }
@@ -952,10 +1019,12 @@ class AuralisOscilloscopeGlRenderer(
         triggered: Boolean,
         triggerOffset: Int,
         sampleRateHz: Int,
-        isActiveSignal: Boolean
+        isActiveSignal: Boolean,
+        effectiveTimebaseMsPerDiv: Float = 0f,
+        force: Boolean = false
     ) {
         val nowMs = System.currentTimeMillis()
-        if (nowMs - lastTelemetryDispatchMs < 60L) return
+        if (!force && nowMs - lastTelemetryDispatchMs < 60L) return
         lastTelemetryDispatchMs = nowMs
         onTelemetryUpdate(
             OscilloscopeTelemetry(
@@ -969,7 +1038,8 @@ class AuralisOscilloscopeGlRenderer(
                 isActiveSignal = isActiveSignal,
                 measuredFps = measuredFps,
                 estimatedFreqHz = metrics.estimatedFreqHz,
-                stereoCorrelation = metrics.stereoCorrelation
+                stereoCorrelation = metrics.stereoCorrelation,
+                effectiveTimebaseMsPerDiv = effectiveTimebaseMsPerDiv
             )
         )
     }

@@ -124,7 +124,7 @@ data class OscilloscopeSettings(
 ) {
     fun effectivePrimaryArgb(): Long {
         return if (colorPreset == OscilloscopeColorPreset.CUSTOM) {
-            customColorArgb or 0xFF000000L
+            (customColorArgb and 0x00FFFFFFL) or 0xFF000000L
         } else {
             colorPreset.primaryArgb
         }
@@ -154,7 +154,7 @@ data class OscilloscopeSettings(
             persistenceDurationMs = cleanFloat(persistenceDurationMs, 0f, 1200f, 240f),
             decayStrength = cleanFloat(decayStrength, 0.1f, 0.98f, 0.65f),
             gridBrightness = cleanFloat(gridBrightness, 0.05f, 1.0f, 0.45f),
-            customColorArgb = customColorArgb or 0xFF000000L
+            customColorArgb = (customColorArgb and 0x00FFFFFFL) or 0xFF000000L
         )
     }
 
@@ -259,5 +259,6 @@ data class OscilloscopeTelemetry(
     val isActiveSignal: Boolean = false,
     val measuredFps: Int = 0,
     val estimatedFreqHz: Float = 0f,
-    val stereoCorrelation: Float = 0f
+    val stereoCorrelation: Float = 0f,
+    val effectiveTimebaseMsPerDiv: Float = 0f
 )

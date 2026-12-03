@@ -11,15 +11,20 @@ import com.auralis.audio.domain.model.OscilloscopeSettings
 import com.auralis.audio.domain.model.OscilloscopeTriggerSlope
 import com.auralis.audio.domain.model.OscilloscopeTriggerSource
 import com.auralis.audio.domain.model.VisualizationEngineMode
+import com.auralis.audio.domain.model.VisualizerEngineStatus
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -84,8 +89,8 @@ class OscilloscopeSystemTest {
         for (i in chunk.indices) {
             chunk[i] = if (i % 2 == 0) 0.25f else -0.50f
         }
-        // Push more than RING_SIZE (32768) frames to force multiple wrap-arounds
-        repeat(10) {
+        // Push more than RING_SIZE (131072) frames to force multiple wrap-arounds
+        repeat(40) {
             analyzer.submitFloatPcm(chunk, chunk.size, 48000, 2)
         }
 
@@ -536,5 +541,302 @@ class OscilloscopeSystemTest {
         assertEquals(VisualizationEngineMode.CLASSIC_OSCILLOSCOPE, engine.visualizerState.value.visualizationMode)
         assertEquals(5.0f, engine.visualizerState.value.oscilloscopeSettings.timebaseMsPerDiv, 1e-5f)
         assertEquals(OscilloscopeColorPreset.AMBER, engine.visualizerState.value.oscilloscopeSettings.colorPreset)
+    }
+
+    @Test
+    fun concurrentWriterAndReadersNeverObserveTornStereoFrames() {
+        val analyzer = AudioSpectrumAnalyzer()
+        val failure = AtomicReference<Throwable?>(null)
+        val stopLatch = CountDownLatch(1)
+
+        val writer = Thread {
+            try {
+                val chunkFrames = 1024
+                val buf = FloatArray(chunkFrames * 2)
+                for (iter in 0 until 240) {
+                    val sr = if (iter % 2 == 0) 48000 else 96000
+                    for (i in 0 until chunkFrames) {
+                        val v = (((iter * chunkFrames + i) % 1000) / 1000f) * 0.8f
+                        buf[i * 2] = v
+                        buf[i * 2 + 1] = -0.5f * v
+                    }
+                    analyzer.submitFloatPcm(buf, buf.size, sr, 2)
+                    if (iter == 120) {
+                        analyzer.onStreamDiscontinuity()
+                    }
+                }
+            } catch (t: Throwable) {
+                failure.compareAndSet(null, t)
+            } finally {
+                stopLatch.countDown()
+            }
+        }
+
+        val reader = Thread {
+            try {
+                val outL = FloatArray(4096)
+                val outR = FloatArray(4096)
+                val waveL = FloatArray(AudioSpectrumAnalyzer.FFT_SIZE)
+                val waveR = FloatArray(AudioSpectrumAnalyzer.FFT_SIZE)
+                val meta = StereoSnapshotMeta()
+                var lastIdx = -1L
+                var lastEpoch = -1
+                while (stopLatch.count > 0 && failure.get() == null) {
+                    val count = analyzer.readLatestStereoWindow(2048, outL, outR, meta)
+                    for (i in 0 until count) {
+                        val expectedR = -0.5f * outL[i]
+                        if (abs(outR[i] - expectedR) > 1e-4f) {
+                            throw AssertionError("Torn stereo frame at $i: L=${outL[i]} R=${outR[i]}")
+                        }
+                    }
+                    val deltaCount = analyzer.readStereoDeltaWindow(
+                        lastFrameIndex = lastIdx,
+                        lastEpoch = lastEpoch,
+                        maxFrames = 2048,
+                        defaultSeedFrames = 512,
+                        outLeft = outL,
+                        outRight = outR,
+                        outMeta = meta
+                    )
+                    lastIdx = meta.endFrameIndex
+                    lastEpoch = meta.streamEpoch
+                    for (i in 0 until deltaCount) {
+                        val expectedR = -0.5f * outL[i]
+                        if (abs(outR[i] - expectedR) > 1e-4f) {
+                            throw AssertionError("Torn delta frame at $i: L=${outL[i]} R=${outR[i]}")
+                        }
+                    }
+                    analyzer.analyzeFrame(1.0f, 1.0f, waveL, waveR)
+                }
+            } catch (t: Throwable) {
+                failure.compareAndSet(null, t)
+            }
+        }
+
+        writer.start()
+        reader.start()
+        assertTrue(stopLatch.await(10, TimeUnit.SECONDS))
+        reader.join(2000L)
+        val err = failure.get()
+        assertNull("Concurrent access threw: ${err?.message}", err)
+    }
+
+    @Test
+    fun oversizedAudioBufferChunkingDeliversAllFramesWithoutChangingOutput() {
+        var totalFloatsSubmitted = 0
+        val sink = object : AudioSpectrumSink {
+            override fun submitPcmFrames(interleavedSamples: ShortArray, sampleRateHz: Int, channelCount: Int) = Unit
+            override fun submitPcmFloatFrames(interleavedSamples: FloatArray, sampleRateHz: Int, channelCount: Int) {
+                totalFloatsSubmitted += interleavedSamples.size
+            }
+            override fun submitPcmFloatFrames(
+                interleavedSamples: FloatArray,
+                length: Int,
+                sampleRateHz: Int,
+                channelCount: Int
+            ) {
+                totalFloatsSubmitted += length
+            }
+        }
+        val tap = AuralisVisualizerTapAudioProcessor(sink)
+        tap.configure(AudioProcessor.AudioFormat(48000, 2, C.ENCODING_PCM_FLOAT))
+
+        val floatCount = 12000 * 2 // Exceeds internal 8192-float chunk buffer
+        val input = ByteBuffer.allocateDirect(floatCount * 4).order(ByteOrder.nativeOrder())
+        for (i in 0 until floatCount) {
+            input.putFloat(((i % 200) - 100) / 100f)
+        }
+        input.flip()
+        tap.queueInput(input)
+        val out = tap.output.order(ByteOrder.nativeOrder())
+        assertEquals(floatCount * 4, out.remaining())
+        assertEquals(floatCount, totalFloatsSubmitted)
+    }
+
+    @Test
+    fun classicSupportsExtremeSampleRatesAndAdaptsEffectiveTimebaseWhenBufferShort() {
+        val processor = ClassicOscilloscopeProcessor()
+        val out = ClassicTraceOutput()
+
+        // 192 kHz at 50 ms/div -> 10 * 50 ms = 500 ms = 96,000 samples (fits inside 131,072 ring!)
+        val srHigh = 192000
+        val fullAvail = 120_000
+        val highL = FloatArray(fullAvail) { i -> sin(2.0 * PI * 100.0 * i / srHigh).toFloat() * 0.5f }
+        val highR = FloatArray(fullAvail)
+        processor.process(
+            left = highL,
+            right = highR,
+            availableFrames = fullAvail,
+            sampleRateHz = srHigh,
+            settings = OscilloscopeSettings(timebaseMsPerDiv = 50.0f),
+            out = out
+        )
+        assertEquals(96_000, out.displaySamples)
+        assertEquals(50.0f, out.effectiveTimebaseMsPerDiv, 0.05f)
+        assertTrue(out.triggered)
+
+        // Partial startup buffer (only 19,200 frames = 100 ms at 192 kHz) adapts effectiveTimebaseMsPerDiv to 10 ms/div
+        processor.process(
+            left = highL,
+            right = highR,
+            availableFrames = 19_200,
+            sampleRateHz = srHigh,
+            settings = OscilloscopeSettings(timebaseMsPerDiv = 50.0f),
+            out = out
+        )
+        assertEquals(19_200, out.displaySamples)
+        assertEquals(10.0f, out.effectiveTimebaseMsPerDiv, 0.05f)
+
+        // 8 kHz at 0.2 ms/div -> 2 ms = 16 samples
+        val lowL = FloatArray(256) { i -> sin(2.0 * PI * 400.0 * i / 8000.0).toFloat() * 0.6f }
+        processor.process(
+            left = lowL,
+            right = FloatArray(256),
+            availableFrames = 256,
+            sampleRateHz = 8000,
+            settings = OscilloscopeSettings(timebaseMsPerDiv = 0.2f),
+            out = out
+        )
+        assertEquals(16, out.displaySamples)
+        assertEquals(0.2f, out.effectiveTimebaseMsPerDiv, 0.01f)
+    }
+
+    @Test
+    fun classicTriggerSupportsLowFrequencyAt192kHzRightAndMonoSourcesAndRejectsNoisyReCrossings() {
+        val processor = ClassicOscilloscopeProcessor()
+        val out = ClassicTraceOutput()
+        val sr = 192000
+        val total = 16384
+        // 50 Hz sine at 192 kHz = 3840 samples/cycle (requires > 96-sample arming lookback)
+        val l = FloatArray(total)
+        val r = FloatArray(total) { i -> sin(2.0 * PI * 50.0 * i / sr).toFloat() * 0.7f }
+
+        processor.process(
+            left = l,
+            right = r,
+            availableFrames = total,
+            sampleRateHz = sr,
+            settings = OscilloscopeSettings(
+                timebaseMsPerDiv = 2.0f,
+                triggerSource = OscilloscopeTriggerSource.RIGHT,
+                triggerSlope = OscilloscopeTriggerSlope.RISING
+            ),
+            out = out
+        )
+        assertTrue("50 Hz wave at 192 kHz should arm and lock trigger", out.triggered)
+
+        // Mono sum source with L + R
+        val monoR = FloatArray(total) { i -> sin(2.0 * PI * 250.0 * i / 48000.0).toFloat() * 0.6f }
+        processor.process(
+            left = monoR,
+            right = monoR,
+            availableFrames = 4096,
+            sampleRateHz = 48000,
+            settings = OscilloscopeSettings(
+                timebaseMsPerDiv = 1.0f,
+                triggerSource = OscilloscopeTriggerSource.MONO_SUM,
+                channelDisplay = OscilloscopeChannelDisplay.MONO_SUM
+            ),
+            out = out
+        )
+        assertTrue(out.triggered)
+        assertFalse(out.drawSecondary)
+
+        // Shallow threshold dip above hysteresis floor (0.8 -> -0.002 -> 0.8) must not trigger false crossing
+        val noisy = FloatArray(4096) { i ->
+            when (i) {
+                3200 -> -0.002f
+                else -> 0.65f
+            }
+        }
+        processor.process(
+            left = noisy,
+            right = noisy,
+            availableFrames = 4096,
+            sampleRateHz = 48000,
+            settings = OscilloscopeSettings(timebaseMsPerDiv = 1.0f, triggerLevel = 0.0f),
+            out = out
+        )
+        assertFalse("Shallow bounce near threshold must be rejected by hysteresis", out.triggered)
+    }
+
+    @Test
+    fun stereoXyHandlesAntiPhaseSingleChannelAndViewportAspectEdgeCases() {
+        val processor = StereoXyOscilloscopeProcessor()
+        val n = 64
+        val left = FloatArray(n) { i -> sin(2.0 * PI * i / 32.0).toFloat() * 0.7f }
+        val antiRight = FloatArray(n) { i -> -left[i] }
+        val zero = FloatArray(n)
+        val out = StereoXyTraceOutput()
+
+        // Anti-phase -> correlation -1.0 and yNdc == -xNdc on square viewport
+        processor.process(left, antiRight, n, 48000, 1000, 1000, OscilloscopeSettings(), out)
+        assertEquals(-1.0f, out.metrics.stereoCorrelation, 1e-4f)
+        for (i in 0 until out.pointCount) {
+            assertEquals(-out.xNdc[i], out.yNdc[i], 1e-4f)
+        }
+
+        // Left-only -> purely horizontal trace (y == 0)
+        processor.process(left, zero, n, 48000, 1920, 1080, OscilloscopeSettings(), out)
+        for (i in 0 until out.pointCount) {
+            assertEquals(0f, out.yNdc[i], 1e-6f)
+        }
+
+        // Right-only -> purely vertical trace (x == 0)
+        processor.process(zero, left, n, 48000, 1920, 1080, OscilloscopeSettings(), out)
+        for (i in 0 until out.pointCount) {
+            assertEquals(0f, out.xNdc[i], 1e-6f)
+        }
+
+        // Ultrawide & 0x0 viewport edge cases remain finite & clamped
+        processor.process(left, antiRight, n, 48000, 0, 0, OscilloscopeSettings(xyGain = 8.0f), out)
+        for (i in 0 until out.pointCount) {
+            assertTrue(out.xNdc[i].isFinite() && out.yNdc[i].isFinite())
+            assertTrue(out.xNdc[i] in -1.35f..1.35f)
+            assertTrue(out.yNdc[i] in -1.35f..1.35f)
+        }
+    }
+
+    @Test
+    fun malformedDeserializationAndNonFinitePersistenceMathAreSafelyHandled() {
+        assertNull(OscilloscopeSettings.deserialize(null))
+        assertNull(OscilloscopeSettings.deserialize("   "))
+        assertNull(OscilloscopeSettings.deserialize("no_equals_or_empty=;"))
+
+        val parsed = OscilloscopeSettings.deserialize(
+            "tb=NaN;gain=Infinity;col=NOT_A_PRESET;customCol=-9999999999999;xyRot=abc;badpair"
+        )
+        assertNotNull(parsed)
+        requireNotNull(parsed)
+        assertEquals(2.0f, parsed.timebaseMsPerDiv, 1e-5f)
+        assertEquals(1.0f, parsed.amplitudeGain, 1e-5f)
+        assertEquals(OscilloscopeColorPreset.CLASSIC_GREEN, parsed.colorPreset)
+        assertTrue((parsed.effectivePrimaryArgb() ushr 24) == 0xFFL)
+
+        val nonFiniteDecay = OscilloscopePersistenceMath.computeDecayFactor(Float.NaN, Float.POSITIVE_INFINITY, Float.NaN)
+        assertTrue(nonFiniteDecay in 0f..0.985f)
+    }
+
+    @Test
+    fun productionEnginePreservesIndependentErrorStateAcrossModes() = runBlocking {
+        val engine = AuralisMilkDropEngine(context = null)
+        assertEquals(VisualizationEngineMode.MILKDROP, engine.visualizerState.value.visualizationMode)
+        assertEquals(VisualizerEngineStatus.READY, engine.visualizerState.value.engineStatus)
+
+        engine.setVisualizationMode(VisualizationEngineMode.CLASSIC_OSCILLOSCOPE)
+        assertEquals(VisualizationEngineMode.CLASSIC_OSCILLOSCOPE, engine.visualizerState.value.visualizationMode)
+        assertEquals(VisualizationEngineMode.CLASSIC_OSCILLOSCOPE, engine.compositeRenderer.mode)
+        assertEquals(VisualizationEngineMode.CLASSIC_OSCILLOSCOPE, engine.oscilloscopeRenderer.mode)
+
+        engine.setVisualizationMode(VisualizationEngineMode.STEREO_XY_OSCILLOSCOPE)
+        assertEquals(VisualizationEngineMode.STEREO_XY_OSCILLOSCOPE, engine.visualizerState.value.visualizationMode)
+        assertEquals(VisualizationEngineMode.STEREO_XY_OSCILLOSCOPE, engine.compositeRenderer.mode)
+        assertEquals(VisualizationEngineMode.STEREO_XY_OSCILLOSCOPE, engine.oscilloscopeRenderer.mode)
+
+        engine.onStreamDiscontinuity()
+        engine.setEnabled(false)
+        assertFalse(engine.visualizerState.value.enabled)
+        assertFalse(engine.glRenderer.enabled)
+        assertFalse(engine.oscilloscopeRenderer.enabled)
     }
 }

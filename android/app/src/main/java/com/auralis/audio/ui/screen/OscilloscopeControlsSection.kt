@@ -82,6 +82,10 @@ fun OscilloscopeTelemetryBar(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             if (mode == VisualizationEngineMode.CLASSIC_OSCILLOSCOPE) {
+                val isAdapted = telemetry.effectiveTimebaseMsPerDiv > 0f &&
+                    kotlin.math.abs(telemetry.effectiveTimebaseMsPerDiv - settings.timebaseMsPerDiv) > 0.1f
+                val shownTb = if (isAdapted) telemetry.effectiveTimebaseMsPerDiv else settings.timebaseMsPerDiv
+                val tbSuffix = if (isAdapted) " (adapted)" else ""
                 TelemetryReadoutBox(
                     label = "TRIGGER",
                     value = if (telemetry.triggered) {
@@ -95,9 +99,9 @@ fun OscilloscopeTelemetryBar(
                 TelemetryReadoutBox(
                     label = "TIMEBASE / FREQ",
                     value = if (telemetry.estimatedFreqHz >= 15f) {
-                        "${formatMs(settings.timebaseMsPerDiv)}/div · ${telemetry.estimatedFreqHz.roundToInt()} Hz"
+                        "${formatMs(shownTb)}/div$tbSuffix · ${telemetry.estimatedFreqHz.roundToInt()} Hz"
                     } else {
-                        "${formatMs(settings.timebaseMsPerDiv)}/div · ${telemetry.sampleRateHz / 1000} kHz"
+                        "${formatMs(shownTb)}/div$tbSuffix · ${telemetry.sampleRateHz / 1000} kHz"
                     },
                     modifier = Modifier.weight(1f)
                 )

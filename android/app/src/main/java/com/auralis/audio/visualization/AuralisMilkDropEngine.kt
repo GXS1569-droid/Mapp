@@ -48,6 +48,12 @@ class AuralisMilkDropEngine(
     )
     override val visualizerState: StateFlow<VisualizerState> = _visualizerState.asStateFlow()
 
+    @Volatile
+    private var milkDropError: String? = null
+
+    @Volatile
+    private var oscilloscopeError: String? = null
+
     val glRenderer: AuralisMilkDropGlRenderer = AuralisMilkDropGlRenderer(
         spectrumAnalyzer = spectrumAnalyzer,
         onTelemetryUpdate = { fps, bass, mid, treb, rms ->
@@ -62,16 +68,8 @@ class AuralisMilkDropEngine(
             }
         },
         onEngineError = { err ->
-            _visualizerState.update { state ->
-                state.copy(
-                    engineStatus = if (err == null) {
-                        VisualizerEngineStatus.READY
-                    } else {
-                        VisualizerEngineStatus.ERROR
-                    },
-                    lastErrorMessage = err
-                )
-            }
+            milkDropError = err
+            _visualizerState.update { applyActiveEngineErrorState(it) }
         },
         shaderLoader = MilkDropShaderLoader(context),
         textureManager = MilkDropTextureManager(context)
@@ -89,16 +87,8 @@ class AuralisMilkDropEngine(
             }
         },
         onEngineError = { err ->
-            _visualizerState.update { state ->
-                state.copy(
-                    engineStatus = if (err == null) {
-                        VisualizerEngineStatus.READY
-                    } else {
-                        VisualizerEngineStatus.ERROR
-                    },
-                    lastErrorMessage = err
-                )
-            }
+            oscilloscopeError = err
+            _visualizerState.update { applyActiveEngineErrorState(it) }
         }
     )
 
@@ -319,9 +309,11 @@ class AuralisMilkDropEngine(
             oscilloscopeRenderer.clearPersistence()
         }
         _visualizerState.update {
-            it.copy(
-                visualizationMode = mode,
-                engineName = engineNameForMode(mode)
+            applyActiveEngineErrorState(
+                it.copy(
+                    visualizationMode = mode,
+                    engineName = engineNameForMode(mode)
+                )
             )
         }
     }
@@ -344,12 +336,30 @@ class AuralisMilkDropEngine(
         }
         compositeRenderer.mode = mode
         _visualizerState.update {
-            it.copy(
-                visualizationMode = mode,
-                oscilloscopeSettings = sanitized,
-                engineName = engineNameForMode(mode)
+            applyActiveEngineErrorState(
+                it.copy(
+                    visualizationMode = mode,
+                    oscilloscopeSettings = sanitized,
+                    engineName = engineNameForMode(mode)
+                )
             )
         }
+    }
+
+    private fun applyActiveEngineErrorState(state: VisualizerState): VisualizerState {
+        val activeError = if (state.visualizationMode == VisualizationEngineMode.MILKDROP) {
+            milkDropError
+        } else {
+            oscilloscopeError
+        }
+        return state.copy(
+            engineStatus = if (activeError == null) {
+                VisualizerEngineStatus.READY
+            } else {
+                VisualizerEngineStatus.ERROR
+            },
+            lastErrorMessage = activeError
+        )
     }
 
     private fun engineNameForMode(mode: VisualizationEngineMode): String = when (mode) {

@@ -212,7 +212,14 @@ fun VisualizerScreen(
                 VisualizationEngineMode.MILKDROP -> vis.activePreset?.let { "${it.name} · ${it.author}" } ?: "OpenGL ES 3.0 MilkDrop engine"
                 VisualizationEngineMode.CLASSIC_OSCILLOSCOPE -> {
                     val trig = if (oscTelemetry.triggered) "Trigger Lock" else "Auto Sweep"
-                    "$trig · ${String.format("%.1f", vis.oscilloscopeSettings.timebaseMsPerDiv)} ms/div"
+                    val shownTb = if (oscTelemetry.effectiveTimebaseMsPerDiv > 0f &&
+                        kotlin.math.abs(oscTelemetry.effectiveTimebaseMsPerDiv - vis.oscilloscopeSettings.timebaseMsPerDiv) > 0.1f
+                    ) {
+                        oscTelemetry.effectiveTimebaseMsPerDiv
+                    } else {
+                        vis.oscilloscopeSettings.timebaseMsPerDiv
+                    }
+                    "$trig · ${String.format("%.1f", shownTb)} ms/div"
                 }
                 VisualizationEngineMode.STEREO_XY_OSCILLOSCOPE -> {
                     "L/R Vectorscope · Corr ${String.format("%+.2f", oscTelemetry.stereoCorrelation)}"
@@ -397,7 +404,14 @@ fun VisualizerScreen(
                             )
                             Text(
                                 text = if (activeEngineMode == VisualizationEngineMode.CLASSIC_OSCILLOSCOPE) {
-                                    "${String.format("%.1f", osc.timebaseMsPerDiv)} ms/div · ${String.format("%.1f", osc.amplitudeGain)}x · ${vis.measuredFps} FPS"
+                                    val shownTb = if (oscTelemetry.effectiveTimebaseMsPerDiv > 0f &&
+                                        kotlin.math.abs(oscTelemetry.effectiveTimebaseMsPerDiv - osc.timebaseMsPerDiv) > 0.1f
+                                    ) {
+                                        oscTelemetry.effectiveTimebaseMsPerDiv
+                                    } else {
+                                        osc.timebaseMsPerDiv
+                                    }
+                                    "${String.format("%.1f", shownTb)} ms/div · ${String.format("%.1f", osc.amplitudeGain)}x · ${vis.measuredFps} FPS"
                                 } else {
                                     "Gain ${String.format("%.1f", osc.xyGain)}x · ${osc.xyRotationDeg.roundToInt()}° · ${vis.measuredFps} FPS"
                                 },
@@ -973,8 +987,16 @@ private fun FullScreenMilkDropOverlay(
                             text = when (activeEngineMode) {
                                 VisualizationEngineMode.MILKDROP ->
                                     "${vis.measuredFps} FPS · Bass ${String.format("%.2f", vis.currentBassLevel)} · ${uiState.playback.currentTrack?.title ?: "No Track"}"
-                                VisualizationEngineMode.CLASSIC_OSCILLOSCOPE ->
-                                    "${vis.measuredFps} FPS · ${if (oscTelemetry.triggered) "TRIG LOCK" else "AUTO"} · ${String.format("%.1f", osc.timebaseMsPerDiv)} ms/div · ${uiState.playback.currentTrack?.title ?: "No Track"}"
+                                VisualizationEngineMode.CLASSIC_OSCILLOSCOPE -> {
+                                    val shownTb = if (oscTelemetry.effectiveTimebaseMsPerDiv > 0f &&
+                                        kotlin.math.abs(oscTelemetry.effectiveTimebaseMsPerDiv - osc.timebaseMsPerDiv) > 0.1f
+                                    ) {
+                                        oscTelemetry.effectiveTimebaseMsPerDiv
+                                    } else {
+                                        osc.timebaseMsPerDiv
+                                    }
+                                    "${vis.measuredFps} FPS · ${if (oscTelemetry.triggered) "TRIG LOCK" else "AUTO"} · ${String.format("%.1f", shownTb)} ms/div · ${uiState.playback.currentTrack?.title ?: "No Track"}"
+                                }
                                 VisualizationEngineMode.STEREO_XY_OSCILLOSCOPE ->
                                     "${vis.measuredFps} FPS · Phase ${String.format("%+.2f", oscTelemetry.stereoCorrelation)} · Gain ${String.format("%.1f", osc.xyGain)}x · ${uiState.playback.currentTrack?.title ?: "No Track"}"
                             },

@@ -1,14 +1,25 @@
 package com.auralis.audio.ui.components
 
+import android.app.ActivityManager
+import android.content.Context
 import android.opengl.GLSurfaceView
 import android.view.MotionEvent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -34,6 +45,34 @@ fun MilkDropSurfaceView(
     val lifecycleOwner = LocalLifecycleOwner.current
     val surfaceToken = remember { UUID.randomUUID().toString() }
     val latestSurfaceCallback by rememberUpdatedState(onSurfaceActiveChanged)
+
+    val supportsGlEs3 = remember(context) {
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        am?.deviceConfigurationInfo?.reqGlEsVersion?.let { it >= 0x30000 } ?: true
+    }
+
+    if (!supportsGlEs3) {
+        DisposableEffect(surfaceToken) {
+            latestSurfaceCallback(surfaceToken, false)
+            onDispose {
+                latestSurfaceCallback(surfaceToken, false)
+            }
+        }
+        Box(
+            modifier = modifier
+                .background(Color(0xFF0A0D12))
+                .padding(16.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = "OpenGL ES 3.0 is required for visualization rendering on this device.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = Color(0xFFB3C2D6),
+                textAlign = TextAlign.Center
+            )
+        }
+        return
+    }
 
     val glSurfaceView = remember(renderer) {
         GLSurfaceView(context).apply {

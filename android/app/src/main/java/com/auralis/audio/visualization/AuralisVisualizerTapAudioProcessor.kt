@@ -22,8 +22,8 @@ class AuralisVisualizerTapAudioProcessor(
     @Volatile
     var tapEnabled: Boolean = true
 
-    private var scratchShorts = ShortArray(8192)
-    private var scratchFloats = FloatArray(8192)
+    private val scratchShorts = ShortArray(8192)
+    private val scratchFloats = FloatArray(8192)
 
     override fun onConfigure(
         inputAudioFormat: AudioProcessor.AudioFormat
@@ -69,25 +69,25 @@ class AuralisVisualizerTapAudioProcessor(
         when (format.encoding) {
             C.ENCODING_PCM_16BIT -> {
                 val shortBuf = duplicate.asShortBuffer()
-                val count = shortBuf.remaining()
-                if (count <= 0) return
-                if (count > scratchShorts.size) {
-                    scratchShorts = ShortArray(count)
+                val maxChunk = (scratchShorts.size / channels) * channels
+                while (shortBuf.hasRemaining()) {
+                    val rawChunk = min(shortBuf.remaining(), maxChunk)
+                    val alignedChunk = (rawChunk / channels) * channels
+                    if (alignedChunk <= 0) break
+                    shortBuf.get(scratchShorts, 0, alignedChunk)
+                    spectrumSink.submitPcmFrames(scratchShorts, alignedChunk, sampleRate, channels)
                 }
-                val chunk = min(count, scratchShorts.size)
-                shortBuf.get(scratchShorts, 0, chunk)
-                spectrumSink.submitPcmFrames(scratchShorts, chunk, sampleRate, channels)
             }
             C.ENCODING_PCM_FLOAT -> {
                 val floatBuf = duplicate.asFloatBuffer()
-                val count = floatBuf.remaining()
-                if (count <= 0) return
-                if (count > scratchFloats.size) {
-                    scratchFloats = FloatArray(count)
+                val maxChunk = (scratchFloats.size / channels) * channels
+                while (floatBuf.hasRemaining()) {
+                    val rawChunk = min(floatBuf.remaining(), maxChunk)
+                    val alignedChunk = (rawChunk / channels) * channels
+                    if (alignedChunk <= 0) break
+                    floatBuf.get(scratchFloats, 0, alignedChunk)
+                    spectrumSink.submitPcmFloatFrames(scratchFloats, alignedChunk, sampleRate, channels)
                 }
-                val chunk = min(count, scratchFloats.size)
-                floatBuf.get(scratchFloats, 0, chunk)
-                spectrumSink.submitPcmFloatFrames(scratchFloats, chunk, sampleRate, channels)
             }
         }
     }

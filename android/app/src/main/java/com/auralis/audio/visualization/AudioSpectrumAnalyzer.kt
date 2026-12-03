@@ -38,22 +38,27 @@ class StereoSnapshotMeta {
 
 /**
  * Lock-free audio analysis bridge between the Media3 PCM tap thread and the OpenGL ES render thread.
- * Performs zero heap allocations on the audio thread and maintains a 32,768-frame synchronized stereo
- * ring buffer (~682 ms at 48 kHz) serving both MilkDrop FFT analysis and the Dual-Mode Oscilloscopes.
+ * Performs zero heap allocations on the audio thread and maintains a 131,072-frame synchronized stereo
+ * ring buffer (~682 ms even at 192 kHz) serving both MilkDrop FFT analysis and the Dual-Mode Oscilloscopes.
  */
 class AudioSpectrumAnalyzer {
 
     companion object {
         const val FFT_SIZE = 512
-        const val RING_SIZE = 32768
+        const val RING_SIZE = 131072
         private const val RING_MASK = RING_SIZE - 1
+        private const val RING_MASK_LONG = (RING_SIZE - 1).toLong()
+        private const val SAFE_READ_HEADROOM = 256
     }
 
     private val leftRing = FloatArray(RING_SIZE)
     private val rightRing = FloatArray(RING_SIZE)
+    private val writeSeq = AtomicLong(0L)
     private val writeIndex = AtomicInteger(0)
     private val totalFramesWritten = AtomicLong(0L)
     private val streamEpoch = AtomicInteger(0)
+    private val discontinuitySeq = AtomicLong(0L)
+    private val resetGeneration = AtomicLong(0L)
 
     @Volatile
     private var epochStartFrame: Long = 0L
@@ -63,6 +68,9 @@ class AudioSpectrumAnalyzer {
 
     @Volatile
     private var lastSubmittedTimeMs: Long = 0L
+
+    @Volatile
+    private var clearFftSmoothingPending: Boolean = false
 
     // Pre-allocated render-thread FFT workspace
     private val hannWindow = FloatArray(FFT_SIZE) { i ->
@@ -79,6 +87,8 @@ class AudioSpectrumAnalyzer {
     private var midAtt = 0f
     private var trebAtt = 0f
 
+    fun currentSampleRateHz(): Int = sampleRateHz
+
     private inline fun sanitizeUnitFloat(value: Float): Float {
         return if (value.isFinite()) value.coerceIn(-1f, 1f) else 0f
     }
@@ -87,52 +97,87 @@ class AudioSpectrumAnalyzer {
         val safeLen = min(length, interleaved.size)
         if (safeLen <= 0 || channelCount <= 0) return
         val clampedSr = sampleRateHz.coerceIn(8000, 192000)
+        val genAtStart = resetGeneration.get()
+        val discAtStart = discontinuitySeq.get()
+
+        val seqBefore = writeSeq.get()
+        writeSeq.set(seqBefore + 1L) // Mark odd (write in progress)
+
+        var total = totalFramesWritten.get()
         if (this.sampleRateHz != clampedSr) {
             this.sampleRateHz = clampedSr
-            epochStartFrame = totalFramesWritten.get()
+            epochStartFrame = total
             streamEpoch.incrementAndGet()
         }
-        var total = totalFramesWritten.get()
         val ch = channelCount.coerceAtLeast(1)
         var i = 0
         while (i + ch - 1 < safeLen) {
             val l = interleaved[i] / 32768f
             val r = if (ch >= 2) interleaved[i + 1] / 32768f else l
-            val slot = (total.toInt()) and RING_MASK
+            val slot = (total and RING_MASK_LONG).toInt()
             leftRing[slot] = l
             rightRing[slot] = r
             total++
             i += ch
         }
-        writeIndex.lazySet(total.toInt())
-        lastSubmittedTimeMs = System.currentTimeMillis()
-        totalFramesWritten.lazySet(total)
+        totalFramesWritten.set(total)
+        writeIndex.lazySet((total and RING_MASK_LONG).toInt())
+        if (resetGeneration.get() != genAtStart) {
+            // reset() occurred concurrently: quarantine frames written before/during reset
+            epochStartFrame = total
+            streamEpoch.incrementAndGet()
+            lastSubmittedTimeMs = 0L
+        } else {
+            if (discontinuitySeq.get() != discAtStart) {
+                epochStartFrame = total
+                streamEpoch.incrementAndGet()
+            }
+            lastSubmittedTimeMs = System.currentTimeMillis()
+        }
+        writeSeq.set(seqBefore + 2L) // Mark even (write committed)
     }
 
     fun submitFloatPcm(interleaved: FloatArray, length: Int, sampleRateHz: Int, channelCount: Int) {
         val safeLen = min(length, interleaved.size)
         if (safeLen <= 0 || channelCount <= 0) return
         val clampedSr = sampleRateHz.coerceIn(8000, 192000)
+        val genAtStart = resetGeneration.get()
+        val discAtStart = discontinuitySeq.get()
+
+        val seqBefore = writeSeq.get()
+        writeSeq.set(seqBefore + 1L) // Mark odd (write in progress)
+
+        var total = totalFramesWritten.get()
         if (this.sampleRateHz != clampedSr) {
             this.sampleRateHz = clampedSr
-            epochStartFrame = totalFramesWritten.get()
+            epochStartFrame = total
             streamEpoch.incrementAndGet()
         }
-        var total = totalFramesWritten.get()
         val ch = channelCount.coerceAtLeast(1)
         var i = 0
         while (i + ch - 1 < safeLen) {
             val l = sanitizeUnitFloat(interleaved[i])
             val r = if (ch >= 2) sanitizeUnitFloat(interleaved[i + 1]) else l
-            val slot = (total.toInt()) and RING_MASK
+            val slot = (total and RING_MASK_LONG).toInt()
             leftRing[slot] = l
             rightRing[slot] = r
             total++
             i += ch
         }
-        writeIndex.lazySet(total.toInt())
-        lastSubmittedTimeMs = System.currentTimeMillis()
-        totalFramesWritten.lazySet(total)
+        totalFramesWritten.set(total)
+        writeIndex.lazySet((total and RING_MASK_LONG).toInt())
+        if (resetGeneration.get() != genAtStart) {
+            epochStartFrame = total
+            streamEpoch.incrementAndGet()
+            lastSubmittedTimeMs = 0L
+        } else {
+            if (discontinuitySeq.get() != discAtStart) {
+                epochStartFrame = total
+                streamEpoch.incrementAndGet()
+            }
+            lastSubmittedTimeMs = System.currentTimeMillis()
+        }
+        writeSeq.set(seqBefore + 2L) // Mark even (write committed)
     }
 
     /**
@@ -140,30 +185,27 @@ class AudioSpectrumAnalyzer {
      * blocking the audio thread so oscilloscopes never mix pre-seek and post-seek sweeps.
      */
     fun onStreamDiscontinuity() {
+        discontinuitySeq.incrementAndGet()
         epochStartFrame = totalFramesWritten.get()
         streamEpoch.incrementAndGet()
     }
 
+    /**
+     * Non-blocking logical reset safe to call from the UI thread without racing against
+     * active audio-thread ring writes or GL-thread FFT smoothing fields.
+     */
     fun reset() {
-        leftRing.fill(0f)
-        rightRing.fill(0f)
-        writeIndex.set(0)
-        totalFramesWritten.set(0L)
-        epochStartFrame = 0L
-        streamEpoch.incrementAndGet()
-        smoothedBass = 0f
-        smoothedMid = 0f
-        smoothedTreb = 0f
-        bassAtt = 0f
-        midAtt = 0f
-        trebAtt = 0f
+        resetGeneration.incrementAndGet()
         lastSubmittedTimeMs = 0L
+        epochStartFrame = totalFramesWritten.get()
+        streamEpoch.incrementAndGet()
+        clearFftSmoothingPending = true
     }
 
     /**
      * Reads up to [requestedFrames] contiguous post-discontinuity stereo frames ending at the latest
-     * audio sample into [outLeft] and [outRight] without allocating. Uses sequence verification so
-     * concurrent producer writes never tear a frame window.
+     * audio sample into [outLeft] and [outRight] without allocating. Uses an odd/even seqlock plus
+     * generation verification so concurrent producer writes or flushes never tear a frame window.
      */
     fun readLatestStereoWindow(
         requestedFrames: Int,
@@ -172,31 +214,40 @@ class AudioSpectrumAnalyzer {
         outMeta: StereoSnapshotMeta,
         staleTimeoutMs: Long = 240L
     ): Int {
-        val maxOut = min(requestedFrames, min(outLeft.size, outRight.size)).coerceIn(0, RING_SIZE - 256)
+        val maxOut = min(requestedFrames, min(outLeft.size, outRight.size))
+            .coerceIn(0, RING_SIZE - SAFE_READ_HEADROOM)
         val now = System.currentTimeMillis()
-        val isRecent = lastSubmittedTimeMs > 0L && (now - lastSubmittedTimeMs) <= staleTimeoutMs
-        val sr = sampleRateHz
-        val epoch = streamEpoch.get()
+        val lastSubmit = lastSubmittedTimeMs
+        val isRecent = lastSubmit > 0L && (now - lastSubmit) <= staleTimeoutMs
 
         if (!isRecent || maxOut <= 0) {
             outMeta.frameCount = 0
-            outMeta.sampleRateHz = sr
-            outMeta.streamEpoch = epoch
+            outMeta.sampleRateHz = sampleRateHz
+            outMeta.streamEpoch = streamEpoch.get()
             outMeta.endFrameIndex = totalFramesWritten.get()
             outMeta.isActiveSignal = false
             outMeta.hasContinuityOverlap = false
             return 0
         }
 
-        for (attempt in 0 until 3) {
+        for (attempt in 0 until 6) {
+            val seq1 = writeSeq.get()
+            if ((seq1 and 1L) != 0L) continue
+            val gen1 = resetGeneration.get()
+            val disc1 = discontinuitySeq.get()
+
+            val sr = sampleRateHz
+            val epoch = streamEpoch.get()
             val endFrame = totalFramesWritten.get()
             val epochBase = epochStartFrame
-            val contiguousAvailable = (endFrame - epochBase).coerceIn(0L, (RING_SIZE - 256).toLong())
+            val contiguousAvailable = (endFrame - epochBase).coerceIn(0L, (RING_SIZE - SAFE_READ_HEADROOM).toLong())
             val count = min(maxOut.toLong(), contiguousAvailable).toInt()
             if (count <= 0) {
+                val seq2 = writeSeq.get()
+                if (seq2 != seq1) continue
                 outMeta.frameCount = 0
                 outMeta.sampleRateHz = sr
-                outMeta.streamEpoch = streamEpoch.get()
+                outMeta.streamEpoch = epoch
                 outMeta.endFrameIndex = endFrame
                 outMeta.isActiveSignal = false
                 outMeta.hasContinuityOverlap = false
@@ -205,16 +256,22 @@ class AudioSpectrumAnalyzer {
 
             val startFrame = endFrame - count
             for (i in 0 until count) {
-                val slot = ((startFrame + i).toInt()) and RING_MASK
+                val slot = ((startFrame + i) and RING_MASK_LONG).toInt()
                 outLeft[i] = leftRing[slot]
                 outRight[i] = rightRing[slot]
             }
 
+            val seq2 = writeSeq.get()
             val endAfter = totalFramesWritten.get()
-            if ((endAfter - startFrame) <= (RING_SIZE - 64).toLong()) {
+            if (seq1 == seq2 &&
+                gen1 == resetGeneration.get() &&
+                disc1 == discontinuitySeq.get() &&
+                endAfter >= startFrame &&
+                (endAfter - startFrame) <= (RING_SIZE - 64).toLong()
+            ) {
                 outMeta.frameCount = count
                 outMeta.sampleRateHz = sr
-                outMeta.streamEpoch = streamEpoch.get()
+                outMeta.streamEpoch = epoch
                 outMeta.endFrameIndex = endFrame
                 outMeta.isActiveSignal = true
                 outMeta.hasContinuityOverlap = false
@@ -223,7 +280,7 @@ class AudioSpectrumAnalyzer {
         }
 
         outMeta.frameCount = 0
-        outMeta.sampleRateHz = sr
+        outMeta.sampleRateHz = sampleRateHz
         outMeta.streamEpoch = streamEpoch.get()
         outMeta.endFrameIndex = totalFramesWritten.get()
         outMeta.isActiveSignal = false
@@ -245,28 +302,36 @@ class AudioSpectrumAnalyzer {
         outMeta: StereoSnapshotMeta,
         staleTimeoutMs: Long = 240L
     ): Int {
-        val cap = min(maxFrames, min(outLeft.size, outRight.size)).coerceIn(0, RING_SIZE - 256)
+        val cap = min(maxFrames, min(outLeft.size, outRight.size))
+            .coerceIn(0, RING_SIZE - SAFE_READ_HEADROOM)
         val now = System.currentTimeMillis()
-        val isRecent = lastSubmittedTimeMs > 0L && (now - lastSubmittedTimeMs) <= staleTimeoutMs
-        val sr = sampleRateHz
-        val epoch = streamEpoch.get()
+        val lastSubmit = lastSubmittedTimeMs
+        val isRecent = lastSubmit > 0L && (now - lastSubmit) <= staleTimeoutMs
 
         if (!isRecent || cap <= 0) {
             outMeta.frameCount = 0
-            outMeta.sampleRateHz = sr
-            outMeta.streamEpoch = epoch
+            outMeta.sampleRateHz = sampleRateHz
+            outMeta.streamEpoch = streamEpoch.get()
             outMeta.endFrameIndex = totalFramesWritten.get()
             outMeta.isActiveSignal = false
             outMeta.hasContinuityOverlap = false
             return 0
         }
 
-        for (attempt in 0 until 3) {
+        for (attempt in 0 until 6) {
+            val seq1 = writeSeq.get()
+            if ((seq1 and 1L) != 0L) continue
+            val gen1 = resetGeneration.get()
+            val disc1 = discontinuitySeq.get()
+
+            val sr = sampleRateHz
+            val currentEpoch = streamEpoch.get()
             val endFrame = totalFramesWritten.get()
             val epochBase = epochStartFrame
-            val currentEpoch = streamEpoch.get()
-            val contiguousAvailable = (endFrame - epochBase).coerceIn(0L, (RING_SIZE - 256).toLong())
+            val contiguousAvailable = (endFrame - epochBase).coerceIn(0L, (RING_SIZE - SAFE_READ_HEADROOM).toLong())
             if (contiguousAvailable <= 0L) {
+                val seq2 = writeSeq.get()
+                if (seq2 != seq1) continue
                 outMeta.frameCount = 0
                 outMeta.sampleRateHz = sr
                 outMeta.streamEpoch = currentEpoch
@@ -279,13 +344,15 @@ class AudioSpectrumAnalyzer {
             val canContinue = currentEpoch == lastEpoch &&
                 lastFrameIndex > epochBase &&
                 lastFrameIndex <= endFrame &&
-                (endFrame - (lastFrameIndex - 1L)) <= (RING_SIZE - 256).toLong()
+                (endFrame - (lastFrameIndex - 1L)) <= (RING_SIZE - SAFE_READ_HEADROOM).toLong()
 
             val startFrame: Long
             val overlap: Boolean
             if (canContinue) {
                 val delta = endFrame - lastFrameIndex
                 if (delta <= 0L) {
+                    val seq2 = writeSeq.get()
+                    if (seq2 != seq1) continue
                     outMeta.frameCount = 0
                     outMeta.sampleRateHz = sr
                     outMeta.streamEpoch = currentEpoch
@@ -309,13 +376,19 @@ class AudioSpectrumAnalyzer {
 
             val count = (endFrame - startFrame).toInt().coerceIn(0, cap)
             for (i in 0 until count) {
-                val slot = ((startFrame + i).toInt()) and RING_MASK
+                val slot = ((startFrame + i) and RING_MASK_LONG).toInt()
                 outLeft[i] = leftRing[slot]
                 outRight[i] = rightRing[slot]
             }
 
+            val seq2 = writeSeq.get()
             val endAfter = totalFramesWritten.get()
-            if ((endAfter - startFrame) <= (RING_SIZE - 64).toLong()) {
+            if (seq1 == seq2 &&
+                gen1 == resetGeneration.get() &&
+                disc1 == discontinuitySeq.get() &&
+                endAfter >= startFrame &&
+                (endAfter - startFrame) <= (RING_SIZE - 64).toLong()
+            ) {
                 outMeta.frameCount = count
                 outMeta.sampleRateHz = sr
                 outMeta.streamEpoch = currentEpoch
@@ -327,7 +400,7 @@ class AudioSpectrumAnalyzer {
         }
 
         outMeta.frameCount = 0
-        outMeta.sampleRateHz = sr
+        outMeta.sampleRateHz = sampleRateHz
         outMeta.streamEpoch = streamEpoch.get()
         outMeta.endFrameIndex = totalFramesWritten.get()
         outMeta.isActiveSignal = false
@@ -348,9 +421,20 @@ class AudioSpectrumAnalyzer {
         staleTimeoutMs: Long = 220L,
         outSpectrum: FloatArray? = null
     ): AudioAnalysisFrame {
+        if (clearFftSmoothingPending) {
+            clearFftSmoothingPending = false
+            smoothedBass = 0f
+            smoothedMid = 0f
+            smoothedTreb = 0f
+            bassAtt = 0f
+            midAtt = 0f
+            trebAtt = 0f
+        }
+
         val now = System.currentTimeMillis()
-        val isRecent = lastSubmittedTimeMs > 0L && (now - lastSubmittedTimeMs) <= staleTimeoutMs
-        val sr = sampleRateHz
+        val lastSubmit = lastSubmittedTimeMs
+        val isRecent = lastSubmit > 0L && (now - lastSubmit) <= staleTimeoutMs
+        var sr = sampleRateHz
 
         if (!isRecent) {
             // Smoothly decay levels to zero when paused or silent
@@ -376,22 +460,50 @@ class AudioSpectrumAnalyzer {
             )
         }
 
-        val endIdx = writeIndex.get()
-        val startIdx = endIdx - FFT_SIZE
         var sumSq = 0f
         val waveLen = min(outWaveformL.size, FFT_SIZE)
-        for (i in 0 until FFT_SIZE) {
-            val slot = (startIdx + i) and RING_MASK
-            val l = leftRing[slot]
-            val r = rightRing[slot]
-            if (i < waveLen) {
-                outWaveformL[i] = l
-                outWaveformR[i] = r
+        var captured = false
+        for (attempt in 0 until 4) {
+            val seq1 = writeSeq.get()
+            if ((seq1 and 1L) != 0L) continue
+            sr = sampleRateHz
+            val endTotal = totalFramesWritten.get()
+            val startTotal = endTotal - FFT_SIZE
+            var localSumSq = 0f
+            for (i in 0 until FFT_SIZE) {
+                val slot = ((startTotal + i) and RING_MASK_LONG).toInt()
+                val l = leftRing[slot]
+                val r = rightRing[slot]
+                if (i < waveLen) {
+                    outWaveformL[i] = l
+                    outWaveformR[i] = r
+                }
+                val mono = 0.5f * (l + r)
+                localSumSq += mono * mono
+                fftReal[i] = mono * hannWindow[i]
+                fftImag[i] = 0f
             }
-            val mono = 0.5f * (l + r)
-            sumSq += mono * mono
-            fftReal[i] = mono * hannWindow[i]
-            fftImag[i] = 0f
+            if (writeSeq.get() == seq1) {
+                sumSq = localSumSq
+                captured = true
+                break
+            }
+        }
+        if (!captured) {
+            outWaveformL.fill(0f)
+            outWaveformR.fill(0f)
+            outSpectrum?.fill(0f)
+            return AudioAnalysisFrame(
+                bass = smoothedBass,
+                mid = smoothedMid,
+                treb = smoothedTreb,
+                bassAtt = bassAtt,
+                midAtt = midAtt,
+                trebAtt = trebAtt,
+                rms = 0f,
+                sampleRateHz = sr,
+                isActiveSignal = false
+            )
         }
         val rms = sqrt(sumSq / FFT_SIZE).coerceIn(0f, 1f)
 
