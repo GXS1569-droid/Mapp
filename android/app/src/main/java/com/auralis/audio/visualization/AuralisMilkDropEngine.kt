@@ -3,6 +3,9 @@ package com.auralis.audio.visualization
 import android.content.Context
 import com.auralis.audio.domain.model.MilkDropImportSummary
 import com.auralis.audio.domain.model.MilkDropPresetInfo
+import com.auralis.audio.domain.model.OscilloscopeSettings
+import com.auralis.audio.domain.model.OscilloscopeTelemetry
+import com.auralis.audio.domain.model.VisualizationEngineMode
 import com.auralis.audio.domain.model.VisualizerEngineStatus
 import com.auralis.audio.domain.model.VisualizerQuality
 import com.auralis.audio.domain.model.VisualizerState
@@ -10,12 +13,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlin.math.max
 
 /**
- * Production MilkDrop visualization engine backed by [AudioSpectrumAnalyzer] and
- * [AuralisMilkDropGlRenderer] (OpenGL ES 3.0).
+ * Production visualization engine backed by [AudioSpectrumAnalyzer],
+ * [AuralisMilkDropGlRenderer] (OpenGL ES 3.0), and [AuralisOscilloscopeGlRenderer]
+ * multiplexed cleanly via [AuralisCompositeVisualizerRenderer].
  *
- * Audio decoding and DSP write lock-free PCM snapshots via [submitPcmFrames] /
+ * Audio decoding and DSP write lock-free stereo PCM snapshots via [submitPcmFrames] /
  * [submitPcmFloatFrames], completely independent from the OpenGL render thread.
  */
 class AuralisMilkDropEngine(
@@ -38,7 +43,7 @@ class AuralisMilkDropEngine(
             autoSwitchEnabled = false,
             autoSwitchIntervalSec = 25,
             engineStatus = VisualizerEngineStatus.READY,
-            engineName = "Auralis OpenGL ES 3.0 MilkDrop Engine"
+            engineName = engineNameForMode(VisualizationEngineMode.MILKDROP)
         )
     )
     override val visualizerState: StateFlow<VisualizerState> = _visualizerState.asStateFlow()
@@ -70,6 +75,36 @@ class AuralisMilkDropEngine(
         },
         shaderLoader = MilkDropShaderLoader(context),
         textureManager = MilkDropTextureManager(context)
+    )
+
+    val oscilloscopeRenderer: AuralisOscilloscopeGlRenderer = AuralisOscilloscopeGlRenderer(
+        spectrumAnalyzer = spectrumAnalyzer,
+        onTelemetryUpdate = { telemetry ->
+            _visualizerState.update { state ->
+                state.copy(
+                    measuredFps = telemetry.measuredFps,
+                    currentRmsLevel = max(telemetry.rmsLeft, telemetry.rmsRight),
+                    oscilloscopeTelemetry = telemetry
+                )
+            }
+        },
+        onEngineError = { err ->
+            _visualizerState.update { state ->
+                state.copy(
+                    engineStatus = if (err == null) {
+                        VisualizerEngineStatus.READY
+                    } else {
+                        VisualizerEngineStatus.ERROR
+                    },
+                    lastErrorMessage = err
+                )
+            }
+        }
+    )
+
+    val compositeRenderer: AuralisCompositeVisualizerRenderer = AuralisCompositeVisualizerRenderer(
+        milkDropRenderer = glRenderer,
+        oscilloscopeRenderer = oscilloscopeRenderer
     )
 
     override fun submitPcmFrames(interleavedSamples: ShortArray, sampleRateHz: Int, channelCount: Int) {
@@ -110,30 +145,41 @@ class AuralisMilkDropEngine(
         )
     }
 
+    override fun onStreamDiscontinuity() {
+        spectrumAnalyzer.onStreamDiscontinuity()
+        oscilloscopeRenderer.clearPersistence()
+    }
+
     override fun onSurfaceCreated(widthPx: Int, heightPx: Int) {
         glRenderer.onSurfaceCreatedInternal(widthPx, heightPx)
+        oscilloscopeRenderer.onSurfaceCreatedInternal(widthPx, heightPx)
     }
 
     override fun onSurfaceChanged(widthPx: Int, heightPx: Int) {
         glRenderer.onSurfaceChangedInternal(widthPx, heightPx)
+        oscilloscopeRenderer.onSurfaceChangedInternal(widthPx, heightPx)
     }
 
     override fun onDrawFrame() {
-        glRenderer.onDrawFrameInternal()
+        compositeRenderer.onDrawFrame(null)
     }
 
     override fun onSurfaceDestroyed() {
-        glRenderer.onSurfaceDestroyedInternal()
+        compositeRenderer.releaseGlResources()
     }
 
     override fun onTouchInput(normalizedX: Float, normalizedY: Float, isPressed: Boolean) {
-        glRenderer.setTouch(normalizedX, normalizedY, isPressed)
+        if (_visualizerState.value.visualizationMode == VisualizationEngineMode.MILKDROP) {
+            glRenderer.setTouch(normalizedX, normalizedY, isPressed)
+        }
     }
 
     override suspend fun setEnabled(enabled: Boolean) {
         glRenderer.enabled = enabled
+        oscilloscopeRenderer.enabled = enabled
         if (!enabled) {
             spectrumAnalyzer.reset()
+            oscilloscopeRenderer.clearPersistence()
         }
         _visualizerState.update {
             it.copy(
@@ -141,7 +187,8 @@ class AuralisMilkDropEngine(
                 currentBassLevel = if (enabled) it.currentBassLevel else 0f,
                 currentMidLevel = if (enabled) it.currentMidLevel else 0f,
                 currentTrebleLevel = if (enabled) it.currentTrebleLevel else 0f,
-                currentRmsLevel = if (enabled) it.currentRmsLevel else 0f
+                currentRmsLevel = if (enabled) it.currentRmsLevel else 0f,
+                oscilloscopeTelemetry = if (enabled) it.oscilloscopeTelemetry else OscilloscopeTelemetry()
             )
         }
     }
@@ -193,6 +240,7 @@ class AuralisMilkDropEngine(
     override suspend fun updateTargetFps(fps: Int) {
         val clamped = fps.coerceIn(30, 120)
         glRenderer.targetFps = clamped
+        oscilloscopeRenderer.targetFps = clamped
         _visualizerState.update { it.copy(targetFps = clamped) }
     }
 
@@ -240,7 +288,9 @@ class AuralisMilkDropEngine(
         val interval = autoSwitchIntervalSec.coerceIn(5, 120)
 
         glRenderer.enabled = enabled
+        oscilloscopeRenderer.enabled = enabled
         glRenderer.targetFps = fps
+        oscilloscopeRenderer.targetFps = fps
         glRenderer.quality = quality
         glRenderer.brightness = bright
         glRenderer.audioSensitivity = audio
@@ -260,5 +310,51 @@ class AuralisMilkDropEngine(
                 autoSwitchIntervalSec = interval
             )
         }
+    }
+
+    override suspend fun setVisualizationMode(mode: VisualizationEngineMode) {
+        compositeRenderer.mode = mode
+        if (mode != VisualizationEngineMode.MILKDROP) {
+            oscilloscopeRenderer.mode = mode
+            oscilloscopeRenderer.clearPersistence()
+        }
+        _visualizerState.update {
+            it.copy(
+                visualizationMode = mode,
+                engineName = engineNameForMode(mode)
+            )
+        }
+    }
+
+    override suspend fun updateOscilloscopeSettings(settings: OscilloscopeSettings) {
+        val sanitized = settings.sanitized()
+        oscilloscopeRenderer.settings = sanitized
+        _visualizerState.update { it.copy(oscilloscopeSettings = sanitized) }
+    }
+
+    override suspend fun restoreOscilloscopeState(
+        mode: VisualizationEngineMode,
+        settings: OscilloscopeSettings
+    ) {
+        val sanitized = settings.sanitized()
+        oscilloscopeRenderer.settings = sanitized
+        if (mode != VisualizationEngineMode.MILKDROP) {
+            oscilloscopeRenderer.mode = mode
+            oscilloscopeRenderer.clearPersistence()
+        }
+        compositeRenderer.mode = mode
+        _visualizerState.update {
+            it.copy(
+                visualizationMode = mode,
+                oscilloscopeSettings = sanitized,
+                engineName = engineNameForMode(mode)
+            )
+        }
+    }
+
+    private fun engineNameForMode(mode: VisualizationEngineMode): String = when (mode) {
+        VisualizationEngineMode.MILKDROP -> "Auralis OpenGL ES 3.0 MilkDrop Engine"
+        VisualizationEngineMode.CLASSIC_OSCILLOSCOPE -> "Auralis Classic Oscilloscope (X-T)"
+        VisualizationEngineMode.STEREO_XY_OSCILLOSCOPE -> "Auralis Stereo XY Vectorscope"
     }
 }

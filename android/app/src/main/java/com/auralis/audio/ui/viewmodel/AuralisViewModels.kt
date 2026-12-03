@@ -1,6 +1,7 @@
 package com.auralis.audio.ui.viewmodel
 
 import android.net.Uri
+import android.opengl.GLSurfaceView
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -28,11 +29,13 @@ import com.auralis.audio.domain.model.LibrarySortOrder
 import com.auralis.audio.domain.model.LibraryTab
 import com.auralis.audio.domain.model.MilkDropPresetInfo
 import com.auralis.audio.domain.model.OnlineArtworkCandidate
+import com.auralis.audio.domain.model.OscilloscopeSettings
 import com.auralis.audio.domain.model.ParametricFilterType
 import com.auralis.audio.domain.model.PlaybackState
 import com.auralis.audio.domain.model.RepeatMode
 import com.auralis.audio.domain.model.ReverbPreset
 import com.auralis.audio.domain.model.ThemePreference
+import com.auralis.audio.domain.model.VisualizationEngineMode
 import com.auralis.audio.domain.model.VisualizerQuality
 import com.auralis.audio.domain.model.VisualizerState
 import com.auralis.audio.dsp.AuralisEffectsAudioProcessor
@@ -97,6 +100,9 @@ class AuralisMainViewModel(
 
     val milkDropRenderer: AuralisMilkDropGlRenderer?
         get() = audioSessionRepository.glRenderer
+
+    val visualizerRenderer: GLSurfaceView.Renderer?
+        get() = audioSessionRepository.compositeVisualizerRenderer
 
     val artworkManager: AlbumArtworkManager
         get() = musicLibraryRepository.artworkManager
@@ -714,6 +720,18 @@ class AuralisMainViewModel(
 
     fun updateVisualizerAutoSwitch(enabled: Boolean, intervalSec: Int) {
         viewModelScope.launch { audioSessionRepository.updateVisualizerAutoSwitch(enabled, intervalSec) }
+    }
+
+    fun setVisualizationMode(mode: VisualizationEngineMode) {
+        viewModelScope.launch { audioSessionRepository.setVisualizationMode(mode) }
+    }
+
+    fun updateOscilloscopeSettings(settings: OscilloscopeSettings) {
+        viewModelScope.launch { audioSessionRepository.updateOscilloscopeSettings(settings) }
+    }
+
+    fun resetOscilloscopeSettings() {
+        viewModelScope.launch { audioSessionRepository.resetOscilloscopeSettings() }
     }
 
     fun onVisualizerTouchInput(nx: Float, ny: Float, isPressed: Boolean) {

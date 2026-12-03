@@ -1,6 +1,7 @@
 package com.auralis.audio.visualization
 
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -23,21 +24,39 @@ data class AudioAnalysisFrame(
 )
 
 /**
+ * Reusable metadata holder populated by [AudioSpectrumAnalyzer.readLatestStereoWindow] and
+ * [AudioSpectrumAnalyzer.readStereoDeltaWindow] with zero heap allocations.
+ */
+class StereoSnapshotMeta {
+    var frameCount: Int = 0
+    var sampleRateHz: Int = 48000
+    var streamEpoch: Int = 0
+    var endFrameIndex: Long = 0L
+    var isActiveSignal: Boolean = false
+    var hasContinuityOverlap: Boolean = false
+}
+
+/**
  * Lock-free audio analysis bridge between the Media3 PCM tap thread and the OpenGL ES render thread.
- * Performs zero heap allocations on the audio thread and computes a 512-point Hann-windowed
- * Radix-2 FFT + stereo oscilloscope snapshot on demand for MilkDrop equations and waveforms.
+ * Performs zero heap allocations on the audio thread and maintains a 32,768-frame synchronized stereo
+ * ring buffer (~682 ms at 48 kHz) serving both MilkDrop FFT analysis and the Dual-Mode Oscilloscopes.
  */
 class AudioSpectrumAnalyzer {
 
     companion object {
         const val FFT_SIZE = 512
-        const val RING_SIZE = 2048
+        const val RING_SIZE = 32768
         private const val RING_MASK = RING_SIZE - 1
     }
 
     private val leftRing = FloatArray(RING_SIZE)
     private val rightRing = FloatArray(RING_SIZE)
     private val writeIndex = AtomicInteger(0)
+    private val totalFramesWritten = AtomicLong(0L)
+    private val streamEpoch = AtomicInteger(0)
+
+    @Volatile
+    private var epochStartFrame: Long = 0L
 
     @Volatile
     private var sampleRateHz: Int = 48000
@@ -60,48 +79,78 @@ class AudioSpectrumAnalyzer {
     private var midAtt = 0f
     private var trebAtt = 0f
 
+    private inline fun sanitizeUnitFloat(value: Float): Float {
+        return if (value.isFinite()) value.coerceIn(-1f, 1f) else 0f
+    }
+
     fun submitShortPcm(interleaved: ShortArray, length: Int, sampleRateHz: Int, channelCount: Int) {
-        if (length <= 0 || channelCount <= 0) return
-        this.sampleRateHz = sampleRateHz.coerceIn(8000, 192000)
-        var idx = writeIndex.get()
+        val safeLen = min(length, interleaved.size)
+        if (safeLen <= 0 || channelCount <= 0) return
+        val clampedSr = sampleRateHz.coerceIn(8000, 192000)
+        if (this.sampleRateHz != clampedSr) {
+            this.sampleRateHz = clampedSr
+            epochStartFrame = totalFramesWritten.get()
+            streamEpoch.incrementAndGet()
+        }
+        var total = totalFramesWritten.get()
         val ch = channelCount.coerceAtLeast(1)
         var i = 0
-        while (i + ch - 1 < length) {
+        while (i + ch - 1 < safeLen) {
             val l = interleaved[i] / 32768f
             val r = if (ch >= 2) interleaved[i + 1] / 32768f else l
-            val slot = idx and RING_MASK
+            val slot = (total.toInt()) and RING_MASK
             leftRing[slot] = l
             rightRing[slot] = r
-            idx++
+            total++
             i += ch
         }
-        writeIndex.lazySet(idx)
+        writeIndex.lazySet(total.toInt())
         lastSubmittedTimeMs = System.currentTimeMillis()
+        totalFramesWritten.lazySet(total)
     }
 
     fun submitFloatPcm(interleaved: FloatArray, length: Int, sampleRateHz: Int, channelCount: Int) {
-        if (length <= 0 || channelCount <= 0) return
-        this.sampleRateHz = sampleRateHz.coerceIn(8000, 192000)
-        var idx = writeIndex.get()
+        val safeLen = min(length, interleaved.size)
+        if (safeLen <= 0 || channelCount <= 0) return
+        val clampedSr = sampleRateHz.coerceIn(8000, 192000)
+        if (this.sampleRateHz != clampedSr) {
+            this.sampleRateHz = clampedSr
+            epochStartFrame = totalFramesWritten.get()
+            streamEpoch.incrementAndGet()
+        }
+        var total = totalFramesWritten.get()
         val ch = channelCount.coerceAtLeast(1)
         var i = 0
-        while (i + ch - 1 < length) {
-            val l = interleaved[i].coerceIn(-1f, 1f)
-            val r = if (ch >= 2) interleaved[i + 1].coerceIn(-1f, 1f) else l
-            val slot = idx and RING_MASK
+        while (i + ch - 1 < safeLen) {
+            val l = sanitizeUnitFloat(interleaved[i])
+            val r = if (ch >= 2) sanitizeUnitFloat(interleaved[i + 1]) else l
+            val slot = (total.toInt()) and RING_MASK
             leftRing[slot] = l
             rightRing[slot] = r
-            idx++
+            total++
             i += ch
         }
-        writeIndex.lazySet(idx)
+        writeIndex.lazySet(total.toInt())
         lastSubmittedTimeMs = System.currentTimeMillis()
+        totalFramesWritten.lazySet(total)
+    }
+
+    /**
+     * Marks a stream seek / track change / processor flush without clearing audio output or
+     * blocking the audio thread so oscilloscopes never mix pre-seek and post-seek sweeps.
+     */
+    fun onStreamDiscontinuity() {
+        epochStartFrame = totalFramesWritten.get()
+        streamEpoch.incrementAndGet()
     }
 
     fun reset() {
         leftRing.fill(0f)
         rightRing.fill(0f)
         writeIndex.set(0)
+        totalFramesWritten.set(0L)
+        epochStartFrame = 0L
+        streamEpoch.incrementAndGet()
         smoothedBass = 0f
         smoothedMid = 0f
         smoothedTreb = 0f
@@ -109,6 +158,181 @@ class AudioSpectrumAnalyzer {
         midAtt = 0f
         trebAtt = 0f
         lastSubmittedTimeMs = 0L
+    }
+
+    /**
+     * Reads up to [requestedFrames] contiguous post-discontinuity stereo frames ending at the latest
+     * audio sample into [outLeft] and [outRight] without allocating. Uses sequence verification so
+     * concurrent producer writes never tear a frame window.
+     */
+    fun readLatestStereoWindow(
+        requestedFrames: Int,
+        outLeft: FloatArray,
+        outRight: FloatArray,
+        outMeta: StereoSnapshotMeta,
+        staleTimeoutMs: Long = 240L
+    ): Int {
+        val maxOut = min(requestedFrames, min(outLeft.size, outRight.size)).coerceIn(0, RING_SIZE - 256)
+        val now = System.currentTimeMillis()
+        val isRecent = lastSubmittedTimeMs > 0L && (now - lastSubmittedTimeMs) <= staleTimeoutMs
+        val sr = sampleRateHz
+        val epoch = streamEpoch.get()
+
+        if (!isRecent || maxOut <= 0) {
+            outMeta.frameCount = 0
+            outMeta.sampleRateHz = sr
+            outMeta.streamEpoch = epoch
+            outMeta.endFrameIndex = totalFramesWritten.get()
+            outMeta.isActiveSignal = false
+            outMeta.hasContinuityOverlap = false
+            return 0
+        }
+
+        for (attempt in 0 until 3) {
+            val endFrame = totalFramesWritten.get()
+            val epochBase = epochStartFrame
+            val contiguousAvailable = (endFrame - epochBase).coerceIn(0L, (RING_SIZE - 256).toLong())
+            val count = min(maxOut.toLong(), contiguousAvailable).toInt()
+            if (count <= 0) {
+                outMeta.frameCount = 0
+                outMeta.sampleRateHz = sr
+                outMeta.streamEpoch = streamEpoch.get()
+                outMeta.endFrameIndex = endFrame
+                outMeta.isActiveSignal = false
+                outMeta.hasContinuityOverlap = false
+                return 0
+            }
+
+            val startFrame = endFrame - count
+            for (i in 0 until count) {
+                val slot = ((startFrame + i).toInt()) and RING_MASK
+                outLeft[i] = leftRing[slot]
+                outRight[i] = rightRing[slot]
+            }
+
+            val endAfter = totalFramesWritten.get()
+            if ((endAfter - startFrame) <= (RING_SIZE - 64).toLong()) {
+                outMeta.frameCount = count
+                outMeta.sampleRateHz = sr
+                outMeta.streamEpoch = streamEpoch.get()
+                outMeta.endFrameIndex = endFrame
+                outMeta.isActiveSignal = true
+                outMeta.hasContinuityOverlap = false
+                return count
+            }
+        }
+
+        outMeta.frameCount = 0
+        outMeta.sampleRateHz = sr
+        outMeta.streamEpoch = streamEpoch.get()
+        outMeta.endFrameIndex = totalFramesWritten.get()
+        outMeta.isActiveSignal = false
+        outMeta.hasContinuityOverlap = false
+        return 0
+    }
+
+    /**
+     * Reads the exact contiguous stereo delta written since [lastFrameIndex] (including 1 overlap
+     * sample when contiguous so connected XY traces never have inter-frame gaps).
+     */
+    fun readStereoDeltaWindow(
+        lastFrameIndex: Long,
+        lastEpoch: Int,
+        maxFrames: Int,
+        defaultSeedFrames: Int,
+        outLeft: FloatArray,
+        outRight: FloatArray,
+        outMeta: StereoSnapshotMeta,
+        staleTimeoutMs: Long = 240L
+    ): Int {
+        val cap = min(maxFrames, min(outLeft.size, outRight.size)).coerceIn(0, RING_SIZE - 256)
+        val now = System.currentTimeMillis()
+        val isRecent = lastSubmittedTimeMs > 0L && (now - lastSubmittedTimeMs) <= staleTimeoutMs
+        val sr = sampleRateHz
+        val epoch = streamEpoch.get()
+
+        if (!isRecent || cap <= 0) {
+            outMeta.frameCount = 0
+            outMeta.sampleRateHz = sr
+            outMeta.streamEpoch = epoch
+            outMeta.endFrameIndex = totalFramesWritten.get()
+            outMeta.isActiveSignal = false
+            outMeta.hasContinuityOverlap = false
+            return 0
+        }
+
+        for (attempt in 0 until 3) {
+            val endFrame = totalFramesWritten.get()
+            val epochBase = epochStartFrame
+            val currentEpoch = streamEpoch.get()
+            val contiguousAvailable = (endFrame - epochBase).coerceIn(0L, (RING_SIZE - 256).toLong())
+            if (contiguousAvailable <= 0L) {
+                outMeta.frameCount = 0
+                outMeta.sampleRateHz = sr
+                outMeta.streamEpoch = currentEpoch
+                outMeta.endFrameIndex = endFrame
+                outMeta.isActiveSignal = false
+                outMeta.hasContinuityOverlap = false
+                return 0
+            }
+
+            val canContinue = currentEpoch == lastEpoch &&
+                lastFrameIndex > epochBase &&
+                lastFrameIndex <= endFrame &&
+                (endFrame - (lastFrameIndex - 1L)) <= (RING_SIZE - 256).toLong()
+
+            val startFrame: Long
+            val overlap: Boolean
+            if (canContinue) {
+                val delta = endFrame - lastFrameIndex
+                if (delta <= 0L) {
+                    outMeta.frameCount = 0
+                    outMeta.sampleRateHz = sr
+                    outMeta.streamEpoch = currentEpoch
+                    outMeta.endFrameIndex = endFrame
+                    outMeta.isActiveSignal = true
+                    outMeta.hasContinuityOverlap = false
+                    return 0
+                }
+                if (delta + 1L <= cap.toLong()) {
+                    startFrame = lastFrameIndex - 1L
+                    overlap = true
+                } else {
+                    startFrame = endFrame - cap.toLong()
+                    overlap = false
+                }
+            } else {
+                val seed = min(cap.toLong(), min(defaultSeedFrames.toLong(), contiguousAvailable))
+                startFrame = endFrame - seed
+                overlap = false
+            }
+
+            val count = (endFrame - startFrame).toInt().coerceIn(0, cap)
+            for (i in 0 until count) {
+                val slot = ((startFrame + i).toInt()) and RING_MASK
+                outLeft[i] = leftRing[slot]
+                outRight[i] = rightRing[slot]
+            }
+
+            val endAfter = totalFramesWritten.get()
+            if ((endAfter - startFrame) <= (RING_SIZE - 64).toLong()) {
+                outMeta.frameCount = count
+                outMeta.sampleRateHz = sr
+                outMeta.streamEpoch = currentEpoch
+                outMeta.endFrameIndex = endFrame
+                outMeta.isActiveSignal = true
+                outMeta.hasContinuityOverlap = overlap
+                return count
+            }
+        }
+
+        outMeta.frameCount = 0
+        outMeta.sampleRateHz = sr
+        outMeta.streamEpoch = streamEpoch.get()
+        outMeta.endFrameIndex = totalFramesWritten.get()
+        outMeta.isActiveSignal = false
+        outMeta.hasContinuityOverlap = false
+        return 0
     }
 
     /**

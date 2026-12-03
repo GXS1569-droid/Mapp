@@ -2,6 +2,8 @@ package com.auralis.audio.visualization
 
 import com.auralis.audio.domain.model.MilkDropImportSummary
 import com.auralis.audio.domain.model.MilkDropPresetInfo
+import com.auralis.audio.domain.model.OscilloscopeSettings
+import com.auralis.audio.domain.model.VisualizationEngineMode
 import com.auralis.audio.domain.model.VisualizerEngineStatus
 import com.auralis.audio.domain.model.VisualizerQuality
 import com.auralis.audio.domain.model.VisualizerState
@@ -119,6 +121,26 @@ class FoundationMilkDropEngine : MilkDropEngine {
                 transitionDurationSec = transitionDurationSec.coerceIn(0f, 8f),
                 autoSwitchEnabled = autoSwitchEnabled,
                 autoSwitchIntervalSec = autoSwitchIntervalSec.coerceIn(5, 120)
+            )
+        }
+    }
+
+    override suspend fun setVisualizationMode(mode: VisualizationEngineMode) {
+        _visualizerState.update { it.copy(visualizationMode = mode) }
+    }
+
+    override suspend fun updateOscilloscopeSettings(settings: OscilloscopeSettings) {
+        _visualizerState.update { it.copy(oscilloscopeSettings = settings.sanitized()) }
+    }
+
+    override suspend fun restoreOscilloscopeState(
+        mode: VisualizationEngineMode,
+        settings: OscilloscopeSettings
+    ) {
+        _visualizerState.update {
+            it.copy(
+                visualizationMode = mode,
+                oscilloscopeSettings = settings.sanitized()
             )
         }
     }

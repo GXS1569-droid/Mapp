@@ -365,9 +365,12 @@ fun AuralisRootScaffold(
                 composable(AuralisDestination.VISUALIZER.route) {
                     VisualizerScreen(
                         uiState = uiState,
-                        renderer = viewModel.milkDropRenderer,
+                        renderer = viewModel.visualizerRenderer,
                         onToggleVisualizer = viewModel::setVisualizerEnabled,
                         onSetFullScreen = viewModel::setVisualizerFullScreen,
+                        onSelectVisualizationMode = viewModel::setVisualizationMode,
+                        onUpdateOscilloscopeSettings = viewModel::updateOscilloscopeSettings,
+                        onResetOscilloscopeSettings = viewModel::resetOscilloscopeSettings,
                         onUpdateSensitivity = viewModel::updateVisualizerSensitivity,
                         onUpdateBrightness = viewModel::updateVisualizerBrightness,
                         onUpdateTargetFps = viewModel::updateVisualizerTargetFps,

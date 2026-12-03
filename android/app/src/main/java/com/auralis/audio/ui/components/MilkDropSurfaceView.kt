@@ -13,17 +13,16 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.auralis.audio.visualization.AuralisMilkDropGlRenderer
 import java.util.UUID
 
 /**
- * Lifecycle-aware Compose host for [AuralisMilkDropGlRenderer] using an OpenGL ES 3.0
- * [GLSurfaceView]. Properly pauses/resumes GL rendering with the Android lifecycle, respects
- * `keepScreenOn`, and forwards multi-touch normalized coordinates into the shader ripple engine.
+ * Lifecycle-aware Compose host for Auralis's OpenGL ES 3.0 visualizers (MilkDrop and
+ * Dual-Mode Oscilloscopes) using a single [GLSurfaceView]. Properly pauses/resumes GL rendering
+ * with the Android lifecycle, respects `keepScreenOn`, and forwards touch coordinates.
  */
 @Composable
 fun MilkDropSurfaceView(
-    renderer: AuralisMilkDropGlRenderer,
+    renderer: GLSurfaceView.Renderer,
     keepScreenOn: Boolean,
     isEnabled: Boolean = true,
     onTouchInput: (normalizedX: Float, normalizedY: Float, isPressed: Boolean) -> Unit,

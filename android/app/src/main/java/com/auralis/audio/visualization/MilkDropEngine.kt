@@ -39,11 +39,17 @@ interface AudioSpectrumSink {
             submitPcmFloatFrames(interleavedSamples.copyOf(length), sampleRateHz, channelCount)
         }
     }
+
+    /**
+     * Signals an audio stream discontinuity (seek, track change, or flush) from the audio thread.
+     * Must remain lock-free and allocation-free.
+     */
+    fun onStreamDiscontinuity() {}
 }
 
 /**
- * Contract for Auralis's OpenGL ES 3.0 MilkDrop visualization engine (or a future native
- * libprojectM backend). Exposes only controls genuinely implemented by the renderer.
+ * Contract for Auralis's OpenGL ES 3.0 visualization engine (MilkDrop + native Oscilloscopes).
+ * Exposes only controls genuinely implemented by the renderers.
  */
 interface MilkDropEngine : AudioSpectrumSink {
     val visualizerState: StateFlow<VisualizerState>
@@ -79,4 +85,11 @@ interface MilkDropEngine : AudioSpectrumSink {
         autoSwitchEnabled: Boolean,
         autoSwitchIntervalSec: Int
     )
+
+    suspend fun setVisualizationMode(mode: com.auralis.audio.domain.model.VisualizationEngineMode) {}
+    suspend fun updateOscilloscopeSettings(settings: com.auralis.audio.domain.model.OscilloscopeSettings) {}
+    suspend fun restoreOscilloscopeState(
+        mode: com.auralis.audio.domain.model.VisualizationEngineMode,
+        settings: com.auralis.audio.domain.model.OscilloscopeSettings
+    ) {}
 }

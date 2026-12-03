@@ -64,5 +64,8 @@ data class VisualizerState(
     val currentTrebleLevel: Float = 0f,
     val currentRmsLevel: Float = 0f,
     val lastImportSummary: MilkDropImportSummary? = null,
-    val lastErrorMessage: String? = null
+    val lastErrorMessage: String? = null,
+    val visualizationMode: VisualizationEngineMode = VisualizationEngineMode.MILKDROP,
+    val oscilloscopeSettings: OscilloscopeSettings = OscilloscopeSettings(),
+    val oscilloscopeTelemetry: OscilloscopeTelemetry = OscilloscopeTelemetry()
 )

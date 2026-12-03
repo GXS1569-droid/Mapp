@@ -283,8 +283,8 @@ fun SettingsScreen(
             )
             SettingsNavigationRow(
                 icon = Icons.Outlined.AutoGraph,
-                title = "Open MilkDrop Visualizer",
-                subtitle = "${vis.availablePresets.size} presets installed",
+                title = "Open Visualizer & Oscilloscopes",
+                subtitle = "${vis.visualizationMode.shortLabel} · ${vis.availablePresets.size} MilkDrop presets",
                 onClick = onOpenVisualizer
             )
         }

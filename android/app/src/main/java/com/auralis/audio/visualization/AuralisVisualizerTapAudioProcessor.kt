@@ -22,8 +22,8 @@ class AuralisVisualizerTapAudioProcessor(
     @Volatile
     var tapEnabled: Boolean = true
 
-    private var scratchShorts = ShortArray(2048)
-    private var scratchFloats = FloatArray(2048)
+    private var scratchShorts = ShortArray(8192)
+    private var scratchFloats = FloatArray(8192)
 
     override fun onConfigure(
         inputAudioFormat: AudioProcessor.AudioFormat
@@ -40,6 +40,12 @@ class AuralisVisualizerTapAudioProcessor(
             return AudioProcessor.AudioFormat.NOT_SET
         }
         return inputAudioFormat
+    }
+
+    override fun onFlush() {
+        if (tapEnabled) {
+            spectrumSink.onStreamDiscontinuity()
+        }
     }
 
     override fun queueInput(inputBuffer: ByteBuffer) {

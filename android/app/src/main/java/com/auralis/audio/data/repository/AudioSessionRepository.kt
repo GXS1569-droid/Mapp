@@ -1,6 +1,7 @@
 package com.auralis.audio.data.repository
 
 import android.net.Uri
+import android.opengl.GLSurfaceView
 import android.util.Log
 import com.auralis.audio.data.local.preferences.PersistedPlaybackSession
 import com.auralis.audio.data.local.preferences.PersistedVisualizerSettings
@@ -13,11 +14,13 @@ import com.auralis.audio.domain.model.EqualizerState
 import com.auralis.audio.domain.model.EqualizerTopology
 import com.auralis.audio.domain.model.MilkDropImportSummary
 import com.auralis.audio.domain.model.MilkDropPresetInfo
+import com.auralis.audio.domain.model.OscilloscopeSettings
 import com.auralis.audio.domain.model.ParametricEqBand
 import com.auralis.audio.domain.model.ParametricFilterType
 import com.auralis.audio.domain.model.PlaybackState
 import com.auralis.audio.domain.model.RepeatMode
 import com.auralis.audio.domain.model.ReverbPreset
+import com.auralis.audio.domain.model.VisualizationEngineMode
 import com.auralis.audio.domain.model.VisualizerQuality
 import com.auralis.audio.domain.model.VisualizerState
 import com.auralis.audio.dsp.AuralisEffectsAudioProcessor
@@ -88,6 +91,9 @@ class AudioSessionRepository(
 
     val glRenderer: AuralisMilkDropGlRenderer?
         get() = (milkDropEngine as? AuralisMilkDropEngine)?.glRenderer
+
+    val compositeVisualizerRenderer: GLSurfaceView.Renderer?
+        get() = (milkDropEngine as? AuralisMilkDropEngine)?.compositeRenderer ?: glRenderer
 
     val isPlaybackEngineConnected: Boolean get() = playbackController.isEngineConnected
     val isNativeDspAttached: Boolean get() = dspEngine.isNativeDspAttached
@@ -191,6 +197,10 @@ class AudioSessionRepository(
                 transitionDurationSec = persisted.transitionDurationSec,
                 autoSwitchEnabled = persisted.autoSwitchEnabled,
                 autoSwitchIntervalSec = persisted.autoSwitchIntervalSec
+            )
+            milkDropEngine.restoreOscilloscopeState(
+                mode = persisted.visualizationMode,
+                settings = persisted.oscilloscopeSettings
             )
             val targetPreset = catalog.find { it.id == persisted.activeMilkDropPresetId }
                 ?: catalog.firstOrNull()
@@ -721,6 +731,23 @@ class AudioSessionRepository(
         restartAutoSwitchTimerIfNeeded()
     }
 
+    suspend fun setVisualizationMode(mode: VisualizationEngineMode) {
+        milkDropEngine.setVisualizationMode(mode)
+        syncVisualizerTapState()
+        persistVisualizerState(immediate = true)
+        restartAutoSwitchTimerIfNeeded()
+    }
+
+    suspend fun updateOscilloscopeSettings(settings: OscilloscopeSettings) {
+        milkDropEngine.updateOscilloscopeSettings(settings)
+        persistVisualizerState(immediate = false)
+    }
+
+    suspend fun resetOscilloscopeSettings() {
+        milkDropEngine.updateOscilloscopeSettings(OscilloscopeSettings())
+        persistVisualizerState(immediate = true)
+    }
+
     fun onVisualizerTouchInput(nx: Float, ny: Float, isPressed: Boolean) {
         milkDropEngine.onTouchInput(nx, ny, isPressed)
     }
@@ -798,7 +825,9 @@ class AudioSessionRepository(
                     transitionDurationSec = v.transitionDurationSec,
                     autoSwitchEnabled = v.autoSwitchEnabled,
                     autoSwitchIntervalSec = v.autoSwitchIntervalSec,
-                    activeMilkDropPresetId = v.activePreset?.id
+                    activeMilkDropPresetId = v.activePreset?.id,
+                    visualizationMode = v.visualizationMode,
+                    oscilloscopeSettings = v.oscilloscopeSettings
                 )
             )
         }
@@ -815,14 +844,23 @@ class AudioSessionRepository(
     private fun restartAutoSwitchTimerIfNeeded() {
         autoSwitchJob?.cancel()
         val state = milkDropEngine.visualizerState.value
-        if (!state.enabled || !state.autoSwitchEnabled || !isVisualizerSurfaceActive) return
+        if (!state.enabled ||
+            !state.autoSwitchEnabled ||
+            state.visualizationMode != VisualizationEngineMode.MILKDROP ||
+            !isVisualizerSurfaceActive
+        ) return
         autoSwitchJob = repoScope.launch {
             while (isActive) {
                 val intervalMs = milkDropEngine.visualizerState.value.autoSwitchIntervalSec
                     .coerceIn(5, 120) * 1000L
                 delay(intervalMs)
                 val current = milkDropEngine.visualizerState.value
-                if (current.enabled && current.autoSwitchEnabled && isVisualizerSurfaceActive && current.availablePresets.size > 1) {
+                if (current.enabled &&
+                    current.autoSwitchEnabled &&
+                    current.visualizationMode == VisualizationEngineMode.MILKDROP &&
+                    isVisualizerSurfaceActive &&
+                    current.availablePresets.size > 1
+                ) {
                     try {
                         nextMilkDropPreset()
                     } catch (ce: CancellationException) {

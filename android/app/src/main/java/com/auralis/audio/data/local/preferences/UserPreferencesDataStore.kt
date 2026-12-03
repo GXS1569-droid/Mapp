@@ -14,8 +14,10 @@ import com.auralis.audio.domain.model.AccentColorPreset
 import com.auralis.audio.domain.model.AppSettings
 import com.auralis.audio.domain.model.AudioOutputRouting
 import com.auralis.audio.domain.model.ControlMode
+import com.auralis.audio.domain.model.OscilloscopeSettings
 import com.auralis.audio.domain.model.RepeatMode
 import com.auralis.audio.domain.model.ThemePreference
+import com.auralis.audio.domain.model.VisualizationEngineMode
 import com.auralis.audio.domain.model.VisualizerQuality
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -34,7 +36,9 @@ data class PersistedVisualizerSettings(
     val transitionDurationSec: Float = 2.0f,
     val autoSwitchEnabled: Boolean = false,
     val autoSwitchIntervalSec: Int = 25,
-    val activeMilkDropPresetId: String? = null
+    val activeMilkDropPresetId: String? = null,
+    val visualizationMode: VisualizationEngineMode = VisualizationEngineMode.MILKDROP,
+    val oscilloscopeSettings: OscilloscopeSettings = OscilloscopeSettings()
 )
 
 data class PersistedPlaybackSession(
@@ -72,6 +76,8 @@ class UserPreferencesDataStore(private val context: Context) {
         val VIS_AUTO_SWITCH = booleanPreferencesKey("vis_auto_switch")
         val VIS_AUTO_SWITCH_INTERVAL = intPreferencesKey("vis_auto_switch_interval")
         val VIS_ACTIVE_PRESET_ID = stringPreferencesKey("vis_active_preset_id")
+        val VIS_MODE = stringPreferencesKey("vis_mode")
+        val OSCILLOSCOPE_SETTINGS = stringPreferencesKey("oscilloscope_settings")
         val SAF_TRACK_URIS = stringSetPreferencesKey("saf_track_uris")
         val RECENTLY_PLAYED_IDS = stringPreferencesKey("recently_played_ids")
         val PLAYBACK_SPEED = floatPreferencesKey("playback_speed")
@@ -140,7 +146,12 @@ class UserPreferencesDataStore(private val context: Context) {
                 transitionDurationSec = (prefs[Keys.VIS_TRANSITION_SEC] ?: 2.0f).coerceIn(0f, 8f),
                 autoSwitchEnabled = prefs[Keys.VIS_AUTO_SWITCH] ?: false,
                 autoSwitchIntervalSec = (prefs[Keys.VIS_AUTO_SWITCH_INTERVAL] ?: 25).coerceIn(5, 120),
-                activeMilkDropPresetId = prefs[Keys.VIS_ACTIVE_PRESET_ID]
+                activeMilkDropPresetId = prefs[Keys.VIS_ACTIVE_PRESET_ID],
+                visualizationMode = prefs[Keys.VIS_MODE]
+                    ?.let { runCatching { VisualizationEngineMode.valueOf(it) }.getOrNull() }
+                    ?: VisualizationEngineMode.MILKDROP,
+                oscilloscopeSettings = OscilloscopeSettings.deserialize(prefs[Keys.OSCILLOSCOPE_SETTINGS])
+                    ?: OscilloscopeSettings()
             )
         }
 
@@ -259,6 +270,8 @@ class UserPreferencesDataStore(private val context: Context) {
             } else {
                 prefs[Keys.VIS_ACTIVE_PRESET_ID] = settings.activeMilkDropPresetId
             }
+            prefs[Keys.VIS_MODE] = settings.visualizationMode.name
+            prefs[Keys.OSCILLOSCOPE_SETTINGS] = settings.oscilloscopeSettings.serialize()
         }
     }
 
