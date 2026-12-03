@@ -642,7 +642,7 @@ object IsfMetadataParser {
         val unsupportedTopLevel = LinkedHashMap<String, String>()
         for ((key, value) in entries) {
             if (key !in SUPPORTED_TOP_LEVEL_KEYS) {
-                unsupportedTopLevel[key] = value.compactSummary()
+                unsupportedTopLevel[key] = value.asStringOrNull() ?: value.compactSummary()
                 diagnostics += ShaderDiagnostic(
                     stage = "ISF_META",
                     lineNumber = headerExtract.startLine,
@@ -772,7 +772,7 @@ object IsfMetadataParser {
             val extraAttrs = LinkedHashMap<String, String>()
             for ((k, v) in map) {
                 if (k !in SUPPORTED_INPUT_KEYS) {
-                    extraAttrs[k] = v.compactSummary()
+                    extraAttrs[k] = v.asStringOrNull() ?: v.compactSummary()
                     diagnostics += ShaderDiagnostic(
                         stage = "ISF_META",
                         lineNumber = headerLine,
@@ -1116,7 +1116,7 @@ object IsfMetadataParser {
             val extraAttrs = LinkedHashMap<String, String>()
             for ((k, v) in map) {
                 if (k !in SUPPORTED_PASS_KEYS) {
-                    extraAttrs[k] = v.compactSummary()
+                    extraAttrs[k] = v.asStringOrNull() ?: v.compactSummary()
                     diagnostics += ShaderDiagnostic(
                         stage = "ISF_META",
                         lineNumber = headerLine,

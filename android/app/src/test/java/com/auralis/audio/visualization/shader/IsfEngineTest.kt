@@ -21,7 +21,6 @@ import com.auralis.audio.visualization.VisualizerEngineErrorCoordinator
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -119,7 +118,9 @@ class IsfEngineTest {
         assertEquals(1.25f, floatIn.defaultFloat, 0.0001f)
         assertEquals(0.1f, floatIn.minFloat, 0.0001f)
         assertEquals(2.0f, floatIn.maxFloat, 0.0001f)
-        assertEquals(1.0f, floatIn.identityFloat!!, 0.0001f)
+        val identityFloat = floatIn.identityFloat
+            ?: throw AssertionError("Expected identityFloat to be parsed for float input '${floatIn.name}'")
+        assertEquals(1.0f, identityFloat, 0.0001f)
         assertTrue(floatIn.clampFloat)
         assertEquals("42", floatIn.unsupportedAttributes["EXTRA_ATTR"])
 
@@ -267,8 +268,8 @@ class IsfEngineTest {
     @Test
     fun adaptsIsfGlslToGles300WithStandardAndAudioUniforms() {
         val doc = BuiltInIsfShaders.feedbackTrailsIsfShader().resolvedIsfDocument()
-        assertNotNull(doc)
-        val adapted = IsfGlslAdapter.adaptFragmentShader(doc!!, passIndex = 1)
+            ?: throw AssertionError("Expected resolved ISF document for feedbackTrailsIsfShader")
+        val adapted = IsfGlslAdapter.adaptFragmentShader(doc, passIndex = 1)
         assertTrue(adapted.source.startsWith("#version 300 es"))
         assertTrue(adapted.source.contains("uniform int PASSINDEX;"))
         assertTrue(adapted.source.contains("uniform vec2 RENDERSIZE;"))
@@ -352,25 +353,179 @@ class IsfEngineTest {
         }
 
         val imageWarp = BuiltInIsfShaders.imageWarpIsfShader()
-        val inputs = imageWarp.resolvedIsfDocument()!!.metadata.inputs
-        val modified = mapOf(
+        val imageWarpDoc = imageWarp.resolvedIsfDocument()
+            ?: throw AssertionError("Expected resolved ISF document for imageWarpIsfShader")
+        val imageWarpInputs = imageWarpDoc.metadata.inputs
+        val modifiedImageWarp = mapOf(
             "warpAmount" to IsfInputValue.FloatValue(0.85f),
-            "warpMode" to IsfInputValue.LongValue(2),
-            "audioModulate" to IsfInputValue.BoolValue(false),
-            "centerPoint" to IsfInputValue.Point2DValue(0.2f, 0.8f),
-            "tint" to IsfInputValue.ColorValue(0.1f, 0.2f, 0.3f, 0.4f),
+            "chromaShift" to IsfInputValue.FloatValue(0.04f),
+            "blendMode" to IsfInputValue.LongValue(2),
+            "audioOverlay" to IsfInputValue.BoolValue(false),
+            "centerOrigin" to IsfInputValue.Point2DValue(0.2f, 0.8f),
             "inputImage" to IsfInputValue.ImageValue(IsfInputValue.AUDIO_TEXTURE_URI, "Audio FFT")
         )
-        val encoded = IsfInputValueCodec.serialize(modified)
-        val decoded = IsfInputValueCodec.deserialize(encoded, inputs)
+        val encodedImageWarp = IsfInputValueCodec.serialize(modifiedImageWarp)
+        val decodedImageWarp = IsfInputValueCodec.deserialize(encodedImageWarp, imageWarpInputs)
 
-        assertEquals(0.85f, (decoded["warpAmount"] as IsfInputValue.FloatValue).value, 0.0001f)
-        assertEquals(2, (decoded["warpMode"] as IsfInputValue.LongValue).value)
-        assertFalse((decoded["audioModulate"] as IsfInputValue.BoolValue).value)
-        assertEquals(0.2f, (decoded["centerPoint"] as IsfInputValue.Point2DValue).x, 0.0001f)
-        assertEquals(0.8f, (decoded["centerPoint"] as IsfInputValue.Point2DValue).y, 0.0001f)
-        assertEquals(0.3f, (decoded["tint"] as IsfInputValue.ColorValue).b, 0.0001f)
-        assertEquals(IsfInputValue.AUDIO_TEXTURE_URI, (decoded["inputImage"] as IsfInputValue.ImageValue).uriString)
+        assertEquals(imageWarpInputs.size, decodedImageWarp.size)
+        assertEquals(0.85f, decodedImageWarp.requireValue<IsfInputValue.FloatValue>("warpAmount").value, 0.0001f)
+        assertEquals(0.04f, decodedImageWarp.requireValue<IsfInputValue.FloatValue>("chromaShift").value, 0.0001f)
+        assertEquals(2, decodedImageWarp.requireValue<IsfInputValue.LongValue>("blendMode").value)
+        assertFalse(decodedImageWarp.requireValue<IsfInputValue.BoolValue>("audioOverlay").value)
+        val decodedOrigin = decodedImageWarp.requireValue<IsfInputValue.Point2DValue>("centerOrigin")
+        assertEquals(0.2f, decodedOrigin.x, 0.0001f)
+        assertEquals(0.8f, decodedOrigin.y, 0.0001f)
+        val decodedImage = decodedImageWarp.requireValue<IsfInputValue.ImageValue>("inputImage")
+        assertEquals(IsfInputValue.AUDIO_TEXTURE_URI, decodedImage.uriString)
+        assertEquals("Audio FFT", decodedImage.displayName)
+
+        // Verify remaining built-in ISF types (including color & event) round-trip cleanly on pulseGridIsfShader
+        val pulseGrid = BuiltInIsfShaders.pulseGridIsfShader()
+        val pulseGridDoc = pulseGrid.resolvedIsfDocument()
+            ?: throw AssertionError("Expected resolved ISF document for pulseGridIsfShader")
+        val pulseInputs = pulseGridDoc.metadata.inputs
+        val modifiedPulse = mapOf(
+            "gridDensity" to IsfInputValue.FloatValue(28.5f),
+            "paletteMode" to IsfInputValue.LongValue(1),
+            "mirrorWave" to IsfInputValue.BoolValue(false),
+            "focusPoint" to IsfInputValue.Point2DValue(0.3f, 0.7f),
+            "accentColor" to IsfInputValue.ColorValue(0.1f, 0.2f, 0.3f, 0.4f),
+            "shockwaveBurst" to IsfInputValue.EventValue(triggerCount = 3L)
+        )
+        val encodedPulse = IsfInputValueCodec.serialize(modifiedPulse)
+        val decodedPulse = IsfInputValueCodec.deserialize(encodedPulse, pulseInputs)
+
+        assertEquals(pulseInputs.size, decodedPulse.size)
+        assertEquals(28.5f, decodedPulse.requireValue<IsfInputValue.FloatValue>("gridDensity").value, 0.0001f)
+        assertEquals(1, decodedPulse.requireValue<IsfInputValue.LongValue>("paletteMode").value)
+        assertFalse(decodedPulse.requireValue<IsfInputValue.BoolValue>("mirrorWave").value)
+        val decodedFocus = decodedPulse.requireValue<IsfInputValue.Point2DValue>("focusPoint")
+        assertEquals(0.3f, decodedFocus.x, 0.0001f)
+        assertEquals(0.7f, decodedFocus.y, 0.0001f)
+        val decodedColor = decodedPulse.requireValue<IsfInputValue.ColorValue>("accentColor")
+        assertEquals(0.1f, decodedColor.r, 0.0001f)
+        assertEquals(0.2f, decodedColor.g, 0.0001f)
+        assertEquals(0.3f, decodedColor.b, 0.0001f)
+        assertEquals(0.4f, decodedColor.a, 0.0001f)
+        assertEquals(0L, decodedPulse.requireValue<IsfInputValue.EventValue>("shockwaveBurst").triggerCount)
+    }
+
+    @Test
+    fun preservesUnquotedExtraMetadataStringsAndClampsCodecEdgeCases() {
+        val longCustomValue = "custom-metadata-string-that-exceeds-sixty-characters-without-truncation"
+        val src = """
+            /*{
+                "ISF_VERSION": "2",
+                "CUSTOM_TAG": "preserved",
+                "LONG_CUSTOM_TAG": "$longCustomValue",
+                "CUSTOM_BOOL": true,
+                "PASSES": [
+                    {
+                        "TARGET": "fxBuf",
+                        "PASS_NOTE": "pass-extra-note"
+                    },
+                    {}
+                ],
+                "INPUTS": [
+                    {
+                        "NAME": "gain",
+                        "TYPE": "float",
+                        "MIN": 0.2,
+                        "MAX": 1.5,
+                        "DEFAULT": 0.8,
+                        "EXTRA_STR": "unquoted-attr",
+                        "EXTRA_NUM": 7
+                    },
+                    {
+                        "NAME": "mode",
+                        "TYPE": "long",
+                        "VALUES": [10, 20, 30],
+                        "LABELS": ["Low", "Mid", "High"],
+                        "DEFAULT": 20
+                    },
+                    {
+                        "NAME": "enabled",
+                        "TYPE": "bool",
+                        "DEFAULT": true
+                    },
+                    {
+                        "NAME": "anchor",
+                        "TYPE": "point2D",
+                        "MIN": [-1.0, 0.0],
+                        "MAX": [1.0, 2.0],
+                        "DEFAULT": [0.0, 1.0]
+                    },
+                    {
+                        "NAME": "tint",
+                        "TYPE": "color",
+                        "DEFAULT": [0.25, 0.5, 0.75, 1.0]
+                    },
+                    {
+                        "NAME": "tex",
+                        "TYPE": "image"
+                    },
+                    {
+                        "NAME": "pulse",
+                        "TYPE": "event"
+                    }
+                ]
+            }*/
+            void main() {
+                gl_FragColor = IMG_THIS_NORM_PIXEL(fxBuf);
+            }
+        """.trimIndent()
+
+        val doc = IsfMetadataParser.parse(src)
+        assertTrue(doc.isValidMetadata)
+        assertEquals("preserved", doc.metadata.unsupportedTopLevelKeys["CUSTOM_TAG"])
+        assertEquals(longCustomValue, doc.metadata.unsupportedTopLevelKeys["LONG_CUSTOM_TAG"])
+        assertEquals("true", doc.metadata.unsupportedTopLevelKeys["CUSTOM_BOOL"])
+        assertEquals("pass-extra-note", doc.metadata.passes[0].extraAttributes["PASS_NOTE"])
+        assertEquals("unquoted-attr", doc.metadata.inputs[0].unsupportedAttributes["EXTRA_STR"])
+        assertEquals("7", doc.metadata.inputs[0].unsupportedAttributes["EXTRA_NUM"])
+
+        val inputs = doc.metadata.inputs
+        // Null and blank payloads fall back cleanly to declared defaults for all 7 types
+        val nullDecoded = IsfInputValueCodec.deserialize(null, inputs)
+        assertEquals(0.8f, nullDecoded.requireValue<IsfInputValue.FloatValue>("gain").value, 0.0001f)
+        assertEquals(20, nullDecoded.requireValue<IsfInputValue.LongValue>("mode").value)
+        assertTrue(nullDecoded.requireValue<IsfInputValue.BoolValue>("enabled").value)
+        assertEquals(1.0f, nullDecoded.requireValue<IsfInputValue.Point2DValue>("anchor").y, 0.0001f)
+        assertEquals(0.75f, nullDecoded.requireValue<IsfInputValue.ColorValue>("tint").b, 0.0001f)
+        assertNull(nullDecoded.requireValue<IsfInputValue.ImageValue>("tex").uriString)
+        assertEquals(0L, nullDecoded.requireValue<IsfInputValue.EventValue>("pulse").triggerCount)
+
+        // Unknown keys, out-of-range values, invalid enum entries, and pipe-escaped image URIs
+        val dirtyPayload = listOf(
+            "F:unknownKey:9.0",
+            "F:gain:99.0",
+            "L:mode:999",
+            "B:enabled:notABool",
+            "P:anchor:-5.0,9.0",
+            "C:tint:-0.5,0.5,2.0,0.8",
+            "I:tex:content://media/img%7C1|My Photo"
+        ).joinToString("\n")
+        val sanitized = IsfInputValueCodec.deserialize(dirtyPayload, inputs)
+        assertFalse(sanitized.containsKey("unknownKey"))
+        assertEquals(1.5f, sanitized.requireValue<IsfInputValue.FloatValue>("gain").value, 0.0001f)
+        assertEquals(20, sanitized.requireValue<IsfInputValue.LongValue>("mode").value)
+        assertTrue(sanitized.requireValue<IsfInputValue.BoolValue>("enabled").value)
+        val clampedPt = sanitized.requireValue<IsfInputValue.Point2DValue>("anchor")
+        assertEquals(-1.0f, clampedPt.x, 0.0001f)
+        assertEquals(2.0f, clampedPt.y, 0.0001f)
+        val clampedCol = sanitized.requireValue<IsfInputValue.ColorValue>("tint")
+        assertEquals(0.0f, clampedCol.r, 0.0001f)
+        assertEquals(1.0f, clampedCol.b, 0.0001f)
+        val decodedTex = sanitized.requireValue<IsfInputValue.ImageValue>("tex")
+        assertEquals("content://media/img|1", decodedTex.uriString)
+        assertEquals("My Photo", decodedTex.displayName)
+    }
+
+    private inline fun <reified T : IsfInputValue> Map<String, IsfInputValue>.requireValue(name: String): T {
+        val raw = this[name]
+            ?: throw AssertionError("Missing ISF input value for '$name' (available: $keys)")
+        return raw as? T
+            ?: throw AssertionError("Expected ${T::class.simpleName} for '$name', but got ${raw::class.simpleName}")
     }
 
     @Test
