@@ -27,6 +27,7 @@ import com.auralis.audio.dsp.DspEngine
 import com.auralis.audio.playback.PlaybackController
 import com.auralis.audio.visualization.AuralisVisualizerEngine
 import com.auralis.audio.visualization.VisualizerEngine
+import com.auralis.audio.visualization.shader.BuiltInTestShaders
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -171,6 +172,7 @@ class AudioSessionRepository(
                 mode = persisted.visualizationMode,
                 settings = persisted.oscilloscopeSettings
             )
+            visualizerEngine.setActiveShader(BuiltInTestShaders.findById(persisted.activeShaderId))
         }
         syncVisualizerTapState()
     }
@@ -661,6 +663,11 @@ class AudioSessionRepository(
 
     suspend fun setActiveShader(definition: ShaderDefinition) {
         visualizerEngine.setActiveShader(definition)
+        persistVisualizerState(immediate = true)
+    }
+
+    suspend fun selectBuiltInShader(shaderId: String) {
+        setActiveShader(BuiltInTestShaders.findById(shaderId))
     }
 
     suspend fun updateVisualizerSensitivity(audio: Float, beat: Float) {
@@ -716,7 +723,8 @@ class AudioSessionRepository(
                     audioSensitivity = v.audioSensitivity,
                     beatSensitivity = v.beatDetectionSensitivity,
                     visualizationMode = v.visualizationMode,
-                    oscilloscopeSettings = v.oscilloscopeSettings
+                    oscilloscopeSettings = v.oscilloscopeSettings,
+                    activeShaderId = v.activeShaderId
                 )
             )
         }

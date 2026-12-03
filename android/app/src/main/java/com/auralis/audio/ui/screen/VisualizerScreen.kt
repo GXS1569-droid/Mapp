@@ -89,6 +89,7 @@ fun VisualizerScreen(
     onTouchInput: (Float, Float, Boolean) -> Unit,
     onTogglePlayPause: () -> Unit,
     onSurfaceActiveChanged: (String, Boolean) -> Unit = { _, _ -> },
+    onSelectShader: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val vis = uiState.visualizer
@@ -103,6 +104,7 @@ fun VisualizerScreen(
             onTouchInput = onTouchInput,
             onExitFullScreen = { onSetFullScreen(false) },
             onSelectVisualizationMode = onSelectVisualizationMode,
+            onSelectShader = onSelectShader,
             onUpdateOscilloscopeSettings = onUpdateOscilloscopeSettings,
             onTogglePlayPause = onTogglePlayPause,
             onUpdateBrightness = onUpdateBrightness,
@@ -275,8 +277,13 @@ fun VisualizerScreen(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
+                                val passBadge = if (vis.activeShaderPassCount > 1) {
+                                    "${vis.activeShaderPassCount} passes · ${vis.activeShaderBufferFormat}"
+                                } else {
+                                    "1 pass"
+                                }
                                 Text(
-                                    text = "${vis.activeShaderAuthor} · ${vis.shaderCompilationStatus.state.displayName} · ${vis.measuredFps} FPS · ${vis.quality.displayName}",
+                                    text = "${vis.activeShaderAuthor} · $passBadge · ${vis.measuredFps} FPS · ${vis.quality.displayName}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = Color(0xFFB3C2D6),
                                     maxLines = 1
@@ -414,9 +421,32 @@ fun VisualizerScreen(
                     text = "Shader Engine",
                     style = MaterialTheme.typography.titleMedium
                 )
-                Spacer(modifier = Modifier.height(6.dp))
+                if (vis.availableShaders.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        vis.availableShaders.forEach { shaderMeta ->
+                            FilterChip(
+                                selected = vis.activeShaderId == shaderMeta.id,
+                                onClick = { onSelectShader(shaderMeta.id) },
+                                label = { Text(shaderMeta.name, maxLines = 1) }
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                val pipelineSummary = buildString {
+                    append(vis.activeShaderPassCount)
+                    append(if (vis.activeShaderPassCount == 1) " pass" else " passes")
+                    if (vis.activeShaderUsesFeedback) append(" · Ping-pong feedback")
+                    if (vis.activeShaderPassCount > 1) append(" · ${vis.activeShaderBufferFormat}")
+                }
                 Text(
-                    text = "Active Shader: ${vis.activeShaderName} · ${vis.activeShaderAuthor}",
+                    text = "Active Shader: ${vis.activeShaderName} · $pipelineSummary",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -428,9 +458,10 @@ fun VisualizerScreen(
                 if (vis.shaderCompilationStatus.diagnostics.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(6.dp))
                     vis.shaderCompilationStatus.diagnostics.take(4).forEach { diag ->
+                        val passPrefix = diag.passKind?.let { "${it.displayName} · " }.orEmpty()
                         val linePrefix = diag.lineNumber?.let { "L$it: " }.orEmpty()
                         Text(
-                            text = "• [${diag.stage}] $linePrefix${diag.message}",
+                            text = "• [$passPrefix${diag.stage}] $linePrefix${diag.message}",
                             style = MaterialTheme.typography.labelSmall,
                             color = if (diag.isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -460,15 +491,6 @@ fun VisualizerScreen(
                         range = 0.2f..2.5f,
                         onValueChange = { onUpdateSensitivity(vis.audioSensitivity, it) }
                     )
-                }
-                if (mode == ControlMode.EXPERT) {
-                    SliderControlRow(
-                        label = "Frame-Rate Limit",
-                        valueText = "${vis.targetFps} FPS",
-                        value = vis.targetFps.toFloat(),
-                        range = 30f..120f,
-                        onValueChange = { onUpdateTargetFps(it.toInt()) }
-                    )
 
                     Spacer(modifier = Modifier.height(6.dp))
                     Text("Render Resolution Quality", style = MaterialTheme.typography.labelLarge)
@@ -488,6 +510,16 @@ fun VisualizerScreen(
                         }
                     }
                 }
+                if (mode == ControlMode.EXPERT) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    SliderControlRow(
+                        label = "Frame-Rate Limit",
+                        valueText = "${vis.targetFps} FPS",
+                        value = vis.targetFps.toFloat(),
+                        range = 30f..120f,
+                        onValueChange = { onUpdateTargetFps(it.toInt()) }
+                    )
+                }
             }
         }
     }
@@ -501,6 +533,7 @@ private fun FullScreenVisualizerOverlay(
     onTouchInput: (Float, Float, Boolean) -> Unit,
     onExitFullScreen: () -> Unit,
     onSelectVisualizationMode: (VisualizationEngineMode) -> Unit,
+    onSelectShader: (String) -> Unit,
     onUpdateOscilloscopeSettings: (OscilloscopeSettings) -> Unit,
     onTogglePlayPause: () -> Unit,
     onUpdateBrightness: (Float) -> Unit,
@@ -654,6 +687,23 @@ private fun FullScreenVisualizerOverlay(
 
                         when (activeEngineMode) {
                             VisualizationEngineMode.SHADER_ENGINE -> {
+                                if (vis.availableShaders.isNotEmpty()) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        vis.availableShaders.forEach { shaderMeta ->
+                                            FilterChip(
+                                                selected = vis.activeShaderId == shaderMeta.id,
+                                                onClick = { onSelectShader(shaderMeta.id) },
+                                                label = { Text(shaderMeta.name, maxLines = 1) }
+                                            )
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                }
                                 SliderControlRow(
                                     label = "Brightness",
                                     valueText = "${String.format("%.0f", vis.brightness * 100)}%",

@@ -34,7 +34,8 @@ data class PersistedVisualizerSettings(
     val audioSensitivity: Float = 1.0f,
     val beatSensitivity: Float = 1.0f,
     val visualizationMode: VisualizationEngineMode = VisualizationEngineMode.SHADER_ENGINE,
-    val oscilloscopeSettings: OscilloscopeSettings = OscilloscopeSettings()
+    val oscilloscopeSettings: OscilloscopeSettings = OscilloscopeSettings(),
+    val activeShaderId: String = "auralis_shader_spectral_horizon"
 )
 
 data class PersistedPlaybackSession(
@@ -70,6 +71,7 @@ class UserPreferencesDataStore(private val context: Context) {
         val VIS_BEAT_SENS = floatPreferencesKey("vis_beat_sensitivity")
         val VIS_MODE = stringPreferencesKey("vis_mode")
         val OSCILLOSCOPE_SETTINGS = stringPreferencesKey("oscilloscope_settings")
+        val VIS_ACTIVE_SHADER_ID = stringPreferencesKey("vis_active_shader_id")
 
         // Legacy keys cleaned on write during upgrade from earlier app versions
         val LEGACY_VIS_TRANSITION_SEC = floatPreferencesKey("vis_transition_sec")
@@ -143,7 +145,10 @@ class UserPreferencesDataStore(private val context: Context) {
                 beatSensitivity = (prefs[Keys.VIS_BEAT_SENS] ?: 1.0f).coerceIn(0.2f, 2.5f),
                 visualizationMode = VisualizationEngineMode.fromPersistedName(prefs[Keys.VIS_MODE]),
                 oscilloscopeSettings = OscilloscopeSettings.deserialize(prefs[Keys.OSCILLOSCOPE_SETTINGS])
-                    ?: OscilloscopeSettings()
+                    ?: OscilloscopeSettings(),
+                activeShaderId = prefs[Keys.VIS_ACTIVE_SHADER_ID]
+                    ?.takeIf { it.isNotBlank() }
+                    ?: "auralis_shader_spectral_horizon"
             )
         }
 
@@ -256,6 +261,7 @@ class UserPreferencesDataStore(private val context: Context) {
             prefs[Keys.VIS_BEAT_SENS] = settings.beatSensitivity
             prefs[Keys.VIS_MODE] = settings.visualizationMode.name
             prefs[Keys.OSCILLOSCOPE_SETTINGS] = settings.oscilloscopeSettings.serialize()
+            prefs[Keys.VIS_ACTIVE_SHADER_ID] = settings.activeShaderId
             prefs.remove(Keys.LEGACY_VIS_TRANSITION_SEC)
             prefs.remove(Keys.LEGACY_VIS_AUTO_SWITCH)
             prefs.remove(Keys.LEGACY_VIS_AUTO_SWITCH_INTERVAL)

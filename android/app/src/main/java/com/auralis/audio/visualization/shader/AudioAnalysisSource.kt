@@ -12,6 +12,7 @@ import kotlin.math.sqrt
  */
 class AudioAnalysisSnapshot {
     val spectrum512 = FloatArray(TEXTURE_BINS)
+    val smoothedSpectrum512 = FloatArray(TEXTURE_BINS)
     val waveformMono512 = FloatArray(TEXTURE_BINS)
     val waveformLeft512 = FloatArray(TEXTURE_BINS)
     val waveformRight512 = FloatArray(TEXTURE_BINS)
@@ -30,9 +31,11 @@ class AudioAnalysisSnapshot {
     var stereoCorrelation: Float = 0f
     var sampleRateHz: Int = 48000
     var isActiveSignal: Boolean = false
+    var snapshotRevision: Long = 0L
 
     fun clear() {
         spectrum512.fill(0f)
+        smoothedSpectrum512.fill(0f)
         waveformMono512.fill(0f)
         waveformLeft512.fill(0f)
         waveformRight512.fill(0f)
@@ -49,6 +52,7 @@ class AudioAnalysisSnapshot {
         rmsRight = 0f
         stereoCorrelation = 0f
         isActiveSignal = false
+        snapshotRevision++
     }
 
     companion object {
@@ -67,6 +71,9 @@ class AudioAnalysisSource(
     private val waveformL = FloatArray(AudioSpectrumAnalyzer.FFT_SIZE)
     private val waveformR = FloatArray(AudioSpectrumAnalyzer.FFT_SIZE)
     private val rawSpectrum256 = FloatArray(AudioSpectrumAnalyzer.FFT_SIZE / 2)
+    private val smoothedSpectrum = FloatArray(AudioAnalysisSnapshot.TEXTURE_BINS)
+    private var revisionCounter: Long = 0L
+    private var settledSilent: Boolean = false
 
     fun sampleFrame(
         audioSensitivity: Float,
@@ -125,10 +132,13 @@ class AudioAnalysisSource(
             0f
         }
 
-        outSnapshot.isActiveSignal = frame.isActiveSignal && (peakL > 0.0004f || peakR > 0.0004f)
+        val active = frame.isActiveSignal && (peakL > 0.0004f || peakR > 0.0004f)
+        outSnapshot.isActiveSignal = active
 
         // Interpolate the existing 256 FFT magnitude bins cleanly across the 512 Shadertoy bins
+        // and maintain a temporally smoothed envelope to avoid visual flicker.
         val srcMax = rawSpectrum256.size - 1
+        var maxSmoothed = 0f
         for (i in 0 until AudioAnalysisSnapshot.TEXTURE_BINS) {
             val pos = (i.toFloat() / (AudioAnalysisSnapshot.TEXTURE_BINS - 1).toFloat()) * srcMax.toFloat()
             val idx0 = pos.toInt().coerceIn(0, srcMax)
@@ -138,7 +148,31 @@ class AudioAnalysisSource(
             val s1 = sanitizeNonNegative(rawSpectrum256[idx1])
             // Map AudioSpectrumAnalyzer's 0..1.5 compressed spectrum into 0..1 Shadertoy texture range
             val interp = s0 + (s1 - s0) * frac
-            outSnapshot.spectrum512[i] = (interp / 1.5f).coerceIn(0f, 1f)
+            val rawBin = (interp / 1.5f).coerceIn(0f, 1f)
+            outSnapshot.spectrum512[i] = rawBin
+
+            val prev = smoothedSpectrum[i]
+            val coeff = if (rawBin >= prev) 0.62f else 0.24f
+            val nextSmooth = if (active) {
+                (prev + (rawBin - prev) * coeff).coerceIn(0f, 1f)
+            } else {
+                (prev * 0.72f).let { if (it < 0.001f) 0f else it }
+            }
+            smoothedSpectrum[i] = nextSmooth
+            outSnapshot.smoothedSpectrum512[i] = nextSmooth
+            if (nextSmooth > maxSmoothed) {
+                maxSmoothed = nextSmooth
+            }
+        }
+
+        if (active || maxSmoothed > 0f) {
+            settledSilent = false
+            revisionCounter++
+            outSnapshot.snapshotRevision = revisionCounter
+        } else if (!settledSilent) {
+            settledSilent = true
+            revisionCounter++
+            outSnapshot.snapshotRevision = revisionCounter
         }
     }
 

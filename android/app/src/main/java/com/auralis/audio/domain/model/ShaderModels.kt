@@ -18,13 +18,16 @@ enum class ShaderCompilationState(val displayName: String) {
     ERROR("Compile Error")
 }
 
-enum class ShaderPassKind {
-    IMAGE,
-    BUFFER_A,
-    BUFFER_B,
-    BUFFER_C,
-    BUFFER_D,
-    ISF_PASS
+enum class ShaderPassKind(val displayName: String) {
+    IMAGE("Image"),
+    BUFFER_A("Buffer A"),
+    BUFFER_B("Buffer B"),
+    BUFFER_C("Buffer C"),
+    BUFFER_D("Buffer D"),
+    ISF_PASS("ISF Pass");
+
+    val isOffscreenBuffer: Boolean
+        get() = this == BUFFER_A || this == BUFFER_B || this == BUFFER_C || this == BUFFER_D
 }
 
 enum class ShaderChannelInputKind {
@@ -35,13 +38,38 @@ enum class ShaderChannelInputKind {
     BUFFER_C,
     BUFFER_D,
     TEXTURE_2D,
-    USER_IMAGE
+    USER_IMAGE;
+
+    fun targetBufferKind(): ShaderPassKind? = when (this) {
+        BUFFER_A -> ShaderPassKind.BUFFER_A
+        BUFFER_B -> ShaderPassKind.BUFFER_B
+        BUFFER_C -> ShaderPassKind.BUFFER_C
+        BUFFER_D -> ShaderPassKind.BUFFER_D
+        else -> null
+    }
+}
+
+enum class ShaderTextureFilter {
+    LINEAR,
+    NEAREST
+}
+
+enum class ShaderTextureWrap {
+    CLAMP,
+    REPEAT
+}
+
+enum class ShaderBufferFormat(val displayName: String, val bytesPerPixel: Int) {
+    RGBA8("RGBA8", 4),
+    RGBA16F("RGBA16F", 8)
 }
 
 data class ShaderChannelBinding(
     val index: Int,
     val kind: ShaderChannelInputKind = ShaderChannelInputKind.NONE,
-    val assetOrUri: String? = null
+    val assetOrUri: String? = null,
+    val filter: ShaderTextureFilter = ShaderTextureFilter.LINEAR,
+    val wrap: ShaderTextureWrap = ShaderTextureWrap.CLAMP
 )
 
 data class ShaderPassSource(
@@ -50,7 +78,8 @@ data class ShaderPassSource(
     val vertexSource: String? = null,
     val channels: List<ShaderChannelBinding> = listOf(
         ShaderChannelBinding(index = 0, kind = ShaderChannelInputKind.AUDIO_FFT_WAVE)
-    )
+    ),
+    val scaleFactor: Float = 1.0f
 )
 
 data class ShaderMetadata(
@@ -71,7 +100,8 @@ data class ShaderDiagnostic(
     val stage: String,
     val lineNumber: Int? = null,
     val message: String,
-    val isError: Boolean = true
+    val isError: Boolean = true,
+    val passKind: ShaderPassKind? = null
 )
 
 data class ShaderCompilationStatus(
@@ -92,7 +122,10 @@ data class ShaderRenderTelemetry(
     val mid: Float = 0f,
     val treble: Float = 0f,
     val rms: Float = 0f,
-    val isAudioActive: Boolean = false
+    val isAudioActive: Boolean = false,
+    val passCount: Int = 1,
+    val usesFeedback: Boolean = false,
+    val bufferFormat: String = ShaderBufferFormat.RGBA8.displayName
 )
 
 /**
@@ -238,14 +271,42 @@ data class ShaderDefinition(
     }
 
     fun programCacheKey(): String {
-        val primary = effectivePasses().first()
-        val raw = "${metadata.id}|${metadata.format.name}|${primary.vertexSource.orEmpty()}|${primary.fragmentSource}"
+        val raw = buildString {
+            append(metadata.id).append('|').append(metadata.format.name)
+            for (pass in effectivePasses()) {
+                append('|').append(pass.kind.name)
+                append('|').append(pass.scaleFactor)
+                append('|').append(pass.vertexSource.orEmpty())
+                append('|').append(pass.fragmentSource)
+                for (ch in pass.channels) {
+                    append("|ch").append(ch.index)
+                        .append(':').append(ch.kind.name)
+                        .append(':').append(ch.filter.name)
+                        .append(':').append(ch.wrap.name)
+                        .append(':').append(ch.assetOrUri.orEmpty())
+                }
+            }
+        }
+        return "${metadata.id}_${fnv1a64(raw).toString(16)}"
+    }
+
+    fun passCacheKey(pass: ShaderPassSource): String {
+        val raw = buildString {
+            append(metadata.id).append('|').append(metadata.format.name)
+            append('|').append(pass.kind.name)
+            append('|').append(pass.vertexSource.orEmpty())
+            append('|').append(pass.fragmentSource)
+        }
+        return "${metadata.id}_${pass.kind.name}_${fnv1a64(raw).toString(16)}"
+    }
+
+    private fun fnv1a64(raw: String): ULong {
         var h = 0xcbf29ce484222325UL
         for (ch in raw) {
             h = h xor ch.code.toULong()
             h *= 0x100000001b3UL
         }
-        return "${metadata.id}_${h.toString(16)}"
+        return h
     }
 }
 
@@ -259,13 +320,18 @@ object ShaderSourceValidator {
     private val MAIN_IMAGE_REGEX = Regex("""void\s+mainImage\s*\(""")
     private val MAIN_REGEX = Regex("""void\s+main\s*\(""")
 
-    fun validate(source: String, format: ShaderFormat = ShaderFormat.SHADERTOY_GLSL): ShaderValidationResult {
+    fun validate(
+        source: String,
+        format: ShaderFormat = ShaderFormat.SHADERTOY_GLSL,
+        passKind: ShaderPassKind? = null
+    ): ShaderValidationResult {
         val diagnostics = mutableListOf<ShaderDiagnostic>()
         if (source.isBlank()) {
             diagnostics += ShaderDiagnostic(
                 stage = "VALIDATE",
                 lineNumber = 1,
-                message = "Shader source is empty."
+                message = "Shader source is empty.",
+                passKind = passKind
             )
             return ShaderValidationResult(false, diagnostics, null)
         }
@@ -290,7 +356,8 @@ object ShaderSourceValidator {
                     "Missing Shadertoy entry point 'void mainImage(out vec4 fragColor, in vec2 fragCoord)' or 'void main()'."
                 } else {
                     "Missing entry point 'void main()'."
-                }
+                },
+                passKind = passKind
             )
         }
 
@@ -324,16 +391,24 @@ object ShaderSourceValidator {
             diagnostics += ShaderDiagnostic(
                 stage = "VALIDATE",
                 lineNumber = firstUnmatchedLine ?: lines.size,
-                message = if (braceBalance > 0) "Unclosed '{' brace detected ($braceBalance remaining)." else "Unexpected closing '}' brace."
+                message = if (braceBalance > 0) "Unclosed '{' brace detected ($braceBalance remaining)." else "Unexpected closing '}' brace.",
+                passKind = passKind
             )
         }
         if (parenBalance != 0) {
             diagnostics += ShaderDiagnostic(
                 stage = "VALIDATE",
                 lineNumber = firstUnmatchedLine ?: lines.size,
-                message = if (parenBalance > 0) "Unclosed '(' parenthesis detected." else "Unexpected closing ')' parenthesis."
+                message = if (parenBalance > 0) "Unclosed '(' parenthesis detected." else "Unexpected closing ')' parenthesis.",
+                passKind = passKind
             )
         }
+
+        diagnostics += ShaderCompatibilityAnalyzer.analyze(
+            rawSource = normalized,
+            strippedSource = stripped,
+            passKind = passKind
+        )
 
         val hasErrors = diagnostics.any { it.isError }
         return ShaderValidationResult(
@@ -383,7 +458,8 @@ object ShaderSourceValidator {
 data class AdaptedFragmentShader(
     val source: String,
     val userCodeStartLine: Int,
-    val usesMainImageWrapper: Boolean
+    val usesMainImageWrapper: Boolean,
+    val notices: List<ShaderDiagnostic> = emptyList()
 )
 
 /**
@@ -405,6 +481,14 @@ void main() {
     private val PRECISION_DIRECTIVE_REGEX = Regex("""^\s*precision\s+(lowp|mediump|highp)\s+(float|int)\s*;""", RegexOption.MULTILINE)
     private val MAIN_IMAGE_REGEX = Regex("""void\s+mainImage\s*\(""")
     private val MAIN_REGEX = Regex("""void\s+main\s*\(""")
+    private val TEXTURE_2D_CALL_REGEX = Regex("""\btexture2D\s*\(""")
+    private val TEXTURE_2D_LOD_REGEX = Regex("""\btexture2DLod(?:EXT)?\s*\(""")
+    private val GL_FRAG_COLOR_REGEX = Regex("""\bgl_FragColor\b""")
+    private val AURALIS_FRAG_COLOR_REGEX = Regex("""\bauralisFragColor\b""")
+    private val STANDARD_UNIFORM_LINE_REGEX = Regex(
+        """^\s*uniform\s+(vec3|vec4|float|int|sampler2D)\s+(iResolution|iTime|iTimeDelta|iFrameRate|iFrame|iMouse|iDate|iSampleRate|iChannelTime|iChannelResolution|iChannel0|iChannel1|iChannel2|iChannel3|uBass|uMid|uTreble|uBassAtt|uMidAtt|uTrebleAtt|uRms|uPeakLeft|uPeakRight|uStereoCorrelation|uAudioActive|uAudioSensitivity|uBeatSensitivity|uBrightness)(?:\s*\[\s*\d+\s*\])?\s*;.*$""",
+        RegexOption.MULTILINE
+    )
 
     private val STANDARD_HEADER = """#version 300 es
 precision highp float;
@@ -446,33 +530,96 @@ out vec4 auralisFragColor;
 
     private val HEADER_LINE_COUNT: Int = STANDARD_HEADER.lines().size
 
-    fun adaptFragmentShader(rawFragmentSource: String): AdaptedFragmentShader {
-        // Strip existing #version / precision lines while preserving line count 1:1
-        val cleaned = rawFragmentSource
+    fun adaptFragmentShader(
+        rawFragmentSource: String,
+        passKind: ShaderPassKind = ShaderPassKind.IMAGE
+    ): AdaptedFragmentShader {
+        val notices = mutableListOf<ShaderDiagnostic>()
+        // Strip existing #version / precision / matching standard uniform declarations while preserving line count 1:1
+        var cleaned = rawFragmentSource
             .replace("\r\n", "\n")
             .replace(VERSION_DIRECTIVE_REGEX, "")
             .replace(PRECISION_DIRECTIVE_REGEX, "")
+
+        if (STANDARD_UNIFORM_LINE_REGEX.containsMatchIn(cleaned)) {
+            cleaned = cleaned.replace(STANDARD_UNIFORM_LINE_REGEX) { match ->
+                val name = match.groupValues[2]
+                val expectedType = ShaderCompatibilityAnalyzer.STANDARD_UNIFORM_TYPES[name]
+                if (expectedType != null && expectedType == match.groupValues[1]) {
+                    ""
+                } else {
+                    match.value
+                }
+            }
+        }
+
+        if (TEXTURE_2D_CALL_REGEX.containsMatchIn(cleaned)) {
+            cleaned = cleaned.replace(TEXTURE_2D_CALL_REGEX, "texture(")
+            notices += ShaderDiagnostic(
+                stage = "ADAPT",
+                lineNumber = null,
+                message = "Adapted legacy texture2D() calls to GLSL ES 3.00 texture().",
+                isError = false,
+                passKind = passKind
+            )
+        }
+        if (TEXTURE_2D_LOD_REGEX.containsMatchIn(cleaned)) {
+            cleaned = cleaned.replace(TEXTURE_2D_LOD_REGEX, "textureLod(")
+            notices += ShaderDiagnostic(
+                stage = "ADAPT",
+                lineNumber = null,
+                message = "Adapted legacy texture2DLod() calls to GLSL ES 3.00 textureLod().",
+                isError = false,
+                passKind = passKind
+            )
+        }
 
         val stripped = ShaderSourceValidator.stripCommentsAndStrings(cleaned)
         val hasMainImage = MAIN_IMAGE_REGEX.containsMatchIn(stripped)
         val hasMain = MAIN_REGEX.containsMatchIn(stripped)
 
+        val usesGlFragColorAlias = hasMain && !hasMainImage &&
+            GL_FRAG_COLOR_REGEX.containsMatchIn(stripped) &&
+            !AURALIS_FRAG_COLOR_REGEX.containsMatchIn(stripped)
+
+        val aliasDefine = if (usesGlFragColorAlias) {
+            notices += ShaderDiagnostic(
+                stage = "ADAPT",
+                lineNumber = null,
+                message = "Mapped legacy gl_FragColor output to GLSL ES 3.00 fragment output.",
+                isError = false,
+                passKind = passKind
+            )
+            "#define gl_FragColor auralisFragColor\n"
+        } else {
+            ""
+        }
+
         val usesWrapper = hasMainImage && !hasMain
         val footer = if (usesWrapper) {
+            val outputAssignment = if (passKind.isOffscreenBuffer) {
+                "    auralisFragColor = color;"
+            } else {
+                "    auralisFragColor = vec4(clamp(color.rgb, 0.0, 1.0), 1.0);"
+            }
             """
 void main() {
     vec4 color = vec4(0.0, 0.0, 0.0, 1.0);
     mainImage(color, gl_FragCoord.xy);
-    auralisFragColor = vec4(clamp(color.rgb, 0.0, 1.0), 1.0);
+$outputAssignment
 }
 """.trimStart()
         } else {
             ""
         }
 
+        val extraHeaderLines = if (aliasDefine.isNotEmpty()) 1 else 0
         val finalSource = buildString {
             append(STANDARD_HEADER)
             append('\n')
+            if (aliasDefine.isNotEmpty()) {
+                append(aliasDefine)
+            }
             append(cleaned.trimEnd())
             append('\n')
             if (footer.isNotEmpty()) {
@@ -481,8 +628,9 @@ void main() {
         }
         return AdaptedFragmentShader(
             source = finalSource,
-            userCodeStartLine = HEADER_LINE_COUNT + 1,
-            usesMainImageWrapper = usesWrapper
+            userCodeStartLine = HEADER_LINE_COUNT + extraHeaderLines + 1,
+            usesMainImageWrapper = usesWrapper,
+            notices = notices
         )
     }
 }
@@ -501,7 +649,8 @@ object ShaderDiagnosticsParser {
     fun parseInfoLog(
         stage: String,
         infoLog: String,
-        userCodeStartLine: Int = 1
+        userCodeStartLine: Int = 1,
+        passKind: ShaderPassKind? = null
     ): List<ShaderDiagnostic> {
         if (infoLog.isBlank()) return emptyList()
         val diagnostics = mutableListOf<ShaderDiagnostic>()
@@ -526,7 +675,8 @@ object ShaderDiagnosticsParser {
                 stage = stage,
                 lineNumber = parsedLine,
                 message = parsedMsg,
-                isError = isError
+                isError = isError,
+                passKind = passKind
             )
         }
         return diagnostics

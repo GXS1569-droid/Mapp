@@ -4,6 +4,7 @@ import android.content.Context
 import com.auralis.audio.domain.model.OscilloscopeSettings
 import com.auralis.audio.domain.model.OscilloscopeTelemetry
 import com.auralis.audio.domain.model.ShaderDefinition
+import com.auralis.audio.domain.model.ShaderPassGraphBuilder
 import com.auralis.audio.domain.model.VisualizationEngineMode
 import com.auralis.audio.domain.model.VisualizerEngineStatus
 import com.auralis.audio.domain.model.VisualizerQuality
@@ -38,6 +39,7 @@ class AuralisVisualizerEngine(
     override val isNativeLibraryLoaded: Boolean = true
 
     private val defaultShader = BuiltInTestShaders.defaultTestShader()
+    private val defaultPlan = ShaderPassGraphBuilder.build(defaultShader)
 
     private val _visualizerState = MutableStateFlow(
         VisualizerState(
@@ -50,8 +52,12 @@ class AuralisVisualizerEngine(
             engineStatus = VisualizerEngineStatus.READY,
             engineName = engineNameForMode(VisualizationEngineMode.SHADER_ENGINE),
             visualizationMode = VisualizationEngineMode.SHADER_ENGINE,
+            activeShaderId = defaultShader.metadata.id,
             activeShaderName = defaultShader.metadata.name,
-            activeShaderAuthor = defaultShader.metadata.author
+            activeShaderAuthor = defaultShader.metadata.author,
+            activeShaderPassCount = defaultPlan.executionOrder.size.coerceAtLeast(1),
+            activeShaderUsesFeedback = defaultPlan.feedbackPasses.isNotEmpty(),
+            availableShaders = BuiltInTestShaders.allBuiltInMetadata()
         )
     )
     override val visualizerState: StateFlow<VisualizerState> = _visualizerState.asStateFlow()
@@ -87,7 +93,10 @@ class AuralisVisualizerEngine(
                     currentBassLevel = telemetry.bass,
                     currentMidLevel = telemetry.mid,
                     currentTrebleLevel = telemetry.treble,
-                    currentRmsLevel = telemetry.rms
+                    currentRmsLevel = telemetry.rms,
+                    activeShaderPassCount = telemetry.passCount,
+                    activeShaderUsesFeedback = telemetry.usesFeedback,
+                    activeShaderBufferFormat = telemetry.bufferFormat
                 )
             }
         },
@@ -109,10 +118,14 @@ class AuralisVisualizerEngine(
 
     override suspend fun setActiveShader(definition: ShaderDefinition) {
         shaderRenderer.setShader(definition)
+        val plan = ShaderPassGraphBuilder.build(definition)
         _visualizerState.update {
             it.copy(
+                activeShaderId = definition.metadata.id,
                 activeShaderName = definition.metadata.name,
-                activeShaderAuthor = definition.metadata.author
+                activeShaderAuthor = definition.metadata.author,
+                activeShaderPassCount = plan.executionOrder.size.coerceAtLeast(definition.effectivePasses().size),
+                activeShaderUsesFeedback = plan.feedbackPasses.isNotEmpty()
             )
         }
     }

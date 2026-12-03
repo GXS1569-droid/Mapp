@@ -2,6 +2,9 @@ package com.auralis.audio.visualization.shader
 
 import android.opengl.GLES30
 import android.opengl.GLSurfaceView
+import com.auralis.audio.domain.model.ShaderBufferFormat
+import com.auralis.audio.domain.model.ShaderChannelBinding
+import com.auralis.audio.domain.model.ShaderChannelInputKind
 import com.auralis.audio.domain.model.ShaderCompilationState
 import com.auralis.audio.domain.model.ShaderCompilationStatus
 import com.auralis.audio.domain.model.ShaderDefinition
@@ -105,15 +108,16 @@ internal class ShaderRendererClockState {
 }
 
 /**
- * Dedicated Android OpenGL ES 3.0 renderer for Shadertoy-compatible GLSL visualizations.
- * Reuses [AudioAnalysisSource], [AudioTextureBridge], and [ShaderProgramManager] with zero
- * per-frame heap allocations or per-frame shader compilations.
+ * Dedicated Android OpenGL ES 3.0 multipass renderer for Shadertoy-compatible GLSL visualizations.
+ * Coordinates [AudioAnalysisSource], [AudioTextureBridge], [ShaderProgramManager], and
+ * [ShaderPassFramebufferPool] with zero per-frame heap allocations or per-frame shader compilations.
  */
 class ShaderSurfaceRenderer(
     private val audioAnalysisSource: AudioAnalysisSource,
     private val programManager: ShaderProgramManager = ShaderProgramManager(),
     private val audioTextureBridge: AudioTextureBridge = AudioTextureBridge(),
     initialShader: ShaderDefinition = BuiltInTestShaders.defaultTestShader(),
+    private val fboPool: ShaderPassFramebufferPool = ShaderPassFramebufferPool(),
     private val onTelemetryUpdate: (ShaderRenderTelemetry) -> Unit = {},
     private val onCompilationStatusChanged: (ShaderCompilationStatus) -> Unit = {},
     private val onEngineError: (String?) -> Unit = {}
@@ -145,8 +149,9 @@ class ShaderSurfaceRenderer(
     @Volatile
     private var compileDirty: Boolean = true
 
-    private var activeProgram: CachedShaderProgram? = null
-    private var lastValidFallbackProgram: CachedShaderProgram? = null
+    private var activePlan: CompiledMultipassPlan? = null
+    private var lastValidFallbackPlan: CompiledMultipassPlan? = null
+    private var lastCompiledShaderKey: String? = null
 
     private var surfaceWidth: Int = 1
     private var surfaceHeight: Int = 1
@@ -168,17 +173,21 @@ class ShaderSurfaceRenderer(
             position(0)
         }
 
+    // Pre-allocated scratch buffers so onDrawFrame performs zero allocations
     private val clockState = ShaderRendererClockState()
     private val audioSnapshot = AudioAnalysisSnapshot()
+    private val passTargetSize = IntArray(2)
+    private val quadVboScratch = IntArray(1)
+    private val channelBindingsScratch = arrayOfNulls<ShaderChannelBinding>(4)
     private val channelTime = floatArrayOf(0f, 0f, 0f, 0f)
-    private val channelResolution = floatArrayOf(
-        AudioTexturePacker.WIDTH.toFloat(), AudioTexturePacker.HEIGHT.toFloat(), 1f,
-        1f, 1f, 1f,
-        1f, 1f, 1f,
-        1f, 1f, 1f
-    )
+    private val channelResolution = FloatArray(12)
     private val calendar: Calendar = Calendar.getInstance()
+    private var dateYear: Float = 2026f
+    private var dateMonth: Float = 0f
+    private var dateDay: Float = 1f
+    private var dateSeconds: Float = 0f
     private var lastTelemetryDispatchMs: Long = 0L
+    private var fboFailureReported: Boolean = false
 
     fun setShader(definition: ShaderDefinition) {
         synchronized(shaderLock) {
@@ -237,6 +246,7 @@ class ShaderSurfaceRenderer(
         val dtSec = clockState.stepFrame(frameStartNs, active = isEnabled)
 
         if (surfaceWidth <= 0 || surfaceHeight <= 0) {
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
             GLES30.glClearColor(0.01f, 0.015f, 0.025f, 1f)
             GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
             return
@@ -246,26 +256,49 @@ class ShaderSurfaceRenderer(
             compileRequestedShaderIfNeeded()
         }
 
-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
-        GLES30.glViewport(0, 0, surfaceWidth, surfaceHeight)
         GLES30.glDisable(GLES30.GL_BLEND)
         GLES30.glDisable(GLES30.GL_DEPTH_TEST)
 
         if (!isEnabled) {
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+            GLES30.glViewport(0, 0, surfaceWidth, surfaceHeight)
             GLES30.glClearColor(0.01f, 0.015f, 0.025f, 1f)
             GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
-            dispatchTelemetry(force = true, inactive = true)
+            dispatchTelemetry(force = true, inactive = true, plan = activePlan ?: lastValidFallbackPlan)
             return
         }
 
-        val programToDraw = activeProgram ?: lastValidFallbackProgram
-        if (programToDraw == null || quadVbo == 0) {
+        val planToDraw = activePlan ?: lastValidFallbackPlan
+        if (planToDraw == null || quadVbo == 0) {
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+            GLES30.glViewport(0, 0, surfaceWidth, surfaceHeight)
             GLES30.glClearColor(0.01f, 0.015f, 0.025f, 1f)
             GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
-            dispatchTelemetry(force = false, inactive = false)
+            dispatchTelemetry(force = false, inactive = false, plan = null)
             paceFrameRate(frameStartNs)
             return
         }
+
+        val fboReady = fboPool.ensureConfigured(
+            plan = planToDraw.plan,
+            surfaceWidth = surfaceWidth,
+            surfaceHeight = surfaceHeight,
+            qualityScale = quality.renderScale,
+            preferredFormat = ShaderBufferFormat.RGBA16F
+        )
+        if (!fboReady) {
+            if (!fboFailureReported) {
+                fboFailureReported = true
+                onEngineError(fboPool.lastAllocationError ?: "Multipass framebuffer allocation failed.")
+            }
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+            GLES30.glViewport(0, 0, surfaceWidth, surfaceHeight)
+            GLES30.glClearColor(0.01f, 0.015f, 0.025f, 1f)
+            GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
+            paceFrameRate(frameStartNs)
+            return
+        }
+        fboFailureReported = false
 
         audioAnalysisSource.sampleFrame(
             audioSensitivity = audioSensitivity.coerceIn(0.2f, 2.5f),
@@ -273,39 +306,53 @@ class ShaderSurfaceRenderer(
             outSnapshot = audioSnapshot
         )
         audioTextureBridge.upload(audioSnapshot)
+        refreshDateSnapshot()
 
-        val u = programToDraw.uniforms
-        GLES30.glUseProgram(programToDraw.programId)
+        val executionOrder = planToDraw.plan.executionOrder
+        for (passIdx in executionOrder.indices) {
+            val pass = executionOrder[passIdx]
+            val program = planToDraw.passPrograms[pass.kind] ?: continue
+            val u = program.uniforms
 
-        // Bind iChannel0 (live FFT/waveform audio texture) and iChannel1..3 fallbacks
-        audioTextureBridge.bindAudioTexture(0)
-        if (u.iChannels[0] >= 0) GLES30.glUniform1i(u.iChannels[0], 0)
-        for (ch in 1 until 4) {
-            audioTextureBridge.bindFallbackTexture(ch)
-            if (u.iChannels[ch] >= 0) GLES30.glUniform1i(u.iChannels[ch], ch)
+            fboPool.beginPassTarget(
+                kind = pass.kind,
+                surfaceWidth = surfaceWidth,
+                surfaceHeight = surfaceHeight,
+                outSize = passTargetSize
+            )
+            val passW = passTargetSize[0].toFloat()
+            val passH = passTargetSize[1].toFloat()
+
+            GLES30.glUseProgram(program.programId)
+            bindPassChannels(pass.channels, u)
+            bindUniforms(u, passW, passH, dtSec)
+
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, quadVbo)
+            GLES30.glEnableVertexAttribArray(u.posAttrLoc)
+            GLES30.glVertexAttribPointer(u.posAttrLoc, 2, GLES30.GL_FLOAT, false, 16, 0)
+            if (u.uvAttrLoc >= 0) {
+                GLES30.glEnableVertexAttribArray(u.uvAttrLoc)
+                GLES30.glVertexAttribPointer(u.uvAttrLoc, 2, GLES30.GL_FLOAT, false, 16, 8)
+            }
+
+            GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
+
+            GLES30.glDisableVertexAttribArray(u.posAttrLoc)
+            if (u.uvAttrLoc >= 0) {
+                GLES30.glDisableVertexAttribArray(u.uvAttrLoc)
+            }
+            audioTextureBridge.unbindAll(4)
+
+            if (pass.kind.isOffscreenBuffer) {
+                fboPool.commitPassWrite(pass.kind)
+            }
         }
 
-        bindUniforms(u, dtSec)
-
-        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, quadVbo)
-        GLES30.glEnableVertexAttribArray(u.posAttrLoc)
-        GLES30.glVertexAttribPointer(u.posAttrLoc, 2, GLES30.GL_FLOAT, false, 16, 0)
-        if (u.uvAttrLoc >= 0) {
-            GLES30.glEnableVertexAttribArray(u.uvAttrLoc)
-            GLES30.glVertexAttribPointer(u.uvAttrLoc, 2, GLES30.GL_FLOAT, false, 16, 8)
-        }
-
-        GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
-
-        GLES30.glDisableVertexAttribArray(u.posAttrLoc)
-        if (u.uvAttrLoc >= 0) {
-            GLES30.glDisableVertexAttribArray(u.uvAttrLoc)
-        }
+        fboPool.presentImageToScreenIfScaled(surfaceWidth, surfaceHeight)
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
-        audioTextureBridge.unbindAll(4)
         GLES30.glUseProgram(0)
 
-        dispatchTelemetry(force = false, inactive = false)
+        dispatchTelemetry(force = false, inactive = false, plan = planToDraw)
         paceFrameRate(frameStartNs)
     }
 
@@ -315,21 +362,27 @@ class ShaderSurfaceRenderer(
 
     fun releaseGlResources() {
         if (quadVbo != 0) {
-            GLES30.glDeleteBuffers(1, intArrayOf(quadVbo), 0)
+            quadVboScratch[0] = quadVbo
+            GLES30.glDeleteBuffers(1, quadVboScratch, 0)
             quadVbo = 0
         }
+        fboPool.release()
         audioTextureBridge.release()
         programManager.releaseAll()
-        activeProgram = null
-        lastValidFallbackProgram = null
+        activePlan = null
+        lastValidFallbackPlan = null
+        lastCompiledShaderKey = null
     }
 
     private fun onContextLost() {
         quadVbo = 0
+        fboPool.onContextLost()
         audioTextureBridge.onContextLost()
         programManager.onContextLost()
-        activeProgram = null
-        lastValidFallbackProgram = null
+        activePlan = null
+        lastValidFallbackPlan = null
+        lastCompiledShaderKey = null
+        fboFailureReported = false
     }
 
     private fun compileRequestedShaderIfNeeded() {
@@ -347,38 +400,120 @@ class ShaderSurfaceRenderer(
             )
         )
 
-        val result = programManager.getOrCompile(target)
+        val result = programManager.getOrCompileMultipass(target)
         onCompilationStatusChanged(result.status)
 
-        if (result.program != null) {
-            activeProgram = result.program
-            lastValidFallbackProgram = result.program
+        val compiled = result.compiledPlan
+        if (compiled != null) {
+            val isNewShader = compiled.programKey != lastCompiledShaderKey
+            if (isNewShader) {
+                clockState.resetTimeAndFrames(System.nanoTime())
+            }
+            val fboConfigured = fboPool.ensureConfigured(
+                plan = compiled.plan,
+                surfaceWidth = surfaceWidth,
+                surfaceHeight = surfaceHeight,
+                qualityScale = quality.renderScale,
+                preferredFormat = ShaderBufferFormat.RGBA16F
+            )
+            if (fboConfigured && isNewShader) {
+                fboPool.clearAllBuffers()
+            }
+
+            activePlan = compiled
+            lastValidFallbackPlan = compiled
+            lastCompiledShaderKey = compiled.programKey
+            fboFailureReported = false
             onEngineError(null)
         } else {
-            val primaryDiag = result.status.diagnostics.firstOrNull()
+            val primaryDiag = result.status.diagnostics.firstOrNull { it.isError }
+                ?: result.status.diagnostics.firstOrNull()
+            val passSuffix = primaryDiag?.passKind?.let { " [${it.displayName}]" }.orEmpty()
             val lineSuffix = primaryDiag?.lineNumber?.let { " (line $it)" }.orEmpty()
-            val errMsg = "Shader '${target.metadata.name}' failed$lineSuffix: ${result.status.summary}"
+            val errMsg = "Shader '${target.metadata.name}' failed$passSuffix$lineSuffix: ${result.status.summary}"
             onEngineError(errMsg)
 
-            // Ensure a valid fallback built-in shader stays available if initial compile failed
-            if (lastValidFallbackProgram == null && target.metadata.id != BuiltInTestShaders.DEFAULT_TEST_SHADER_ID) {
-                val fallbackRes = programManager.getOrCompile(BuiltInTestShaders.defaultTestShader())
-                if (fallbackRes.program != null) {
-                    lastValidFallbackProgram = fallbackRes.program
+            if (lastValidFallbackPlan == null && target.metadata.id != BuiltInTestShaders.DEFAULT_TEST_SHADER_ID) {
+                val fallbackRes = programManager.getOrCompileMultipass(BuiltInTestShaders.defaultTestShader())
+                if (fallbackRes.compiledPlan != null) {
+                    lastValidFallbackPlan = fallbackRes.compiledPlan
                 }
             }
-            activeProgram = null
+            activePlan = null
+        }
+    }
+
+    private fun bindPassChannels(
+        channels: List<ShaderChannelBinding>,
+        u: ShaderUniformLocations
+    ) {
+        for (i in 0 until 4) {
+            channelBindingsScratch[i] = null
+        }
+        for (i in channels.indices) {
+            val binding = channels[i]
+            if (binding.index in 0..3) {
+                channelBindingsScratch[binding.index] = binding
+            }
+        }
+
+        for (ch in 0 until 4) {
+            val binding = channelBindingsScratch[ch]
+            val resOffset = ch * 3
+            when (binding?.kind) {
+                ShaderChannelInputKind.AUDIO_FFT_WAVE -> {
+                    audioTextureBridge.bindAudioTexture(ch, binding.filter, binding.wrap)
+                    channelResolution[resOffset] = AudioTexturePacker.WIDTH.toFloat()
+                    channelResolution[resOffset + 1] = AudioTexturePacker.HEIGHT.toFloat()
+                    channelResolution[resOffset + 2] = 1f
+                }
+                ShaderChannelInputKind.BUFFER_A,
+                ShaderChannelInputKind.BUFFER_B,
+                ShaderChannelInputKind.BUFFER_C,
+                ShaderChannelInputKind.BUFFER_D -> {
+                    val targetKind = binding.kind.targetBufferKind()
+                    val texId = if (targetKind != null) fboPool.readTextureId(targetKind) else 0
+                    if (texId != 0 && targetKind != null) {
+                        audioTextureBridge.bindExternalTexture(ch, texId, binding.filter, binding.wrap)
+                        channelResolution[resOffset] = fboPool.bufferWidth(targetKind, surfaceWidth).toFloat()
+                        channelResolution[resOffset + 1] = fboPool.bufferHeight(targetKind, surfaceHeight).toFloat()
+                        channelResolution[resOffset + 2] = 1f
+                    } else {
+                        audioTextureBridge.bindFallbackTexture(ch)
+                        channelResolution[resOffset] = 1f
+                        channelResolution[resOffset + 1] = 1f
+                        channelResolution[resOffset + 2] = 1f
+                    }
+                }
+                ShaderChannelInputKind.TEXTURE_2D -> {
+                    audioTextureBridge.bindProceduralTexture(ch, binding.filter, binding.wrap)
+                    channelResolution[resOffset] = AudioTextureBridge.NOISE_TEXTURE_SIZE.toFloat()
+                    channelResolution[resOffset + 1] = AudioTextureBridge.NOISE_TEXTURE_SIZE.toFloat()
+                    channelResolution[resOffset + 2] = 1f
+                }
+                ShaderChannelInputKind.NONE,
+                ShaderChannelInputKind.USER_IMAGE,
+                null -> {
+                    audioTextureBridge.bindFallbackTexture(ch)
+                    channelResolution[resOffset] = 1f
+                    channelResolution[resOffset + 1] = 1f
+                    channelResolution[resOffset + 2] = 1f
+                }
+            }
+            if (u.iChannels[ch] >= 0) {
+                GLES30.glUniform1i(u.iChannels[ch], ch)
+            }
         }
     }
 
     private fun createQuadBuffer() {
         if (quadVbo != 0) {
-            GLES30.glDeleteBuffers(1, intArrayOf(quadVbo), 0)
+            quadVboScratch[0] = quadVbo
+            GLES30.glDeleteBuffers(1, quadVboScratch, 0)
             quadVbo = 0
         }
-        val ids = IntArray(1)
-        GLES30.glGenBuffers(1, ids, 0)
-        quadVbo = ids[0]
+        GLES30.glGenBuffers(1, quadVboScratch, 0)
+        quadVbo = quadVboScratch[0]
         if (quadVbo != 0) {
             quadVerticesBuffer.position(0)
             GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, quadVbo)
@@ -387,12 +522,25 @@ class ShaderSurfaceRenderer(
         }
     }
 
-    private fun bindUniforms(u: ShaderUniformLocations, dtSec: Float) {
-        val w = surfaceWidth.toFloat()
-        val h = surfaceHeight.toFloat()
+    private fun refreshDateSnapshot() {
+        calendar.timeInMillis = System.currentTimeMillis()
+        dateYear = calendar.get(Calendar.YEAR).toFloat()
+        dateMonth = calendar.get(Calendar.MONTH).toFloat()
+        dateDay = calendar.get(Calendar.DAY_OF_MONTH).toFloat()
+        dateSeconds = (calendar.get(Calendar.HOUR_OF_DAY) * 3600 +
+            calendar.get(Calendar.MINUTE) * 60 +
+            calendar.get(Calendar.SECOND)) + calendar.get(Calendar.MILLISECOND) * 0.001f
+    }
+
+    private fun bindUniforms(
+        u: ShaderUniformLocations,
+        passWidth: Float,
+        passHeight: Float,
+        dtSec: Float
+    ) {
         val t = clockState.elapsedTimeSec
 
-        if (u.iResolution >= 0) GLES30.glUniform3f(u.iResolution, w, h, 1.0f)
+        if (u.iResolution >= 0) GLES30.glUniform3f(u.iResolution, passWidth, passHeight, 1.0f)
         if (u.iTime >= 0) GLES30.glUniform1f(u.iTime, t)
         if (u.iTimeDelta >= 0) GLES30.glUniform1f(u.iTimeDelta, dtSec)
         val fpsValue = if (clockState.measuredFps > 0) clockState.measuredFps.toFloat() else (1f / dtSec)
@@ -408,14 +556,7 @@ class ShaderSurfaceRenderer(
             )
         }
         if (u.iDate >= 0) {
-            calendar.timeInMillis = System.currentTimeMillis()
-            val year = calendar.get(Calendar.YEAR).toFloat()
-            val month = calendar.get(Calendar.MONTH).toFloat()
-            val day = calendar.get(Calendar.DAY_OF_MONTH).toFloat()
-            val secs = (calendar.get(Calendar.HOUR_OF_DAY) * 3600 +
-                calendar.get(Calendar.MINUTE) * 60 +
-                calendar.get(Calendar.SECOND)) + calendar.get(Calendar.MILLISECOND) * 0.001f
-            GLES30.glUniform4f(u.iDate, year, month, day, secs)
+            GLES30.glUniform4f(u.iDate, dateYear, dateMonth, dateDay, dateSeconds)
         }
         if (u.iSampleRate >= 0) GLES30.glUniform1f(u.iSampleRate, audioSnapshot.sampleRateHz.toFloat())
         if (u.iChannelTime >= 0) {
@@ -445,16 +586,27 @@ class ShaderSurfaceRenderer(
         if (u.uBrightness >= 0) GLES30.glUniform1f(u.uBrightness, brightness.coerceIn(0.4f, 1.6f))
     }
 
-    private fun dispatchTelemetry(force: Boolean, inactive: Boolean) {
+    private fun dispatchTelemetry(
+        force: Boolean,
+        inactive: Boolean,
+        plan: CompiledMultipassPlan?
+    ) {
         val nowMs = System.currentTimeMillis()
         if (!force && nowMs - lastTelemetryDispatchMs < 60L) return
         lastTelemetryDispatchMs = nowMs
+        val passCount = plan?.plan?.executionOrder?.size ?: 1
+        val usesFeedback = plan?.plan?.feedbackPasses?.isNotEmpty() == true
+        val formatName = fboPool.activeBufferFormat().displayName
+
         if (inactive) {
             onTelemetryUpdate(
                 ShaderRenderTelemetry(
                     measuredFps = clockState.measuredFps,
                     elapsedTimeSec = clockState.elapsedTimeSec,
-                    frameCount = clockState.frameCount
+                    frameCount = clockState.frameCount,
+                    passCount = passCount,
+                    usesFeedback = usesFeedback,
+                    bufferFormat = formatName
                 )
             )
         } else {
@@ -467,7 +619,10 @@ class ShaderSurfaceRenderer(
                     mid = audioSnapshot.mid,
                     treble = audioSnapshot.treble,
                     rms = audioSnapshot.rms,
-                    isAudioActive = audioSnapshot.isActiveSignal
+                    isAudioActive = audioSnapshot.isActiveSignal,
+                    passCount = passCount,
+                    usesFeedback = usesFeedback,
+                    bufferFormat = formatName
                 )
             )
         }

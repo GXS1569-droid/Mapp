@@ -713,6 +713,10 @@ class AuralisMainViewModel(
         viewModelScope.launch { audioSessionRepository.setVisualizationMode(mode) }
     }
 
+    fun selectShader(shaderId: String) {
+        viewModelScope.launch { audioSessionRepository.selectBuiltInShader(shaderId) }
+    }
+
     fun updateOscilloscopeSettings(settings: OscilloscopeSettings) {
         viewModelScope.launch { audioSessionRepository.updateOscilloscopeSettings(settings) }
     }

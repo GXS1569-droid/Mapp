@@ -369,6 +369,7 @@ fun AuralisRootScaffold(
                         onToggleVisualizer = viewModel::setVisualizerEnabled,
                         onSetFullScreen = viewModel::setVisualizerFullScreen,
                         onSelectVisualizationMode = viewModel::setVisualizationMode,
+                        onSelectShader = viewModel::selectShader,
                         onUpdateOscilloscopeSettings = viewModel::updateOscilloscopeSettings,
                         onResetOscilloscopeSettings = viewModel::resetOscilloscopeSettings,
                         onUpdateSensitivity = viewModel::updateVisualizerSensitivity,

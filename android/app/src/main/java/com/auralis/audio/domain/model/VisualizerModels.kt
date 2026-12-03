@@ -33,7 +33,12 @@ data class VisualizerState(
     val visualizationMode: VisualizationEngineMode = VisualizationEngineMode.SHADER_ENGINE,
     val oscilloscopeSettings: OscilloscopeSettings = OscilloscopeSettings(),
     val oscilloscopeTelemetry: OscilloscopeTelemetry = OscilloscopeTelemetry(),
+    val activeShaderId: String = "auralis_shader_spectral_horizon",
     val activeShaderName: String = "Spectral Horizon",
     val activeShaderAuthor: String = "Auralis",
+    val activeShaderPassCount: Int = 1,
+    val activeShaderUsesFeedback: Boolean = false,
+    val activeShaderBufferFormat: String = ShaderBufferFormat.RGBA8.displayName,
+    val availableShaders: List<ShaderMetadata> = emptyList(),
     val shaderCompilationStatus: ShaderCompilationStatus = ShaderCompilationStatus()
 )

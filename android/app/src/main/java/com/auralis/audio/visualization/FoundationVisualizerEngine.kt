@@ -2,10 +2,12 @@ package com.auralis.audio.visualization
 
 import com.auralis.audio.domain.model.OscilloscopeSettings
 import com.auralis.audio.domain.model.ShaderDefinition
+import com.auralis.audio.domain.model.ShaderPassGraphBuilder
 import com.auralis.audio.domain.model.VisualizationEngineMode
 import com.auralis.audio.domain.model.VisualizerEngineStatus
 import com.auralis.audio.domain.model.VisualizerQuality
 import com.auralis.audio.domain.model.VisualizerState
+import com.auralis.audio.visualization.shader.BuiltInTestShaders
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -26,7 +28,8 @@ class FoundationVisualizerEngine : VisualizerEngine {
             beatDetectionSensitivity = 1.0f,
             engineStatus = VisualizerEngineStatus.NOT_INTEGRATED,
             visualizationMode = VisualizationEngineMode.SHADER_ENGINE,
-            engineName = AuralisVisualizerEngine.engineNameForMode(VisualizationEngineMode.SHADER_ENGINE)
+            engineName = AuralisVisualizerEngine.engineNameForMode(VisualizationEngineMode.SHADER_ENGINE),
+            availableShaders = BuiltInTestShaders.allBuiltInMetadata()
         )
     )
     override val visualizerState: StateFlow<VisualizerState> = _visualizerState.asStateFlow()
@@ -49,10 +52,14 @@ class FoundationVisualizerEngine : VisualizerEngine {
     }
 
     override suspend fun setActiveShader(definition: ShaderDefinition) {
+        val plan = ShaderPassGraphBuilder.build(definition)
         _visualizerState.update {
             it.copy(
+                activeShaderId = definition.metadata.id,
                 activeShaderName = definition.metadata.name,
-                activeShaderAuthor = definition.metadata.author
+                activeShaderAuthor = definition.metadata.author,
+                activeShaderPassCount = plan.executionOrder.size.coerceAtLeast(definition.effectivePasses().size),
+                activeShaderUsesFeedback = plan.feedbackPasses.isNotEmpty()
             )
         }
     }

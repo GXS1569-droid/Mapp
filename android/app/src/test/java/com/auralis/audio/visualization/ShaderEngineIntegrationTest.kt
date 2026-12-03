@@ -1,15 +1,61 @@
 package com.auralis.audio.visualization
 
+import com.auralis.audio.domain.model.ShaderPassGraphBuilder
+import com.auralis.audio.domain.model.ShaderPassKind
+import com.auralis.audio.domain.model.ShadertoyGlslAdapter
 import com.auralis.audio.domain.model.VisualizationEngineMode
 import com.auralis.audio.domain.model.VisualizerEngineStatus
 import com.auralis.audio.domain.model.VisualizerState
+import com.auralis.audio.visualization.shader.BuiltInTestShaders
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ShaderEngineIntegrationTest {
+
+    @Test
+    fun builtInSinglePassAndMultipassShadersProduceValidPlansAndAdaptCleanly() {
+        val single = BuiltInTestShaders.defaultTestShader()
+        val singlePlan = ShaderPassGraphBuilder.build(single)
+        assertTrue(singlePlan.isValid)
+        assertEquals(listOf(ShaderPassKind.IMAGE), singlePlan.executionOrder.map { it.kind })
+        assertFalse(singlePlan.hasMultipassBuffers)
+        assertTrue(singlePlan.feedbackPasses.isEmpty())
+
+        val multipass = BuiltInTestShaders.multipassAuroraEchoShader()
+        val mpPlan = ShaderPassGraphBuilder.build(multipass)
+        assertTrue(mpPlan.isValid)
+        assertEquals(
+            listOf(ShaderPassKind.BUFFER_A, ShaderPassKind.BUFFER_B, ShaderPassKind.IMAGE),
+            mpPlan.executionOrder.map { it.kind }
+        )
+        assertTrue(mpPlan.hasMultipassBuffers)
+        assertEquals(setOf(ShaderPassKind.BUFFER_A), mpPlan.feedbackPasses)
+        assertEquals(setOf(ShaderPassKind.BUFFER_A, ShaderPassKind.BUFFER_B), mpPlan.referencedBuffers)
+
+        for (pass in mpPlan.executionOrder) {
+            val adapted = ShadertoyGlslAdapter.adaptFragmentShader(pass.fragmentSource, pass.kind)
+            assertTrue(adapted.source.startsWith("#version 300 es"))
+            assertTrue(adapted.usesMainImageWrapper)
+            if (pass.kind.isOffscreenBuffer) {
+                assertTrue(adapted.source.contains("auralisFragColor = color;"))
+            } else {
+                assertTrue(adapted.source.contains("auralisFragColor = vec4(clamp(color.rgb, 0.0, 1.0), 1.0);"))
+            }
+        }
+
+        assertEquals(
+            BuiltInTestShaders.DEFAULT_MULTIPASS_SHADER_ID,
+            BuiltInTestShaders.findById(BuiltInTestShaders.DEFAULT_MULTIPASS_SHADER_ID).metadata.id
+        )
+        assertEquals(
+            BuiltInTestShaders.DEFAULT_TEST_SHADER_ID,
+            BuiltInTestShaders.findById("non_existent_shader").metadata.id
+        )
+    }
 
     @Test
     fun errorCoordinatorIsolatesShaderEngineFromOscilloscope() {
@@ -21,10 +67,13 @@ class ShaderEngineIntegrationTest {
             visualizationMode = VisualizationEngineMode.SHADER_ENGINE
         )
 
-        coordinator.onShaderEngineError("Shader 'Broken' failed (line 4): undeclared identifier")
+        coordinator.onShaderEngineError("Shader 'Aurora Echo' failed [Buffer A] (line 14): undeclared identifier")
         state = coordinator.applyTo(state)
         assertEquals(VisualizerEngineStatus.ERROR, state.engineStatus)
-        assertEquals("Shader 'Broken' failed (line 4): undeclared identifier", state.lastErrorMessage)
+        assertEquals(
+            "Shader 'Aurora Echo' failed [Buffer A] (line 14): undeclared identifier",
+            state.lastErrorMessage
+        )
 
         // Oscilloscope reporting healthy must NOT clear Shader Engine error
         coordinator.onOscilloscopeError(null)
@@ -43,7 +92,10 @@ class ShaderEngineIntegrationTest {
         // Switching back to Shader Engine preserves its stored error until Shader Engine clears it
         state = coordinator.applyModeTransition(state, VisualizationEngineMode.SHADER_ENGINE)
         assertEquals(VisualizerEngineStatus.ERROR, state.engineStatus)
-        assertEquals("Shader 'Broken' failed (line 4): undeclared identifier", state.lastErrorMessage)
+        assertEquals(
+            "Shader 'Aurora Echo' failed [Buffer A] (line 14): undeclared identifier",
+            state.lastErrorMessage
+        )
 
         coordinator.onShaderEngineError(null)
         state = coordinator.applyTo(state)
@@ -52,7 +104,7 @@ class ShaderEngineIntegrationTest {
     }
 
     @Test
-    fun visualizationModeEnumAndFoundationEnginePreserveThreeModes() = runBlocking {
+    fun visualizationModeEnumAndFoundationEnginePreserveThreeModesAndMultipassSelection() = runBlocking {
         assertEquals(3, VisualizationEngineMode.entries.size)
         assertTrue(VisualizationEngineMode.entries.contains(VisualizationEngineMode.SHADER_ENGINE))
         assertTrue(VisualizationEngineMode.entries.contains(VisualizationEngineMode.CLASSIC_OSCILLOSCOPE))
@@ -64,6 +116,18 @@ class ShaderEngineIntegrationTest {
         )
 
         val engine = FoundationVisualizerEngine()
+        assertEquals(2, engine.visualizerState.value.availableShaders.size)
+
+        engine.setActiveShader(BuiltInTestShaders.multipassAuroraEchoShader())
+        assertEquals(BuiltInTestShaders.DEFAULT_MULTIPASS_SHADER_ID, engine.visualizerState.value.activeShaderId)
+        assertEquals(3, engine.visualizerState.value.activeShaderPassCount)
+        assertTrue(engine.visualizerState.value.activeShaderUsesFeedback)
+
+        engine.setActiveShader(BuiltInTestShaders.defaultTestShader())
+        assertEquals(BuiltInTestShaders.DEFAULT_TEST_SHADER_ID, engine.visualizerState.value.activeShaderId)
+        assertEquals(1, engine.visualizerState.value.activeShaderPassCount)
+        assertFalse(engine.visualizerState.value.activeShaderUsesFeedback)
+
         engine.setVisualizationMode(VisualizationEngineMode.SHADER_ENGINE)
         assertEquals(VisualizationEngineMode.SHADER_ENGINE, engine.visualizerState.value.visualizationMode)
 
