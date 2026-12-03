@@ -5,11 +5,6 @@ enum class VisualizationEngineMode(
     val shortLabel: String,
     val subtitle: String
 ) {
-    MILKDROP(
-        displayName = "MilkDrop Visualizer",
-        shortLabel = "MilkDrop",
-        subtitle = "OpenGL ES 3.0 Shader & EEL2 Engine"
-    ),
     SHADER_ENGINE(
         displayName = "Shader Engine (GLSL)",
         shortLabel = "Shader",
@@ -24,7 +19,19 @@ enum class VisualizationEngineMode(
         displayName = "Stereo XY (Lissajous)",
         shortLabel = "Stereo XY",
         subtitle = "Phase-accurate L/R stereo vectorscope"
-    )
+    );
+
+    companion object {
+        /**
+         * Resolves persisted visualization mode strings safely across app upgrades.
+         * Legacy values such as "MILKDROP" or unknown strings map cleanly to [SHADER_ENGINE].
+         */
+        fun fromPersistedName(raw: String?): VisualizationEngineMode {
+            if (raw.isNullOrBlank()) return SHADER_ENGINE
+            return entries.firstOrNull { it.name.equals(raw.trim(), ignoreCase = true) }
+                ?: SHADER_ENGINE
+        }
+    }
 }
 
 enum class OscilloscopeTriggerSlope(val displayName: String) {

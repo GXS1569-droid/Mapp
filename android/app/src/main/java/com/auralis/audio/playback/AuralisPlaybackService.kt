@@ -35,7 +35,7 @@ import kotlinx.coroutines.launch
  * - System media notification & lock-screen transport + artwork controls
  * - Audio-focus handling (`USAGE_MEDIA`, `AUDIO_CONTENT_TYPE_MUSIC`, duck/pause on call)
  * - Automatic pause on headphone/Bluetooth disconnect (`setHandleAudioBecomingNoisy(true)`)
- * - Single-decode PCM routing through Auralis's shared EQ, Effects, and MilkDrop FFT tap
+ * - Single-decode PCM routing through Auralis's shared EQ, Effects, and Visualizer FFT tap
  */
 @OptIn(UnstableApi::class)
 class AuralisPlaybackService : MediaSessionService() {

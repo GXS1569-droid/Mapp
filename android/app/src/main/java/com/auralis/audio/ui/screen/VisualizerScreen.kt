@@ -3,18 +3,14 @@ package com.auralis.audio.ui.screen
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
-import android.net.Uri
 import android.opengl.GLSurfaceView
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,45 +28,28 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Clear
-import androidx.compose.material.icons.outlined.CreateNewFolder
-import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.FileOpen
 import androidx.compose.material.icons.outlined.Fullscreen
 import androidx.compose.material.icons.outlined.FullscreenExit
-import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.SkipNext
-import androidx.compose.material.icons.outlined.SkipPrevious
-import androidx.compose.material.icons.outlined.Star
-import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -84,14 +63,12 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.auralis.audio.domain.model.ControlMode
-import com.auralis.audio.domain.model.MilkDropCompatibilityStatus
-import com.auralis.audio.domain.model.MilkDropPresetInfo
 import com.auralis.audio.domain.model.OscilloscopeSettings
 import com.auralis.audio.domain.model.VisualizationEngineMode
 import com.auralis.audio.domain.model.VisualizerQuality
-import com.auralis.audio.ui.components.MilkDropSurfaceView
 import com.auralis.audio.ui.components.SectionSurfaceCard
 import com.auralis.audio.ui.components.StudioStatusHeader
+import com.auralis.audio.ui.components.VisualizerSurfaceView
 import com.auralis.audio.ui.viewmodel.AuralisUiState
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
@@ -109,17 +86,7 @@ fun VisualizerScreen(
     onUpdateBrightness: (Float) -> Unit,
     onUpdateTargetFps: (Int) -> Unit,
     onUpdateQuality: (VisualizerQuality) -> Unit,
-    onUpdateTransitionDuration: (Float) -> Unit,
-    onUpdateAutoSwitch: (Boolean, Int) -> Unit,
     onTouchInput: (Float, Float, Boolean) -> Unit,
-    onSelectPreset: (MilkDropPresetInfo) -> Unit,
-    onNextPreset: () -> Unit,
-    onPreviousPreset: () -> Unit,
-    onToggleFavorite: (String) -> Unit,
-    onDeletePreset: (String) -> Unit,
-    onImportFiles: (List<Uri>) -> Unit,
-    onImportFolder: (Uri) -> Unit,
-    onInspectPresetCompatibility: suspend (MilkDropPresetInfo) -> List<String>,
     onTogglePlayPause: () -> Unit,
     onSurfaceActiveChanged: (String, Boolean) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
@@ -128,24 +95,8 @@ fun VisualizerScreen(
     val mode = uiState.settings.controlMode
     val keepScreenOn = uiState.settings.keepScreenOnVisualizer
 
-    val filePickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenMultipleDocuments()
-    ) { uris ->
-        if (uris.isNotEmpty()) {
-            onImportFiles(uris)
-        }
-    }
-
-    val folderPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocumentTree()
-    ) { treeUri ->
-        if (treeUri != null) {
-            onImportFolder(treeUri)
-        }
-    }
-
     if (vis.isFullScreen) {
-        FullScreenMilkDropOverlay(
+        FullScreenVisualizerOverlay(
             uiState = uiState,
             renderer = renderer,
             keepScreenOn = keepScreenOn,
@@ -153,44 +104,12 @@ fun VisualizerScreen(
             onExitFullScreen = { onSetFullScreen(false) },
             onSelectVisualizationMode = onSelectVisualizationMode,
             onUpdateOscilloscopeSettings = onUpdateOscilloscopeSettings,
-            onPreviousPreset = onPreviousPreset,
-            onNextPreset = onNextPreset,
-            onToggleFavorite = onToggleFavorite,
             onTogglePlayPause = onTogglePlayPause,
             onUpdateBrightness = onUpdateBrightness,
             onUpdateSensitivity = onUpdateSensitivity,
             onSurfaceActiveChanged = onSurfaceActiveChanged
         )
         return
-    }
-
-    var searchQuery by rememberSaveable { mutableStateOf("") }
-    var selectedCollection by rememberSaveable { mutableStateOf("ALL") }
-    var favoritesOnly by rememberSaveable { mutableStateOf(false) }
-    var inspectedPreset by remember { mutableStateOf<MilkDropPresetInfo?>(null) }
-
-    val collections = remember(vis.availablePresets) {
-        vis.availablePresets.map { it.collectionName }.distinct().sorted()
-    }
-
-    val filteredPresets = remember(vis.availablePresets, searchQuery, selectedCollection, favoritesOnly) {
-        val q = searchQuery.trim().lowercase()
-        vis.availablePresets.filter { preset ->
-            val matchesFav = !favoritesOnly || preset.isFavorite
-            val matchesCollection = selectedCollection == "ALL" || preset.collectionName == selectedCollection
-            val matchesQuery = q.isEmpty() ||
-                preset.name.lowercase().contains(q) ||
-                preset.author.lowercase().contains(q) ||
-                preset.collectionName.lowercase().contains(q)
-            matchesFav && matchesCollection && matchesQuery
-        }
-    }
-
-    val activeCompatibilityDetails by produceState<List<String>>(
-        initialValue = emptyList(),
-        key1 = vis.activePreset?.id
-    ) {
-        value = vis.activePreset?.let { onInspectPresetCompatibility(it) } ?: emptyList()
     }
 
     Column(
@@ -206,8 +125,8 @@ fun VisualizerScreen(
         StudioStatusHeader(
             title = vis.engineName,
             subtitle = when (activeEngineMode) {
-                VisualizationEngineMode.MILKDROP -> vis.activePreset?.let { "${it.name} · ${it.author}" } ?: "OpenGL ES 3.0 MilkDrop engine"
-                VisualizationEngineMode.SHADER_ENGINE -> "${vis.activeShaderName} · ${vis.shaderCompilationStatus.state.displayName}"
+                VisualizationEngineMode.SHADER_ENGINE ->
+                    "${vis.activeShaderName} · ${vis.shaderCompilationStatus.state.displayName}"
                 VisualizationEngineMode.CLASSIC_OSCILLOSCOPE -> {
                     val trig = if (oscTelemetry.triggered) "Trigger Lock" else "Auto Sweep"
                     val shownTb = if (oscTelemetry.effectiveTimebaseMsPerDiv > 0f &&
@@ -231,7 +150,7 @@ fun VisualizerScreen(
             isActive = vis.enabled && vis.lastErrorMessage.isNullOrBlank()
         )
 
-        // Built-in Visualization Mode Selector (MilkDrop / Shader / Classic X-T / Stereo XY)
+        // Built-in Visualization Mode Selector (Shader / Classic X-T / Stereo XY)
         SectionSurfaceCard {
             Text(
                 text = "Visualization Mode",
@@ -309,7 +228,7 @@ fun VisualizerScreen(
                     )
             ) {
                 if (renderer != null) {
-                    MilkDropSurfaceView(
+                    VisualizerSurfaceView(
                         renderer = renderer,
                         keepScreenOn = keepScreenOn && vis.enabled,
                         isEnabled = vis.enabled,
@@ -338,43 +257,6 @@ fun VisualizerScreen(
 
                 // Bottom canvas overlay badge
                 when (activeEngineMode) {
-                    VisualizationEngineMode.MILKDROP -> {
-                        vis.activePreset?.let { active ->
-                            Row(
-                                modifier = Modifier
-                                    .align(Alignment.BottomStart)
-                                    .fillMaxWidth()
-                                    .background(Color.Black.copy(alpha = 0.62f))
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = active.name,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = Color.White,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = "${active.author} · ${vis.measuredFps} FPS · ${vis.quality.displayName}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color(0xFFB3C2D6),
-                                        maxLines = 1
-                                    )
-                                }
-                                Row {
-                                    IconButton(onClick = onPreviousPreset, modifier = Modifier.size(34.dp)) {
-                                        Icon(Icons.Outlined.SkipPrevious, contentDescription = "Previous preset", tint = Color.White)
-                                    }
-                                    IconButton(onClick = onNextPreset, modifier = Modifier.size(34.dp)) {
-                                        Icon(Icons.Outlined.SkipNext, contentDescription = "Next preset", tint = Color.White)
-                                    }
-                                }
-                            }
-                        }
-                    }
                     VisualizationEngineMode.SHADER_ENGINE -> {
                         Row(
                             modifier = Modifier
@@ -394,7 +276,7 @@ fun VisualizerScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "${vis.activeShaderAuthor} · ${vis.shaderCompilationStatus.state.displayName} · ${vis.measuredFps} FPS",
+                                    text = "${vis.activeShaderAuthor} · ${vis.shaderCompilationStatus.state.displayName} · ${vis.measuredFps} FPS · ${vis.quality.displayName}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = Color(0xFFB3C2D6),
                                     maxLines = 1
@@ -444,36 +326,10 @@ fun VisualizerScreen(
                 }
             }
 
-            if (activeEngineMode == VisualizationEngineMode.MILKDROP && activeCompatibilityDetails.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(10.dp))
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-                ) {
-                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = "Preset Compatibility Notes",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        activeCompatibilityDetails.forEach { note ->
-                            Text(
-                                text = "• $note",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-            }
-
             Spacer(modifier = Modifier.height(12.dp))
 
             // Mode-appropriate live meters / instrumentation readouts
-            if (activeEngineMode == VisualizationEngineMode.MILKDROP ||
-                activeEngineMode == VisualizationEngineMode.SHADER_ENGINE
-            ) {
+            if (activeEngineMode == VisualizationEngineMode.SHADER_ENGINE) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -501,7 +357,6 @@ fun VisualizerScreen(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = when (activeEngineMode) {
-                            VisualizationEngineMode.MILKDROP -> "Enable MilkDrop Engine"
                             VisualizationEngineMode.SHADER_ENGINE -> "Enable Shader Engine"
                             VisualizationEngineMode.CLASSIC_OSCILLOSCOPE,
                             VisualizationEngineMode.STEREO_XY_OSCILLOSCOPE -> "Enable Oscilloscope Engine"
@@ -553,10 +408,10 @@ fun VisualizerScreen(
                     onResetSettings = onResetOscilloscopeSettings
                 )
             }
-        } else if (activeEngineMode == VisualizationEngineMode.SHADER_ENGINE) {
+        } else {
             SectionSurfaceCard {
                 Text(
-                    text = "Shader Engine Foundation",
+                    text = "Shader Engine",
                     style = MaterialTheme.typography.titleMedium
                 )
                 Spacer(modifier = Modifier.height(6.dp))
@@ -614,368 +469,32 @@ fun VisualizerScreen(
                         range = 30f..120f,
                         onValueChange = { onUpdateTargetFps(it.toInt()) }
                     )
-                }
-            }
-        } else {
-            // Visualization Controls
-            SectionSurfaceCard {
-                Text(
-                    text = "Visualization Settings (${mode.displayName})",
-                    style = MaterialTheme.typography.titleMedium
-                )
-                Spacer(modifier = Modifier.height(10.dp))
 
-            SliderControlRow(
-                label = "Brightness",
-                valueText = "${String.format("%.0f", vis.brightness * 100)}%",
-                value = vis.brightness,
-                range = 0.4f..1.6f,
-                onValueChange = onUpdateBrightness
-            )
-
-            SliderControlRow(
-                label = "Audio Sensitivity",
-                valueText = "${String.format("%.2f", vis.audioSensitivity)}x",
-                value = vis.audioSensitivity,
-                range = 0.2f..2.5f,
-                onValueChange = { onUpdateSensitivity(it, vis.beatDetectionSensitivity) }
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Auto-Switch Presets", style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        text = "Every ${vis.autoSwitchIntervalSec}s · Crossfade ${String.format("%.1f", vis.transitionDurationSec)}s",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Switch(
-                    checked = vis.autoSwitchEnabled,
-                    onCheckedChange = { onUpdateAutoSwitch(it, vis.autoSwitchIntervalSec) }
-                )
-            }
-
-            if (mode != ControlMode.BASIC) {
-                Spacer(modifier = Modifier.height(10.dp))
-                SliderControlRow(
-                    label = "Beat Sensitivity",
-                    valueText = "${String.format("%.2f", vis.beatDetectionSensitivity)}x",
-                    value = vis.beatDetectionSensitivity,
-                    range = 0.2f..2.5f,
-                    onValueChange = { onUpdateSensitivity(vis.audioSensitivity, it) }
-                )
-
-                SliderControlRow(
-                    label = "Transition Duration",
-                    valueText = "${String.format("%.1f", vis.transitionDurationSec)} s",
-                    value = vis.transitionDurationSec,
-                    range = 0f..8f,
-                    onValueChange = onUpdateTransitionDuration
-                )
-
-                SliderControlRow(
-                    label = "Auto-Switch Interval",
-                    valueText = "${vis.autoSwitchIntervalSec} s",
-                    value = vis.autoSwitchIntervalSec.toFloat(),
-                    range = 5f..120f,
-                    onValueChange = { onUpdateAutoSwitch(vis.autoSwitchEnabled, it.toInt()) }
-                )
-            }
-
-            if (mode == ControlMode.EXPERT) {
-                Spacer(modifier = Modifier.height(8.dp))
-                SliderControlRow(
-                    label = "Frame-Rate Limit",
-                    valueText = "${vis.targetFps} FPS",
-                    value = vis.targetFps.toFloat(),
-                    range = 30f..120f,
-                    onValueChange = { onUpdateTargetFps(it.toInt()) }
-                )
-
-                Spacer(modifier = Modifier.height(6.dp))
-                Text("Render Resolution Quality", style = MaterialTheme.typography.labelLarge)
-                Spacer(modifier = Modifier.height(6.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    VisualizerQuality.entries.forEach { q ->
-                        FilterChip(
-                            selected = vis.quality == q,
-                            onClick = { onUpdateQuality(q) },
-                            label = { Text(q.displayName) }
-                        )
-                    }
-                }
-            }
-        }
-
-        // Preset Browser & SAF Import
-        SectionSurfaceCard {
-            Text(
-                text = "MilkDrop Presets (${vis.availablePresets.size})",
-                style = MaterialTheme.typography.titleMedium
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Button(
-                    onClick = { filePickerLauncher.launch(arrayOf("*/*")) },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(Icons.Outlined.FileOpen, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Import .milk / .txt")
-                }
-                OutlinedButton(
-                    onClick = { folderPickerLauncher.launch(null) },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(Icons.Outlined.CreateNewFolder, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Import Folder")
-                }
-            }
-
-            vis.lastImportSummary?.let { summary ->
-                if (summary.message.isNotBlank() || summary.errorDetails.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(10.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-                    ) {
-                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            if (summary.message.isNotBlank()) {
-                                Text(
-                                    text = summary.message,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = if (summary.skippedCount > 0 && summary.importedCount == 0) {
-                                        MaterialTheme.colorScheme.error
-                                    } else {
-                                        MaterialTheme.colorScheme.primary
-                                    }
-                                )
-                            }
-                            summary.errorDetails.take(6).forEach { detail ->
-                                Text(
-                                    text = "• $detail",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.error
-                                )
-                            }
-                            if (summary.errorDetails.size > 6) {
-                                Text(
-                                    text = "...and ${summary.errorDetails.size - 6} more file issue(s)",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                label = { Text("Search presets, authors, collections") },
-                leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
-                trailingIcon = {
-                    if (searchQuery.isNotEmpty()) {
-                        IconButton(onClick = { searchQuery = "" }) {
-                            Icon(Icons.Outlined.Clear, contentDescription = "Clear search")
-                        }
-                    }
-                },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                FilterChip(
-                    selected = favoritesOnly,
-                    onClick = { favoritesOnly = !favoritesOnly },
-                    label = { Text("Favorites") },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = if (favoritesOnly) Icons.Outlined.Star else Icons.Outlined.StarBorder,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                )
-                FilterChip(
-                    selected = selectedCollection == "ALL",
-                    onClick = { selectedCollection = "ALL" },
-                    label = { Text("All Collections") }
-                )
-                collections.forEach { col ->
-                    FilterChip(
-                        selected = selectedCollection == col,
-                        onClick = { selectedCollection = col },
-                        label = { Text(col) }
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            if (filteredPresets.isEmpty()) {
-                Text(
-                    text = "No matching MilkDrop presets.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(vertical = 12.dp)
-                )
-            } else {
-                filteredPresets.forEachIndexed { idx, preset ->
-                    val isSelected = vis.activePreset?.id == preset.id
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text("Render Resolution Quality", style = MaterialTheme.typography.labelLarge)
+                    Spacer(modifier = Modifier.height(6.dp))
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(
-                                if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
-                                else Color.Transparent
-                            )
-                            .clickable { onSelectPreset(preset) }
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = preset.name,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "${preset.author} · ${preset.collectionName}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1
-                            )
-                            if (preset.compatibility != MilkDropCompatibilityStatus.FULL_MILKDROP_CORE) {
-                                Text(
-                                    text = preset.compatibilityNote,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.secondary,
-                                    maxLines = 2
-                                )
-                            }
-                        }
-
-                        IconButton(onClick = { inspectedPreset = preset }) {
-                            Icon(
-                                imageVector = Icons.Outlined.Info,
-                                contentDescription = "Inspect compatibility details",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        VisualizerQuality.entries.forEach { q ->
+                            FilterChip(
+                                selected = vis.quality == q,
+                                onClick = { onUpdateQuality(q) },
+                                label = { Text(q.displayName) }
                             )
                         }
-
-                        IconButton(onClick = { onToggleFavorite(preset.id) }) {
-                            Icon(
-                                imageVector = if (preset.isFavorite) Icons.Outlined.Star else Icons.Outlined.StarBorder,
-                                contentDescription = "Toggle favorite",
-                                tint = if (preset.isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-
-                        if (!preset.isBuiltIn) {
-                            IconButton(onClick = { onDeletePreset(preset.id) }) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Delete,
-                                    contentDescription = "Remove imported preset",
-                                    tint = MaterialTheme.colorScheme.error
-                                )
-                            }
-                        }
-                    }
-                    if (idx < filteredPresets.lastIndex) {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
                     }
                 }
             }
         }
-        } // end else (MilkDrop mode)
-    }
-
-    inspectedPreset?.let { preset ->
-        val inspectedNotes by produceState<List<String>>(
-            initialValue = emptyList(),
-            key1 = preset.id
-        ) {
-            value = onInspectPresetCompatibility(preset)
-        }
-        AlertDialog(
-            onDismissRequest = { inspectedPreset = null },
-            title = { Text(preset.name) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = "Author: ${preset.author}\nCollection: ${preset.collectionName}\nCompatibility: ${preset.compatibility.name}",
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    if (preset.compatibilityNote.isNotBlank()) {
-                        Text(
-                            text = preset.compatibilityNote,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.secondary
-                        )
-                    }
-                    if (inspectedNotes.isNotEmpty()) {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
-                        inspectedNotes.forEach { line ->
-                            Text(
-                                text = "• $line",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                Button(onClick = {
-                    onSelectPreset(preset)
-                    inspectedPreset = null
-                }) {
-                    Text("Activate Preset")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { inspectedPreset = null }) {
-                    Text("Close")
-                }
-            }
-        )
     }
 }
 
 @Composable
-private fun FullScreenMilkDropOverlay(
+private fun FullScreenVisualizerOverlay(
     uiState: AuralisUiState,
     renderer: GLSurfaceView.Renderer?,
     keepScreenOn: Boolean,
@@ -983,9 +502,6 @@ private fun FullScreenMilkDropOverlay(
     onExitFullScreen: () -> Unit,
     onSelectVisualizationMode: (VisualizationEngineMode) -> Unit,
     onUpdateOscilloscopeSettings: (OscilloscopeSettings) -> Unit,
-    onPreviousPreset: () -> Unit,
-    onNextPreset: () -> Unit,
-    onToggleFavorite: (String) -> Unit,
     onTogglePlayPause: () -> Unit,
     onUpdateBrightness: (Float) -> Unit,
     onUpdateSensitivity: (Float, Float) -> Unit,
@@ -1031,7 +547,7 @@ private fun FullScreenMilkDropOverlay(
             .background(Color.Black)
     ) {
         if (renderer != null) {
-            MilkDropSurfaceView(
+            VisualizerSurfaceView(
                 renderer = renderer,
                 keepScreenOn = keepScreenOn && vis.enabled,
                 isEnabled = vis.enabled,
@@ -1062,7 +578,6 @@ private fun FullScreenMilkDropOverlay(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = when (activeEngineMode) {
-                                VisualizationEngineMode.MILKDROP -> vis.activePreset?.name ?: "MilkDrop Visualizer"
                                 VisualizationEngineMode.SHADER_ENGINE -> vis.activeShaderName
                                 VisualizationEngineMode.CLASSIC_OSCILLOSCOPE -> "Classic Oscilloscope (X-T)"
                                 VisualizationEngineMode.STEREO_XY_OSCILLOSCOPE -> "Stereo XY (Lissajous)"
@@ -1074,8 +589,6 @@ private fun FullScreenMilkDropOverlay(
                         )
                         Text(
                             text = when (activeEngineMode) {
-                                VisualizationEngineMode.MILKDROP ->
-                                    "${vis.measuredFps} FPS · Bass ${String.format("%.2f", vis.currentBassLevel)} · ${uiState.playback.currentTrack?.title ?: "No Track"}"
                                 VisualizationEngineMode.SHADER_ENGINE ->
                                     "${vis.measuredFps} FPS · Bass ${String.format("%.2f", vis.currentBassLevel)} · ${uiState.playback.currentTrack?.title ?: "No Track"}"
                                 VisualizationEngineMode.CLASSIC_OSCILLOSCOPE -> {
@@ -1097,17 +610,6 @@ private fun FullScreenMilkDropOverlay(
                         )
                     }
                     Row {
-                        if (activeEngineMode == VisualizationEngineMode.MILKDROP) {
-                            vis.activePreset?.let { preset ->
-                                IconButton(onClick = { onToggleFavorite(preset.id) }) {
-                                    Icon(
-                                        imageVector = if (preset.isFavorite) Icons.Outlined.Star else Icons.Outlined.StarBorder,
-                                        contentDescription = "Favorite preset",
-                                        tint = if (preset.isFavorite) MaterialTheme.colorScheme.primary else Color.White
-                                    )
-                                }
-                            }
-                        }
                         IconButton(onClick = { showQuickSettings = !showQuickSettings }) {
                             Icon(
                                 imageVector = Icons.Outlined.Tune,
@@ -1150,67 +652,69 @@ private fun FullScreenMilkDropOverlay(
                         }
                         Spacer(modifier = Modifier.height(6.dp))
 
-                        if (activeEngineMode == VisualizationEngineMode.MILKDROP ||
-                            activeEngineMode == VisualizationEngineMode.SHADER_ENGINE
-                        ) {
-                            SliderControlRow(
-                                label = "Brightness",
-                                valueText = "${String.format("%.0f", vis.brightness * 100)}%",
-                                value = vis.brightness,
-                                range = 0.4f..1.6f,
-                                onValueChange = onUpdateBrightness,
-                                labelColor = Color.White
-                            )
-                            SliderControlRow(
-                                label = "Audio Sensitivity",
-                                valueText = "${String.format("%.2f", vis.audioSensitivity)}x",
-                                value = vis.audioSensitivity,
-                                range = 0.2f..2.5f,
-                                onValueChange = { onUpdateSensitivity(it, vis.beatDetectionSensitivity) },
-                                labelColor = Color.White
-                            )
-                        } else if (activeEngineMode == VisualizationEngineMode.CLASSIC_OSCILLOSCOPE) {
-                            SliderControlRow(
-                                label = "Timebase",
-                                valueText = "${String.format("%.1f", osc.timebaseMsPerDiv)} ms/div",
-                                value = osc.timebaseMsPerDiv,
-                                range = OscilloscopeSettings.MIN_TIMEBASE_MS_PER_DIV..OscilloscopeSettings.MAX_TIMEBASE_MS_PER_DIV,
-                                onValueChange = { onUpdateOscilloscopeSettings(osc.copy(timebaseMsPerDiv = it)) },
-                                labelColor = Color.White
-                            )
-                            SliderControlRow(
-                                label = "Vertical Gain",
-                                valueText = "${String.format("%.2f", osc.amplitudeGain)}x",
-                                value = osc.amplitudeGain,
-                                range = OscilloscopeSettings.MIN_GAIN..OscilloscopeSettings.MAX_GAIN,
-                                onValueChange = { onUpdateOscilloscopeSettings(osc.copy(amplitudeGain = it)) },
-                                labelColor = Color.White
-                            )
-                            SliderControlRow(
-                                label = "Persistence",
-                                valueText = "${osc.persistenceDurationMs.roundToInt()} ms",
-                                value = osc.persistenceDurationMs,
-                                range = 0f..1200f,
-                                onValueChange = { onUpdateOscilloscopeSettings(osc.copy(persistenceDurationMs = it)) },
-                                labelColor = Color.White
-                            )
-                        } else {
-                            SliderControlRow(
-                                label = "XY Gain",
-                                valueText = "${String.format("%.2f", osc.xyGain)}x",
-                                value = osc.xyGain,
-                                range = OscilloscopeSettings.MIN_GAIN..OscilloscopeSettings.MAX_GAIN,
-                                onValueChange = { onUpdateOscilloscopeSettings(osc.copy(xyGain = it)) },
-                                labelColor = Color.White
-                            )
-                            SliderControlRow(
-                                label = "Persistence",
-                                valueText = "${osc.persistenceDurationMs.roundToInt()} ms",
-                                value = osc.persistenceDurationMs,
-                                range = 0f..1200f,
-                                onValueChange = { onUpdateOscilloscopeSettings(osc.copy(persistenceDurationMs = it)) },
-                                labelColor = Color.White
-                            )
+                        when (activeEngineMode) {
+                            VisualizationEngineMode.SHADER_ENGINE -> {
+                                SliderControlRow(
+                                    label = "Brightness",
+                                    valueText = "${String.format("%.0f", vis.brightness * 100)}%",
+                                    value = vis.brightness,
+                                    range = 0.4f..1.6f,
+                                    onValueChange = onUpdateBrightness,
+                                    labelColor = Color.White
+                                )
+                                SliderControlRow(
+                                    label = "Audio Sensitivity",
+                                    valueText = "${String.format("%.2f", vis.audioSensitivity)}x",
+                                    value = vis.audioSensitivity,
+                                    range = 0.2f..2.5f,
+                                    onValueChange = { onUpdateSensitivity(it, vis.beatDetectionSensitivity) },
+                                    labelColor = Color.White
+                                )
+                            }
+                            VisualizationEngineMode.CLASSIC_OSCILLOSCOPE -> {
+                                SliderControlRow(
+                                    label = "Timebase",
+                                    valueText = "${String.format("%.1f", osc.timebaseMsPerDiv)} ms/div",
+                                    value = osc.timebaseMsPerDiv,
+                                    range = OscilloscopeSettings.MIN_TIMEBASE_MS_PER_DIV..OscilloscopeSettings.MAX_TIMEBASE_MS_PER_DIV,
+                                    onValueChange = { onUpdateOscilloscopeSettings(osc.copy(timebaseMsPerDiv = it)) },
+                                    labelColor = Color.White
+                                )
+                                SliderControlRow(
+                                    label = "Vertical Gain",
+                                    valueText = "${String.format("%.2f", osc.amplitudeGain)}x",
+                                    value = osc.amplitudeGain,
+                                    range = OscilloscopeSettings.MIN_GAIN..OscilloscopeSettings.MAX_GAIN,
+                                    onValueChange = { onUpdateOscilloscopeSettings(osc.copy(amplitudeGain = it)) },
+                                    labelColor = Color.White
+                                )
+                                SliderControlRow(
+                                    label = "Persistence",
+                                    valueText = "${osc.persistenceDurationMs.roundToInt()} ms",
+                                    value = osc.persistenceDurationMs,
+                                    range = 0f..1200f,
+                                    onValueChange = { onUpdateOscilloscopeSettings(osc.copy(persistenceDurationMs = it)) },
+                                    labelColor = Color.White
+                                )
+                            }
+                            VisualizationEngineMode.STEREO_XY_OSCILLOSCOPE -> {
+                                SliderControlRow(
+                                    label = "XY Gain",
+                                    valueText = "${String.format("%.2f", osc.xyGain)}x",
+                                    value = osc.xyGain,
+                                    range = OscilloscopeSettings.MIN_GAIN..OscilloscopeSettings.MAX_GAIN,
+                                    onValueChange = { onUpdateOscilloscopeSettings(osc.copy(xyGain = it)) },
+                                    labelColor = Color.White
+                                )
+                                SliderControlRow(
+                                    label = "Persistence",
+                                    valueText = "${osc.persistenceDurationMs.roundToInt()} ms",
+                                    value = osc.persistenceDurationMs,
+                                    range = 0f..1200f,
+                                    onValueChange = { onUpdateOscilloscopeSettings(osc.copy(persistenceDurationMs = it)) },
+                                    labelColor = Color.White
+                                )
+                            }
                         }
                     }
 
@@ -1220,13 +724,6 @@ private fun FullScreenMilkDropOverlay(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         when (activeEngineMode) {
-                            VisualizationEngineMode.MILKDROP -> {
-                                OutlinedButton(onClick = onPreviousPreset) {
-                                    Icon(Icons.Outlined.SkipPrevious, contentDescription = null)
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Prev Preset")
-                                }
-                            }
                             VisualizationEngineMode.SHADER_ENGINE -> {
                                 OutlinedButton(onClick = { onSelectVisualizationMode(VisualizationEngineMode.CLASSIC_OSCILLOSCOPE) }) {
                                     Text("Oscilloscope")
@@ -1262,18 +759,10 @@ private fun FullScreenMilkDropOverlay(
                                 tint = MaterialTheme.colorScheme.onPrimary
                             )
                         }
-                        if (activeEngineMode == VisualizationEngineMode.MILKDROP) {
-                            OutlinedButton(onClick = onNextPreset) {
-                                Text("Next Preset")
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Icon(Icons.Outlined.SkipNext, contentDescription = null)
-                            }
-                        } else {
-                            OutlinedButton(onClick = { showQuickSettings = !showQuickSettings }) {
-                                Icon(Icons.Outlined.Tune, contentDescription = null)
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Controls")
-                            }
+                        OutlinedButton(onClick = { showQuickSettings = !showQuickSettings }) {
+                            Icon(Icons.Outlined.Tune, contentDescription = null)
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Controls")
                         }
                     }
                 }

@@ -19,7 +19,7 @@ enum class ControlMode(
     ),
     EXPERT(
         displayName = "Expert",
-        description = "Parametric biquad bands, 31-band view, limiter, and MilkDrop config"
+        description = "Parametric biquad bands, 31-band view, limiter, and visualizer config"
     )
 }
 

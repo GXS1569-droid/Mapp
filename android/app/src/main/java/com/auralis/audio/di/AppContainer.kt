@@ -7,7 +7,6 @@ import com.auralis.audio.artwork.OnlineArtworkRepository
 import com.auralis.audio.data.local.db.AuralisDatabase
 import com.auralis.audio.data.local.preferences.UserPreferencesDataStore
 import com.auralis.audio.data.repository.AudioSessionRepository
-import com.auralis.audio.data.repository.MilkDropPresetRepository
 import com.auralis.audio.data.repository.MusicLibraryRepository
 import com.auralis.audio.data.repository.PresetRepository
 import com.auralis.audio.data.repository.SettingsRepository
@@ -16,8 +15,8 @@ import com.auralis.audio.dsp.DspEngine
 import com.auralis.audio.playback.AndroidMedia3PlaybackController
 import com.auralis.audio.playback.LocalMusicScanner
 import com.auralis.audio.playback.PlaybackController
-import com.auralis.audio.visualization.AuralisMilkDropEngine
-import com.auralis.audio.visualization.MilkDropEngine
+import com.auralis.audio.visualization.AuralisVisualizerEngine
+import com.auralis.audio.visualization.VisualizerEngine
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -30,7 +29,7 @@ import kotlinx.coroutines.launch
 
 /**
  * Manual dependency container keeping Auralis modular and enforcing clean layer boundaries
- * between UI, Media3 playback service, real-time PCM DSP, Album Artwork, OpenGL ES MilkDrop rendering,
+ * between UI, Media3 playback service, real-time PCM DSP, Album Artwork, OpenGL ES visualization,
  * and Room/DataStore persistence.
  */
 class AppContainer(context: Context) {
@@ -60,8 +59,8 @@ class AppContainer(context: Context) {
         settingsRepository = settingsRepository
     )
 
-    val milkDropEngine: MilkDropEngine = AuralisMilkDropEngine(context)
-    val dspEngine: DspEngine = AndroidDspEngine(spectrumSink = milkDropEngine)
+    val visualizerEngine: VisualizerEngine = AuralisVisualizerEngine(context)
+    val dspEngine: DspEngine = AndroidDspEngine(spectrumSink = visualizerEngine)
     val playbackController: PlaybackController = AndroidMedia3PlaybackController(
         context = context,
         dspEngine = dspEngine,
@@ -72,16 +71,11 @@ class AppContainer(context: Context) {
         presetDao = database.presetDao(),
         effectPresetDao = database.effectPresetDao()
     )
-    val milkDropPresetRepository: MilkDropPresetRepository = MilkDropPresetRepository(
-        context = context,
-        dao = database.milkDropPresetDao()
-    )
     val audioSessionRepository: AudioSessionRepository = AudioSessionRepository(
         playbackController = playbackController,
         dspEngine = dspEngine,
-        milkDropEngine = milkDropEngine,
+        visualizerEngine = visualizerEngine,
         presetRepository = presetRepository,
-        milkDropPresetRepository = milkDropPresetRepository,
         settingsRepository = settingsRepository
     )
 

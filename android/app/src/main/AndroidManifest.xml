@@ -13,7 +13,7 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
-    <!-- Declared for OpenGL ES 3.x MilkDrop rendering surface -->
+    <!-- Declared for OpenGL ES 3.x visualization rendering surface -->
     <uses-feature
         android:glEsVersion="0x00030000"
         android:required="false" />

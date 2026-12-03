@@ -39,7 +39,7 @@ class StereoSnapshotMeta {
 /**
  * Lock-free audio analysis bridge between the Media3 PCM tap thread and the OpenGL ES render thread.
  * Performs zero heap allocations on the audio thread and maintains a 131,072-frame synchronized stereo
- * ring buffer (~682 ms even at 192 kHz) serving both MilkDrop FFT analysis and the Dual-Mode Oscilloscopes.
+ * ring buffer (~682 ms even at 192 kHz) serving both Shader Engine FFT analysis and the Dual-Mode Oscilloscopes.
  */
 class AudioSpectrumAnalyzer {
 
@@ -409,9 +409,9 @@ class AudioSpectrumAnalyzer {
     }
 
     /**
-     * Reads the latest 512 stereo samples, computes the FFT, and returns normalized MilkDrop
+     * Reads the latest 512 stereo samples, computes the FFT, and returns normalized
      * frequency bands (`bass`, `mid`, `treb`, `*_att`) + RMS level, optionally filling
-     * [outSpectrum] with normalized FFT bin amplitudes for spectrum custom waves.
+     * [outSpectrum] with normalized FFT bin amplitudes for shader audio textures.
      */
     fun analyzeFrame(
         audioSensitivity: Float,

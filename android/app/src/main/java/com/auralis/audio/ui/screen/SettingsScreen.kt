@@ -77,8 +77,6 @@ fun SettingsScreen(
     onSelectOutputRouting: (AudioOutputRouting) -> Unit,
     onUpdateVisualizerQuality: (VisualizerQuality) -> Unit,
     onUpdateVisualizerTargetFps: (Int) -> Unit,
-    onUpdateVisualizerAutoSwitch: (Boolean, Int) -> Unit,
-    onUpdateVisualizerTransitionDuration: (Float) -> Unit,
     onScanDeviceMusic: () -> Unit,
     onPickAudioFiles: (List<Uri>) -> Unit,
     onOpenEqualizer: () -> Unit,
@@ -208,7 +206,7 @@ fun SettingsScreen(
         SectionSurfaceCard {
             SettingsSwitchRow(
                 title = "Keep Screen On in Visualizer",
-                subtitle = "Prevents screen timeout while MilkDrop renders",
+                subtitle = "Prevents screen timeout while visualizer renders",
                 checked = settings.keepScreenOnVisualizer,
                 onCheckedChange = onToggleKeepScreenOn
             )
@@ -252,31 +250,6 @@ fun SettingsScreen(
                 valueRange = 30f..120f
             )
 
-            SettingsSwitchRow(
-                title = "Auto-Switch Presets",
-                subtitle = "Cycles presets every ${vis.autoSwitchIntervalSec}s with ${String.format("%.1f", vis.transitionDurationSec)}s blend",
-                checked = vis.autoSwitchEnabled,
-                onCheckedChange = { onUpdateVisualizerAutoSwitch(it, vis.autoSwitchIntervalSec) }
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text("Preset Crossfade Duration", style = MaterialTheme.typography.bodyMedium)
-                Text(
-                    text = "${String.format("%.1f", vis.transitionDurationSec)} s",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
-            Slider(
-                value = vis.transitionDurationSec.coerceIn(0f, 8f),
-                onValueChange = onUpdateVisualizerTransitionDuration,
-                valueRange = 0f..8f
-            )
-
             HorizontalDivider(
                 modifier = Modifier.padding(vertical = 8.dp),
                 color = MaterialTheme.colorScheme.outline.copy(alpha = 0.22f)
@@ -284,7 +257,7 @@ fun SettingsScreen(
             SettingsNavigationRow(
                 icon = Icons.Outlined.AutoGraph,
                 title = "Open Visualizer & Oscilloscopes",
-                subtitle = "${vis.visualizationMode.shortLabel} · ${vis.availablePresets.size} MilkDrop presets",
+                subtitle = "Active: ${vis.visualizationMode.displayName}",
                 onClick = onOpenVisualizer
             )
         }

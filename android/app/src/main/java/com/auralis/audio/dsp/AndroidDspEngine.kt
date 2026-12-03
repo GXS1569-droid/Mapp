@@ -15,7 +15,7 @@ import kotlinx.coroutines.flow.update
 /**
  * Production DSP coordinator backed by [AuralisEqAudioProcessor] (64-bit RBJ biquad
  * Media3 AudioProcessor), [AuralisEffectsAudioProcessor] (real-time PCM effects chain),
- * and [AuralisVisualizerTapAudioProcessor] (non-blocking post-DSP PCM tap for MilkDrop).
+ * and [AuralisVisualizerTapAudioProcessor] (non-blocking post-DSP PCM tap for visualizers).
  *
  * Processing order:
  * 1. [AuralisEqAudioProcessor]: ReplayGain + EQ Preamp + Bass/Treble + Graphic or Parametric EQ

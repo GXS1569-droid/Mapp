@@ -33,11 +33,7 @@ data class PersistedVisualizerSettings(
     val brightness: Float = 1.0f,
     val audioSensitivity: Float = 1.0f,
     val beatSensitivity: Float = 1.0f,
-    val transitionDurationSec: Float = 2.0f,
-    val autoSwitchEnabled: Boolean = false,
-    val autoSwitchIntervalSec: Int = 25,
-    val activeMilkDropPresetId: String? = null,
-    val visualizationMode: VisualizationEngineMode = VisualizationEngineMode.MILKDROP,
+    val visualizationMode: VisualizationEngineMode = VisualizationEngineMode.SHADER_ENGINE,
     val oscilloscopeSettings: OscilloscopeSettings = OscilloscopeSettings()
 )
 
@@ -72,12 +68,14 @@ class UserPreferencesDataStore(private val context: Context) {
         val VIS_BRIGHTNESS = floatPreferencesKey("vis_brightness")
         val VIS_AUDIO_SENS = floatPreferencesKey("vis_audio_sensitivity")
         val VIS_BEAT_SENS = floatPreferencesKey("vis_beat_sensitivity")
-        val VIS_TRANSITION_SEC = floatPreferencesKey("vis_transition_sec")
-        val VIS_AUTO_SWITCH = booleanPreferencesKey("vis_auto_switch")
-        val VIS_AUTO_SWITCH_INTERVAL = intPreferencesKey("vis_auto_switch_interval")
-        val VIS_ACTIVE_PRESET_ID = stringPreferencesKey("vis_active_preset_id")
         val VIS_MODE = stringPreferencesKey("vis_mode")
         val OSCILLOSCOPE_SETTINGS = stringPreferencesKey("oscilloscope_settings")
+
+        // Legacy keys cleaned on write during upgrade from earlier app versions
+        val LEGACY_VIS_TRANSITION_SEC = floatPreferencesKey("vis_transition_sec")
+        val LEGACY_VIS_AUTO_SWITCH = booleanPreferencesKey("vis_auto_switch")
+        val LEGACY_VIS_AUTO_SWITCH_INTERVAL = intPreferencesKey("vis_auto_switch_interval")
+        val LEGACY_VIS_ACTIVE_PRESET_ID = stringPreferencesKey("vis_active_preset_id")
         val SAF_TRACK_URIS = stringSetPreferencesKey("saf_track_uris")
         val RECENTLY_PLAYED_IDS = stringPreferencesKey("recently_played_ids")
         val PLAYBACK_SPEED = floatPreferencesKey("playback_speed")
@@ -143,13 +141,7 @@ class UserPreferencesDataStore(private val context: Context) {
                 brightness = (prefs[Keys.VIS_BRIGHTNESS] ?: 1.0f).coerceIn(0.4f, 1.6f),
                 audioSensitivity = (prefs[Keys.VIS_AUDIO_SENS] ?: 1.0f).coerceIn(0.2f, 2.5f),
                 beatSensitivity = (prefs[Keys.VIS_BEAT_SENS] ?: 1.0f).coerceIn(0.2f, 2.5f),
-                transitionDurationSec = (prefs[Keys.VIS_TRANSITION_SEC] ?: 2.0f).coerceIn(0f, 8f),
-                autoSwitchEnabled = prefs[Keys.VIS_AUTO_SWITCH] ?: false,
-                autoSwitchIntervalSec = (prefs[Keys.VIS_AUTO_SWITCH_INTERVAL] ?: 25).coerceIn(5, 120),
-                activeMilkDropPresetId = prefs[Keys.VIS_ACTIVE_PRESET_ID],
-                visualizationMode = prefs[Keys.VIS_MODE]
-                    ?.let { runCatching { VisualizationEngineMode.valueOf(it) }.getOrNull() }
-                    ?: VisualizationEngineMode.MILKDROP,
+                visualizationMode = VisualizationEngineMode.fromPersistedName(prefs[Keys.VIS_MODE]),
                 oscilloscopeSettings = OscilloscopeSettings.deserialize(prefs[Keys.OSCILLOSCOPE_SETTINGS])
                     ?: OscilloscopeSettings()
             )
@@ -262,16 +254,12 @@ class UserPreferencesDataStore(private val context: Context) {
             prefs[Keys.VIS_BRIGHTNESS] = settings.brightness
             prefs[Keys.VIS_AUDIO_SENS] = settings.audioSensitivity
             prefs[Keys.VIS_BEAT_SENS] = settings.beatSensitivity
-            prefs[Keys.VIS_TRANSITION_SEC] = settings.transitionDurationSec
-            prefs[Keys.VIS_AUTO_SWITCH] = settings.autoSwitchEnabled
-            prefs[Keys.VIS_AUTO_SWITCH_INTERVAL] = settings.autoSwitchIntervalSec
-            if (settings.activeMilkDropPresetId == null) {
-                prefs.remove(Keys.VIS_ACTIVE_PRESET_ID)
-            } else {
-                prefs[Keys.VIS_ACTIVE_PRESET_ID] = settings.activeMilkDropPresetId
-            }
             prefs[Keys.VIS_MODE] = settings.visualizationMode.name
             prefs[Keys.OSCILLOSCOPE_SETTINGS] = settings.oscilloscopeSettings.serialize()
+            prefs.remove(Keys.LEGACY_VIS_TRANSITION_SEC)
+            prefs.remove(Keys.LEGACY_VIS_AUTO_SWITCH)
+            prefs.remove(Keys.LEGACY_VIS_AUTO_SWITCH_INTERVAL)
+            prefs.remove(Keys.LEGACY_VIS_ACTIVE_PRESET_ID)
         }
     }
 

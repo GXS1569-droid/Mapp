@@ -261,7 +261,7 @@ class PlaybackInitializationAndErrorHandlingTest {
             val waveL = FloatArray(AudioSpectrumAnalyzer.FFT_SIZE)
             val waveR = FloatArray(AudioSpectrumAnalyzer.FFT_SIZE)
             val analysis = analyzer.analyzeFrame(1.0f, 1.0f, waveL, waveR)
-            assertTrue("Post-DSP tap must supply live PCM signal to MilkDrop analyzer", analysis.isActiveSignal)
+            assertTrue("Post-DSP tap must supply live PCM signal to visualization analyzer", analysis.isActiveSignal)
 
             engine.detach()
         }

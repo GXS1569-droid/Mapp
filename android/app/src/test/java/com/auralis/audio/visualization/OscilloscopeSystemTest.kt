@@ -524,8 +524,8 @@ class OscilloscopeSystemTest {
 
     @Test
     fun engineSwitchesModesAndRestoresOscilloscopeStateWithoutError() = runBlocking {
-        val engine = FoundationMilkDropEngine()
-        assertEquals(VisualizationEngineMode.MILKDROP, engine.visualizerState.value.visualizationMode)
+        val engine = FoundationVisualizerEngine()
+        assertEquals(VisualizationEngineMode.SHADER_ENGINE, engine.visualizerState.value.visualizationMode)
 
         engine.setVisualizationMode(VisualizationEngineMode.CLASSIC_OSCILLOSCOPE)
         assertEquals(VisualizationEngineMode.CLASSIC_OSCILLOSCOPE, engine.visualizerState.value.visualizationMode)
@@ -907,21 +907,21 @@ class OscilloscopeSystemTest {
         var state = VisualizerState(
             enabled = true,
             engineStatus = VisualizerEngineStatus.READY,
-            engineName = AuralisMilkDropEngine.engineNameForMode(VisualizationEngineMode.MILKDROP),
-            visualizationMode = VisualizationEngineMode.MILKDROP
+            engineName = AuralisVisualizerEngine.engineNameForMode(VisualizationEngineMode.SHADER_ENGINE),
+            visualizationMode = VisualizationEngineMode.SHADER_ENGINE
         )
 
-        // MilkDrop shader fails first, then sequential oscilloscope surface init reports null (no error):
-        // Oscilloscope success must NOT clear MilkDrop's active error.
-        coordinator.onMilkDropError("MilkDrop warp shader compile failed")
+        // Shader Engine fails first, then sequential oscilloscope surface init reports null (no error):
+        // Oscilloscope success must NOT clear Shader Engine's active error.
+        coordinator.onShaderEngineError("Shader compilation failed")
         state = coordinator.applyTo(state)
         assertEquals(VisualizerEngineStatus.ERROR, state.engineStatus)
-        assertEquals("MilkDrop warp shader compile failed", state.lastErrorMessage)
+        assertEquals("Shader compilation failed", state.lastErrorMessage)
 
         coordinator.onOscilloscopeError(null)
         state = coordinator.applyTo(state)
         assertEquals(VisualizerEngineStatus.ERROR, state.engineStatus)
-        assertEquals("MilkDrop warp shader compile failed", state.lastErrorMessage)
+        assertEquals("Shader compilation failed", state.lastErrorMessage)
 
         // Switching to Classic or Stereo XY Oscilloscope uses Oscilloscope's healthy error slot
         oscilloscopeRenderer.mode = VisualizationEngineMode.CLASSIC_OSCILLOSCOPE
@@ -934,13 +934,13 @@ class OscilloscopeSystemTest {
         assertEquals(VisualizerEngineStatus.READY, state.engineStatus)
         assertNull(state.lastErrorMessage)
 
-        // Switching back to MilkDrop preserves its stored error until MilkDrop clears it
-        state = coordinator.applyModeTransition(state, VisualizationEngineMode.MILKDROP)
+        // Switching back to Shader Engine preserves its stored error until Shader Engine clears it
+        state = coordinator.applyModeTransition(state, VisualizationEngineMode.SHADER_ENGINE)
         assertEquals(VisualizerEngineStatus.ERROR, state.engineStatus)
-        assertEquals("MilkDrop warp shader compile failed", state.lastErrorMessage)
+        assertEquals("Shader compilation failed", state.lastErrorMessage)
 
-        // MilkDrop recovers while Oscilloscope enters an error state; each mode reflects only its own error
-        coordinator.onMilkDropError(null)
+        // Shader Engine recovers while Oscilloscope enters an error state; each mode reflects only its own error
+        coordinator.onShaderEngineError(null)
         coordinator.onOscilloscopeError("Oscilloscope trace shader error")
         state = coordinator.applyTo(state)
         assertEquals(VisualizerEngineStatus.READY, state.engineStatus)
@@ -950,8 +950,8 @@ class OscilloscopeSystemTest {
         assertEquals(VisualizerEngineStatus.ERROR, state.engineStatus)
         assertEquals("Oscilloscope trace shader error", state.lastErrorMessage)
 
-        // Verify test-safe MilkDropEngine mode switching remains functional without Android dependencies
-        val engine = FoundationMilkDropEngine()
+        // Verify test-safe VisualizerEngine mode switching remains functional without Android dependencies
+        val engine = FoundationVisualizerEngine()
         engine.setVisualizationMode(VisualizationEngineMode.CLASSIC_OSCILLOSCOPE)
         assertEquals(VisualizationEngineMode.CLASSIC_OSCILLOSCOPE, engine.visualizerState.value.visualizationMode)
         engine.setVisualizationMode(VisualizationEngineMode.STEREO_XY_OSCILLOSCOPE)

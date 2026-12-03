@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import com.auralis.audio.artwork.AlbumArtworkManager
 import com.auralis.audio.domain.model.AudioAlbum
 import com.auralis.audio.domain.model.AudioTrack
+import com.auralis.audio.domain.model.VisualizationEngineMode
 import com.auralis.audio.playback.LocalMusicScanner
 import com.auralis.audio.ui.components.AlbumArtworkCover
 import com.auralis.audio.ui.components.SectionSurfaceCard
@@ -467,7 +468,11 @@ fun DashboardScreen(
                             Column {
                                 Text("Visualizer", style = MaterialTheme.typography.titleSmall)
                                 Text(
-                                    text = uiState.visualizer.activePreset?.name ?: "MilkDrop",
+                                    text = when (uiState.visualizer.visualizationMode) {
+                                        VisualizationEngineMode.SHADER_ENGINE -> uiState.visualizer.activeShaderName
+                                        VisualizationEngineMode.CLASSIC_OSCILLOSCOPE -> "Oscilloscope X-T"
+                                        VisualizationEngineMode.STEREO_XY_OSCILLOSCOPE -> "Stereo XY"
+                                    },
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,

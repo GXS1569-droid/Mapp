@@ -27,7 +27,6 @@ import com.auralis.audio.domain.model.EqualizerState
 import com.auralis.audio.domain.model.EqualizerTopology
 import com.auralis.audio.domain.model.LibrarySortOrder
 import com.auralis.audio.domain.model.LibraryTab
-import com.auralis.audio.domain.model.MilkDropPresetInfo
 import com.auralis.audio.domain.model.OnlineArtworkCandidate
 import com.auralis.audio.domain.model.OscilloscopeSettings
 import com.auralis.audio.domain.model.ParametricFilterType
@@ -40,7 +39,6 @@ import com.auralis.audio.domain.model.VisualizerQuality
 import com.auralis.audio.domain.model.VisualizerState
 import com.auralis.audio.dsp.AuralisEffectsAudioProcessor
 import com.auralis.audio.dsp.AuralisEqAudioProcessor
-import com.auralis.audio.visualization.AuralisMilkDropGlRenderer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -97,9 +95,6 @@ class AuralisMainViewModel(
             runCatching { Log.e(TAG, msg, tr) }
         }
     }
-
-    val milkDropRenderer: AuralisMilkDropGlRenderer?
-        get() = audioSessionRepository.glRenderer
 
     val visualizerRenderer: GLSurfaceView.Renderer?
         get() = audioSessionRepository.compositeVisualizerRenderer
@@ -689,7 +684,7 @@ class AuralisMainViewModel(
         viewModelScope.launch { audioSessionRepository.deleteCustomEffectPreset(presetId) }
     }
 
-    // MilkDrop Visualizer actions
+    // Visualizer actions (Shader Engine & Dual-Mode Oscilloscopes)
     fun setVisualizerEnabled(enabled: Boolean) {
         viewModelScope.launch { audioSessionRepository.setVisualizerEnabled(enabled) }
     }
@@ -714,14 +709,6 @@ class AuralisMainViewModel(
         viewModelScope.launch { audioSessionRepository.updateVisualizerQuality(quality) }
     }
 
-    fun updateVisualizerTransitionDuration(durationSec: Float) {
-        viewModelScope.launch { audioSessionRepository.updateVisualizerTransitionDuration(durationSec) }
-    }
-
-    fun updateVisualizerAutoSwitch(enabled: Boolean, intervalSec: Int) {
-        viewModelScope.launch { audioSessionRepository.updateVisualizerAutoSwitch(enabled, intervalSec) }
-    }
-
     fun setVisualizationMode(mode: VisualizationEngineMode) {
         viewModelScope.launch { audioSessionRepository.setVisualizationMode(mode) }
     }
@@ -741,38 +728,6 @@ class AuralisMainViewModel(
     fun setVisualizerSurfaceActive(surfaceToken: String, active: Boolean) {
         audioSessionRepository.setVisualizerSurfaceActive(surfaceToken, active)
     }
-
-    fun selectMilkDropPreset(preset: MilkDropPresetInfo) {
-        viewModelScope.launch { audioSessionRepository.selectMilkDropPreset(preset) }
-    }
-
-    fun nextMilkDropPreset() {
-        viewModelScope.launch { audioSessionRepository.nextMilkDropPreset() }
-    }
-
-    fun previousMilkDropPreset() {
-        viewModelScope.launch { audioSessionRepository.previousMilkDropPreset() }
-    }
-
-    fun toggleMilkDropFavorite(presetId: String) {
-        viewModelScope.launch { audioSessionRepository.toggleMilkDropFavorite(presetId) }
-    }
-
-    fun deleteImportedMilkDropPreset(presetId: String) {
-        viewModelScope.launch { audioSessionRepository.deleteImportedMilkDropPreset(presetId) }
-    }
-
-    fun importMilkDropFiles(uris: List<Uri>) {
-        if (uris.isEmpty()) return
-        viewModelScope.launch { audioSessionRepository.importMilkDropFiles(uris) }
-    }
-
-    fun importMilkDropFolder(treeUri: Uri) {
-        viewModelScope.launch { audioSessionRepository.importMilkDropFolder(treeUri) }
-    }
-
-    suspend fun getPresetCompatibilityNotes(preset: MilkDropPresetInfo): List<String> =
-        audioSessionRepository.getPresetCompatibilityNotes(preset)
 
     class Factory(private val container: AppContainer) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
