@@ -238,9 +238,8 @@ class LocalShaderStorage(
             val fileCanonical = runCatching { file.canonicalFile }.getOrNull()
             if (rootCanonical != null &&
                 fileCanonical != null &&
-                fileCanonical.path.startsWith(rootCanonical.path)
+                fileCanonical.toPath().startsWith(rootCanonical.toPath())
             ) {
-                if (file.exists()) return file
                 return file
             }
         }

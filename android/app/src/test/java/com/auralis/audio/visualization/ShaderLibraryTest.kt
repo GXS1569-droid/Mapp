@@ -504,9 +504,34 @@ class ShaderLibraryTest {
             }
         """.trimIndent()
 
-        val analysis = ShaderLibraryParser.analyzeForImport(isfWithMissingImport, displayNameHint = "LutShader.fs")
-        assertTrue(analysis.dependencyRefs.contains("lut_warm.png"))
-        assertTrue(analysis.missingDependencies.contains("lut_warm.png"))
+        val missingAnalysis = ShaderLibraryParser.analyzeForImport(isfWithMissingImport, displayNameHint = "LutShader.fs")
+        assertTrue(missingAnalysis.dependencyRefs.contains("lut_warm.png"))
+        assertTrue(missingAnalysis.missingDependencies.contains("lut_warm.png"))
         assertEquals(ShaderThumbnailStatus.READY, ShaderThumbnailStatus.valueOf("READY"))
+
+        val presentAnalysis = ShaderLibraryParser.analyzeForImport(
+            rawSource = isfWithMissingImport,
+            displayNameHint = "LutShader.fs",
+            availableAssets = setOf("lut_warm.png")
+        )
+        assertTrue(presentAnalysis.dependencyRefs.contains("lut_warm.png"))
+        assertTrue(presentAnalysis.missingDependencies.isEmpty())
+    }
+
+    @Test
+    fun normalizeTagsDeduplicatesCaseInsensitivelyAndFallbackUsesFilenameWithoutNameTag() {
+        assertEquals(
+            listOf("bass", "ambient", "live"),
+            ShaderLibraryQueryEngine.normalizeTags(listOf(" Bass ", "BASS", "Ambient", "", "live", "LIVE"))
+        )
+
+        val noNameShader = """
+            // Author: MinimalAuthor
+            void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+                fragColor = vec4(1.0);
+            }
+        """.trimIndent()
+        val parsed = ShaderLibraryParser.analyzeForImport(noNameShader, displayNameHint = "Fallback_Shader.glsl")
+        assertEquals("Fallback_Shader", parsed.name)
     }
 }

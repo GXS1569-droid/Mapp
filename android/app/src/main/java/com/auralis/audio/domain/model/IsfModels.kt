@@ -625,7 +625,12 @@ object IsfMetadataParser {
                 )
             } else {
                 for ((assetName, assetDesc) in obj.entries) {
-                    importedAssets[assetName] = assetDesc.compactSummary()
+                    val pathValue = assetDesc.asObjectOrNull()?.let { descObj ->
+                        descObj.entries["PATH"]?.asStringOrNull()
+                            ?: descObj.entries["path"]?.asStringOrNull()
+                    } ?: assetDesc.asStringOrNull()
+                    importedAssets[assetName] = pathValue?.trim()?.takeIf { it.isNotEmpty() }
+                        ?: assetDesc.compactSummary()
                 }
                 if (importedAssets.isNotEmpty()) {
                     diagnostics += ShaderDiagnostic(

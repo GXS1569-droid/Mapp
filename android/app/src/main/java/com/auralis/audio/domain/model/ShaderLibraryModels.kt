@@ -350,7 +350,7 @@ object ShaderLibraryParser {
         val doc = IsfMetadataParser.parse(normalized)
         val commentMeta = extractCommentMetadata(normalized)
         val cleanName = cleanDisplayName(
-            displayNameHint ?: commentMeta.name,
+            commentMeta.name?.takeIf { it.isNotBlank() } ?: displayNameHint,
             "Imported ISF Shader"
         )
         val author = doc.metadata.credit.ifBlank {
@@ -475,8 +475,8 @@ object ShaderLibraryParser {
     ): ShaderImportAnalysis {
         val commentMeta = extractCommentMetadata(normalized)
         val cleanName = cleanDisplayName(
-            displayNameHint ?: commentMeta.name,
-            commentMeta.name?.takeIf { it.isNotBlank() } ?: "Imported Shadertoy Shader"
+            commentMeta.name?.takeIf { it.isNotBlank() } ?: displayNameHint,
+            "Imported Shadertoy Shader"
         )
         val author = commentMeta.author?.takeIf { it.isNotBlank() } ?: "External Shader Author"
         val license = commentMeta.license?.takeIf { it.isNotBlank() }
@@ -873,9 +873,9 @@ object ShaderLibraryQueryEngine {
         val seen = HashSet<String>()
         val result = ArrayList<String>(rawTags.size)
         for (raw in rawTags) {
-            val clean = raw.trim()
+            val clean = raw.trim().lowercase()
             if (clean.isEmpty()) continue
-            if (seen.add(clean.lowercase())) {
+            if (seen.add(clean)) {
                 result += clean
             }
         }
