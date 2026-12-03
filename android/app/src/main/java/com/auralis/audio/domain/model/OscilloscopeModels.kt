@@ -10,6 +10,11 @@ enum class VisualizationEngineMode(
         shortLabel = "MilkDrop",
         subtitle = "OpenGL ES 3.0 Shader & EEL2 Engine"
     ),
+    SHADER_ENGINE(
+        displayName = "Shader Engine (GLSL)",
+        shortLabel = "Shader",
+        subtitle = "OpenGL ES 3.0 Shadertoy GLSL Engine"
+    ),
     CLASSIC_OSCILLOSCOPE(
         displayName = "Classic Oscilloscope (X-T)",
         shortLabel = "Oscilloscope X-T",

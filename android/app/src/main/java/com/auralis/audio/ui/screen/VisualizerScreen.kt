@@ -58,9 +58,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -210,6 +207,7 @@ fun VisualizerScreen(
             title = vis.engineName,
             subtitle = when (activeEngineMode) {
                 VisualizationEngineMode.MILKDROP -> vis.activePreset?.let { "${it.name} · ${it.author}" } ?: "OpenGL ES 3.0 MilkDrop engine"
+                VisualizationEngineMode.SHADER_ENGINE -> "${vis.activeShaderName} · ${vis.shaderCompilationStatus.state.displayName}"
                 VisualizationEngineMode.CLASSIC_OSCILLOSCOPE -> {
                     val trig = if (oscTelemetry.triggered) "Trigger Lock" else "Auto Sweep"
                     val shownTb = if (oscTelemetry.effectiveTimebaseMsPerDiv > 0f &&
@@ -233,7 +231,7 @@ fun VisualizerScreen(
             isActive = vis.enabled && vis.lastErrorMessage.isNullOrBlank()
         )
 
-        // Built-in Visualization Mode Selector (MilkDrop / Classic X-T / Stereo XY)
+        // Built-in Visualization Mode Selector (MilkDrop / Shader / Classic X-T / Stereo XY)
         SectionSurfaceCard {
             Text(
                 text = "Visualization Mode",
@@ -241,22 +239,17 @@ fun VisualizerScreen(
                 fontWeight = FontWeight.SemiBold
             )
             Spacer(modifier = Modifier.height(8.dp))
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                VisualizationEngineMode.entries.forEachIndexed { index, engineMode ->
-                    SegmentedButton(
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                VisualizationEngineMode.entries.forEach { engineMode ->
+                    FilterChip(
                         selected = activeEngineMode == engineMode,
                         onClick = { onSelectVisualizationMode(engineMode) },
-                        shape = SegmentedButtonDefaults.itemShape(
-                            index = index,
-                            count = VisualizationEngineMode.entries.size
-                        ),
-                        label = {
-                            Text(
-                                text = engineMode.shortLabel,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                        label = { Text(engineMode.shortLabel, maxLines = 1) }
                     )
                 }
             }
@@ -382,6 +375,33 @@ fun VisualizerScreen(
                             }
                         }
                     }
+                    VisualizationEngineMode.SHADER_ENGINE -> {
+                        Row(
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .fillMaxWidth()
+                                .background(Color.Black.copy(alpha = 0.62f))
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = vis.activeShaderName,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${vis.activeShaderAuthor} · ${vis.shaderCompilationStatus.state.displayName} · ${vis.measuredFps} FPS",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFFB3C2D6),
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
                     VisualizationEngineMode.CLASSIC_OSCILLOSCOPE,
                     VisualizationEngineMode.STEREO_XY_OSCILLOSCOPE -> {
                         val osc = vis.oscilloscopeSettings
@@ -451,7 +471,9 @@ fun VisualizerScreen(
             Spacer(modifier = Modifier.height(12.dp))
 
             // Mode-appropriate live meters / instrumentation readouts
-            if (activeEngineMode == VisualizationEngineMode.MILKDROP) {
+            if (activeEngineMode == VisualizationEngineMode.MILKDROP ||
+                activeEngineMode == VisualizationEngineMode.SHADER_ENGINE
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -478,10 +500,11 @@ fun VisualizerScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (activeEngineMode == VisualizationEngineMode.MILKDROP) {
-                            "Enable MilkDrop Engine"
-                        } else {
-                            "Enable Oscilloscope Engine"
+                        text = when (activeEngineMode) {
+                            VisualizationEngineMode.MILKDROP -> "Enable MilkDrop Engine"
+                            VisualizationEngineMode.SHADER_ENGINE -> "Enable Shader Engine"
+                            VisualizationEngineMode.CLASSIC_OSCILLOSCOPE,
+                            VisualizationEngineMode.STEREO_XY_OSCILLOSCOPE -> "Enable Oscilloscope Engine"
                         },
                         style = MaterialTheme.typography.titleMedium
                     )
@@ -502,7 +525,9 @@ fun VisualizerScreen(
             }
         }
 
-        if (activeEngineMode != VisualizationEngineMode.MILKDROP) {
+        if (activeEngineMode == VisualizationEngineMode.CLASSIC_OSCILLOSCOPE ||
+            activeEngineMode == VisualizationEngineMode.STEREO_XY_OSCILLOSCOPE
+        ) {
             SectionSurfaceCard {
                 if (activeEngineMode == VisualizationEngineMode.CLASSIC_OSCILLOSCOPE) {
                     ClassicOscilloscopeControlsCard(
@@ -527,6 +552,69 @@ fun VisualizerScreen(
                     onUpdateSettings = onUpdateOscilloscopeSettings,
                     onResetSettings = onResetOscilloscopeSettings
                 )
+            }
+        } else if (activeEngineMode == VisualizationEngineMode.SHADER_ENGINE) {
+            SectionSurfaceCard {
+                Text(
+                    text = "Shader Engine Foundation",
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Active Shader: ${vis.activeShaderName} · ${vis.activeShaderAuthor}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = "Compiler Status: ${vis.shaderCompilationStatus.summary}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (vis.shaderCompilationStatus.diagnostics.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    vis.shaderCompilationStatus.diagnostics.take(4).forEach { diag ->
+                        val linePrefix = diag.lineNumber?.let { "L$it: " }.orEmpty()
+                        Text(
+                            text = "• [${diag.stage}] $linePrefix${diag.message}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (diag.isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+                SliderControlRow(
+                    label = "Brightness",
+                    valueText = "${String.format("%.0f", vis.brightness * 100)}%",
+                    value = vis.brightness,
+                    range = 0.4f..1.6f,
+                    onValueChange = onUpdateBrightness
+                )
+                SliderControlRow(
+                    label = "Audio Sensitivity",
+                    valueText = "${String.format("%.2f", vis.audioSensitivity)}x",
+                    value = vis.audioSensitivity,
+                    range = 0.2f..2.5f,
+                    onValueChange = { onUpdateSensitivity(it, vis.beatDetectionSensitivity) }
+                )
+                if (mode != ControlMode.BASIC) {
+                    SliderControlRow(
+                        label = "Beat Sensitivity",
+                        valueText = "${String.format("%.2f", vis.beatDetectionSensitivity)}x",
+                        value = vis.beatDetectionSensitivity,
+                        range = 0.2f..2.5f,
+                        onValueChange = { onUpdateSensitivity(vis.audioSensitivity, it) }
+                    )
+                }
+                if (mode == ControlMode.EXPERT) {
+                    SliderControlRow(
+                        label = "Frame-Rate Limit",
+                        valueText = "${vis.targetFps} FPS",
+                        value = vis.targetFps.toFloat(),
+                        range = 30f..120f,
+                        onValueChange = { onUpdateTargetFps(it.toInt()) }
+                    )
+                }
             }
         } else {
             // Visualization Controls
@@ -975,6 +1063,7 @@ private fun FullScreenMilkDropOverlay(
                         Text(
                             text = when (activeEngineMode) {
                                 VisualizationEngineMode.MILKDROP -> vis.activePreset?.name ?: "MilkDrop Visualizer"
+                                VisualizationEngineMode.SHADER_ENGINE -> vis.activeShaderName
                                 VisualizationEngineMode.CLASSIC_OSCILLOSCOPE -> "Classic Oscilloscope (X-T)"
                                 VisualizationEngineMode.STEREO_XY_OSCILLOSCOPE -> "Stereo XY (Lissajous)"
                             },
@@ -986,6 +1075,8 @@ private fun FullScreenMilkDropOverlay(
                         Text(
                             text = when (activeEngineMode) {
                                 VisualizationEngineMode.MILKDROP ->
+                                    "${vis.measuredFps} FPS · Bass ${String.format("%.2f", vis.currentBassLevel)} · ${uiState.playback.currentTrack?.title ?: "No Track"}"
+                                VisualizationEngineMode.SHADER_ENGINE ->
                                     "${vis.measuredFps} FPS · Bass ${String.format("%.2f", vis.currentBassLevel)} · ${uiState.playback.currentTrack?.title ?: "No Track"}"
                                 VisualizationEngineMode.CLASSIC_OSCILLOSCOPE -> {
                                     val shownTb = if (oscTelemetry.effectiveTimebaseMsPerDiv > 0f &&
@@ -1059,7 +1150,9 @@ private fun FullScreenMilkDropOverlay(
                         }
                         Spacer(modifier = Modifier.height(6.dp))
 
-                        if (activeEngineMode == VisualizationEngineMode.MILKDROP) {
+                        if (activeEngineMode == VisualizationEngineMode.MILKDROP ||
+                            activeEngineMode == VisualizationEngineMode.SHADER_ENGINE
+                        ) {
                             SliderControlRow(
                                 label = "Brightness",
                                 valueText = "${String.format("%.0f", vis.brightness * 100)}%",
@@ -1126,25 +1219,34 @@ private fun FullScreenMilkDropOverlay(
                         horizontalArrangement = Arrangement.SpaceEvenly,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        if (activeEngineMode == VisualizationEngineMode.MILKDROP) {
-                            OutlinedButton(onClick = onPreviousPreset) {
-                                Icon(Icons.Outlined.SkipPrevious, contentDescription = null)
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Prev Preset")
-                            }
-                        } else {
-                            OutlinedButton(onClick = {
-                                val nextMode = if (activeEngineMode == VisualizationEngineMode.CLASSIC_OSCILLOSCOPE) {
-                                    VisualizationEngineMode.STEREO_XY_OSCILLOSCOPE
-                                } else {
-                                    VisualizationEngineMode.CLASSIC_OSCILLOSCOPE
+                        when (activeEngineMode) {
+                            VisualizationEngineMode.MILKDROP -> {
+                                OutlinedButton(onClick = onPreviousPreset) {
+                                    Icon(Icons.Outlined.SkipPrevious, contentDescription = null)
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Prev Preset")
                                 }
-                                onSelectVisualizationMode(nextMode)
-                            }) {
-                                Text(
-                                    if (activeEngineMode == VisualizationEngineMode.CLASSIC_OSCILLOSCOPE) "Switch to XY"
-                                    else "Switch to X-T"
-                                )
+                            }
+                            VisualizationEngineMode.SHADER_ENGINE -> {
+                                OutlinedButton(onClick = { onSelectVisualizationMode(VisualizationEngineMode.CLASSIC_OSCILLOSCOPE) }) {
+                                    Text("Oscilloscope")
+                                }
+                            }
+                            VisualizationEngineMode.CLASSIC_OSCILLOSCOPE,
+                            VisualizationEngineMode.STEREO_XY_OSCILLOSCOPE -> {
+                                OutlinedButton(onClick = {
+                                    val nextMode = if (activeEngineMode == VisualizationEngineMode.CLASSIC_OSCILLOSCOPE) {
+                                        VisualizationEngineMode.STEREO_XY_OSCILLOSCOPE
+                                    } else {
+                                        VisualizationEngineMode.CLASSIC_OSCILLOSCOPE
+                                    }
+                                    onSelectVisualizationMode(nextMode)
+                                }) {
+                                    Text(
+                                        if (activeEngineMode == VisualizationEngineMode.CLASSIC_OSCILLOSCOPE) "Switch to XY"
+                                        else "Switch to X-T"
+                                    )
+                                }
                             }
                         }
                         IconButton(

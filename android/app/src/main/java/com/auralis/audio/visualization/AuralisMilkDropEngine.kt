@@ -5,10 +5,16 @@ import com.auralis.audio.domain.model.MilkDropImportSummary
 import com.auralis.audio.domain.model.MilkDropPresetInfo
 import com.auralis.audio.domain.model.OscilloscopeSettings
 import com.auralis.audio.domain.model.OscilloscopeTelemetry
+import com.auralis.audio.domain.model.ShaderDefinition
 import com.auralis.audio.domain.model.VisualizationEngineMode
 import com.auralis.audio.domain.model.VisualizerEngineStatus
 import com.auralis.audio.domain.model.VisualizerQuality
 import com.auralis.audio.domain.model.VisualizerState
+import com.auralis.audio.visualization.shader.AudioAnalysisSource
+import com.auralis.audio.visualization.shader.AudioTextureBridge
+import com.auralis.audio.visualization.shader.BuiltInTestShaders
+import com.auralis.audio.visualization.shader.ShaderProgramManager
+import com.auralis.audio.visualization.shader.ShaderSurfaceRenderer
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -17,7 +23,7 @@ import kotlin.math.max
 
 /**
  * Production visualization engine backed by [AudioSpectrumAnalyzer],
- * [AuralisMilkDropGlRenderer] (OpenGL ES 3.0), and [AuralisOscilloscopeGlRenderer]
+ * [AuralisMilkDropGlRenderer], [ShaderSurfaceRenderer], and [AuralisOscilloscopeGlRenderer]
  * multiplexed cleanly via [AuralisCompositeVisualizerRenderer].
  *
  * Audio decoding and DSP write lock-free stereo PCM snapshots via [submitPcmFrames] /
@@ -28,8 +34,13 @@ class AuralisMilkDropEngine(
 ) : MilkDropEngine {
 
     val spectrumAnalyzer = AudioSpectrumAnalyzer()
+    val audioAnalysisSource = AudioAnalysisSource(spectrumAnalyzer)
+    val shaderProgramManager = ShaderProgramManager()
+    val audioTextureBridge = AudioTextureBridge()
 
     override val isNativeLibraryLoaded: Boolean = true
+
+    private val defaultShader = BuiltInTestShaders.defaultTestShader()
 
     private val _visualizerState = MutableStateFlow(
         VisualizerState(
@@ -43,7 +54,9 @@ class AuralisMilkDropEngine(
             autoSwitchEnabled = false,
             autoSwitchIntervalSec = 25,
             engineStatus = VisualizerEngineStatus.READY,
-            engineName = engineNameForMode(VisualizationEngineMode.MILKDROP)
+            engineName = engineNameForMode(VisualizationEngineMode.MILKDROP),
+            activeShaderName = defaultShader.metadata.name,
+            activeShaderAuthor = defaultShader.metadata.author
         )
     )
     override val visualizerState: StateFlow<VisualizerState> = _visualizerState.asStateFlow()
@@ -88,10 +101,48 @@ class AuralisMilkDropEngine(
         }
     )
 
+    val shaderRenderer: ShaderSurfaceRenderer = ShaderSurfaceRenderer(
+        audioAnalysisSource = audioAnalysisSource,
+        programManager = shaderProgramManager,
+        audioTextureBridge = audioTextureBridge,
+        initialShader = defaultShader,
+        onTelemetryUpdate = { telemetry ->
+            _visualizerState.update { state ->
+                state.copy(
+                    measuredFps = telemetry.measuredFps,
+                    currentBassLevel = telemetry.bass,
+                    currentMidLevel = telemetry.mid,
+                    currentTrebleLevel = telemetry.treble,
+                    currentRmsLevel = telemetry.rms
+                )
+            }
+        },
+        onCompilationStatusChanged = { status ->
+            _visualizerState.update { state ->
+                state.copy(shaderCompilationStatus = status)
+            }
+        },
+        onEngineError = { err ->
+            errorCoordinator.onShaderEngineError(err)
+            _visualizerState.update { errorCoordinator.applyTo(it) }
+        }
+    )
+
     val compositeRenderer: AuralisCompositeVisualizerRenderer = AuralisCompositeVisualizerRenderer(
         milkDropRenderer = glRenderer,
-        oscilloscopeRenderer = oscilloscopeRenderer
+        oscilloscopeRenderer = oscilloscopeRenderer,
+        shaderRenderer = shaderRenderer
     )
+
+    fun setActiveShader(definition: ShaderDefinition) {
+        shaderRenderer.setShader(definition)
+        _visualizerState.update {
+            it.copy(
+                activeShaderName = definition.metadata.name,
+                activeShaderAuthor = definition.metadata.author
+            )
+        }
+    }
 
     override fun submitPcmFrames(interleavedSamples: ShortArray, sampleRateHz: Int, channelCount: Int) {
         submitPcmFrames(interleavedSamples, interleavedSamples.size, sampleRateHz, channelCount)
@@ -139,11 +190,13 @@ class AuralisMilkDropEngine(
     override fun onSurfaceCreated(widthPx: Int, heightPx: Int) {
         glRenderer.onSurfaceCreatedInternal(widthPx, heightPx)
         oscilloscopeRenderer.onSurfaceCreatedInternal(widthPx, heightPx)
+        shaderRenderer.onSurfaceCreatedInternal(widthPx, heightPx)
     }
 
     override fun onSurfaceChanged(widthPx: Int, heightPx: Int) {
         glRenderer.onSurfaceChangedInternal(widthPx, heightPx)
         oscilloscopeRenderer.onSurfaceChangedInternal(widthPx, heightPx)
+        shaderRenderer.onSurfaceChangedInternal(widthPx, heightPx)
     }
 
     override fun onDrawFrame() {
@@ -155,14 +208,18 @@ class AuralisMilkDropEngine(
     }
 
     override fun onTouchInput(normalizedX: Float, normalizedY: Float, isPressed: Boolean) {
-        if (_visualizerState.value.visualizationMode == VisualizationEngineMode.MILKDROP) {
-            glRenderer.setTouch(normalizedX, normalizedY, isPressed)
+        when (_visualizerState.value.visualizationMode) {
+            VisualizationEngineMode.MILKDROP -> glRenderer.setTouch(normalizedX, normalizedY, isPressed)
+            VisualizationEngineMode.SHADER_ENGINE -> shaderRenderer.setTouch(normalizedX, normalizedY, isPressed)
+            VisualizationEngineMode.CLASSIC_OSCILLOSCOPE,
+            VisualizationEngineMode.STEREO_XY_OSCILLOSCOPE -> Unit
         }
     }
 
     override suspend fun setEnabled(enabled: Boolean) {
         glRenderer.enabled = enabled
         oscilloscopeRenderer.enabled = enabled
+        shaderRenderer.enabled = enabled
         if (!enabled) {
             spectrumAnalyzer.reset()
             oscilloscopeRenderer.clearPersistence()
@@ -209,6 +266,8 @@ class AuralisMilkDropEngine(
         val clampedBeat = beatSensitivity.coerceIn(0.2f, 2.5f)
         glRenderer.audioSensitivity = clampedAudio
         glRenderer.beatSensitivity = clampedBeat
+        shaderRenderer.audioSensitivity = clampedAudio
+        shaderRenderer.beatSensitivity = clampedBeat
         _visualizerState.update {
             it.copy(
                 audioSensitivity = clampedAudio,
@@ -220,6 +279,7 @@ class AuralisMilkDropEngine(
     override suspend fun updateBrightness(brightness: Float) {
         val clamped = brightness.coerceIn(0.4f, 1.6f)
         glRenderer.brightness = clamped
+        shaderRenderer.brightness = clamped
         _visualizerState.update { it.copy(brightness = clamped) }
     }
 
@@ -227,11 +287,13 @@ class AuralisMilkDropEngine(
         val clamped = fps.coerceIn(30, 120)
         glRenderer.targetFps = clamped
         oscilloscopeRenderer.targetFps = clamped
+        shaderRenderer.targetFps = clamped
         _visualizerState.update { it.copy(targetFps = clamped) }
     }
 
     override suspend fun updateQuality(quality: VisualizerQuality) {
         glRenderer.quality = quality
+        shaderRenderer.quality = quality
         _visualizerState.update { it.copy(quality = quality) }
     }
 
@@ -275,12 +337,18 @@ class AuralisMilkDropEngine(
 
         glRenderer.enabled = enabled
         oscilloscopeRenderer.enabled = enabled
+        shaderRenderer.enabled = enabled
         glRenderer.targetFps = fps
         oscilloscopeRenderer.targetFps = fps
+        shaderRenderer.targetFps = fps
         glRenderer.quality = quality
+        shaderRenderer.quality = quality
         glRenderer.brightness = bright
+        shaderRenderer.brightness = bright
         glRenderer.audioSensitivity = audio
+        shaderRenderer.audioSensitivity = audio
         glRenderer.beatSensitivity = beat
+        shaderRenderer.beatSensitivity = beat
         glRenderer.transitionDurationSec = trans
 
         _visualizerState.update {
@@ -300,7 +368,9 @@ class AuralisMilkDropEngine(
 
     override suspend fun setVisualizationMode(mode: VisualizationEngineMode) {
         compositeRenderer.mode = mode
-        if (mode != VisualizationEngineMode.MILKDROP) {
+        if (mode == VisualizationEngineMode.CLASSIC_OSCILLOSCOPE ||
+            mode == VisualizationEngineMode.STEREO_XY_OSCILLOSCOPE
+        ) {
             oscilloscopeRenderer.mode = mode
             oscilloscopeRenderer.clearPersistence()
         }
@@ -321,7 +391,9 @@ class AuralisMilkDropEngine(
     ) {
         val sanitized = settings.sanitized()
         oscilloscopeRenderer.settings = sanitized
-        if (mode != VisualizationEngineMode.MILKDROP) {
+        if (mode == VisualizationEngineMode.CLASSIC_OSCILLOSCOPE ||
+            mode == VisualizationEngineMode.STEREO_XY_OSCILLOSCOPE
+        ) {
             oscilloscopeRenderer.mode = mode
             oscilloscopeRenderer.clearPersistence()
         }
@@ -337,6 +409,7 @@ class AuralisMilkDropEngine(
     companion object {
         fun engineNameForMode(mode: VisualizationEngineMode): String = when (mode) {
             VisualizationEngineMode.MILKDROP -> "Auralis OpenGL ES 3.0 MilkDrop Engine"
+            VisualizationEngineMode.SHADER_ENGINE -> "Auralis OpenGL ES 3.0 Shader Engine"
             VisualizationEngineMode.CLASSIC_OSCILLOSCOPE -> "Auralis Classic Oscilloscope (X-T)"
             VisualizationEngineMode.STEREO_XY_OSCILLOSCOPE -> "Auralis Stereo XY Vectorscope"
         }
@@ -344,13 +417,17 @@ class AuralisMilkDropEngine(
 }
 
 /**
- * Pure-Kotlin coordinator owning independent MilkDrop vs. Oscilloscope renderer error states.
- * Sequential surface initialization of multiple renderers on the same GL surface cannot clear an
- * active error belonging to the other visualization engine.
+ * Pure-Kotlin coordinator owning independent MilkDrop, Shader Engine, and Oscilloscope renderer
+ * error states. Sequential surface initialization of multiple renderers on the same GL surface
+ * cannot clear an active error belonging to another visualization engine.
  */
 internal class VisualizerEngineErrorCoordinator {
     @Volatile
     var milkDropError: String? = null
+        private set
+
+    @Volatile
+    var shaderEngineError: String? = null
         private set
 
     @Volatile
@@ -359,6 +436,10 @@ internal class VisualizerEngineErrorCoordinator {
 
     fun onMilkDropError(err: String?) {
         milkDropError = err
+    }
+
+    fun onShaderEngineError(err: String?) {
+        shaderEngineError = err
     }
 
     fun onOscilloscopeError(err: String?) {
@@ -376,10 +457,11 @@ internal class VisualizerEngineErrorCoordinator {
     )
 
     fun applyTo(state: VisualizerState): VisualizerState {
-        val activeError = if (state.visualizationMode == VisualizationEngineMode.MILKDROP) {
-            milkDropError
-        } else {
-            oscilloscopeError
+        val activeError = when (state.visualizationMode) {
+            VisualizationEngineMode.MILKDROP -> milkDropError
+            VisualizationEngineMode.SHADER_ENGINE -> shaderEngineError
+            VisualizationEngineMode.CLASSIC_OSCILLOSCOPE,
+            VisualizationEngineMode.STEREO_XY_OSCILLOSCOPE -> oscilloscopeError
         }
         return state.copy(
             engineStatus = if (activeError == null) {

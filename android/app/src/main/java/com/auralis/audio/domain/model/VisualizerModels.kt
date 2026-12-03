@@ -67,5 +67,8 @@ data class VisualizerState(
     val lastErrorMessage: String? = null,
     val visualizationMode: VisualizationEngineMode = VisualizationEngineMode.MILKDROP,
     val oscilloscopeSettings: OscilloscopeSettings = OscilloscopeSettings(),
-    val oscilloscopeTelemetry: OscilloscopeTelemetry = OscilloscopeTelemetry()
+    val oscilloscopeTelemetry: OscilloscopeTelemetry = OscilloscopeTelemetry(),
+    val activeShaderName: String = "Spectral Horizon",
+    val activeShaderAuthor: String = "Auralis",
+    val shaderCompilationStatus: ShaderCompilationStatus = ShaderCompilationStatus()
 )
