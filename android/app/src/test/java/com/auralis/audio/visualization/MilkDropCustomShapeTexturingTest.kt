@@ -388,10 +388,21 @@ class MilkDropCustomShapeTexturingTest {
         assertEquals(0.60f, legacyScratch[16], 1e-5f)
         assertEquals(0f, legacyScratch[19], 1e-5f)
 
-        // Built-in presets still parse and evaluate cleanly
+        // Built-in presets still parse, remain untextured, and evaluate cleanly
         for (entry in BuiltInMilkDropPresets.entries) {
-            val builtInParsed = MilkDropPresetParser.parse(entry.rawMilk, entry.name)
-            assertNotNull("Built-in preset failed to parse: ${entry.name}", builtInParsed)
+            val builtInParsed = MilkDropPresetParser.parse(entry.rawMilk, entry.id)
+            assertNotNull("Built-in preset failed to parse: ${entry.id}", builtInParsed)
+            val preset = builtInParsed!!
+            assertTrue(
+                "Built-in preset custom shapes must remain untextured: ${entry.id}",
+                preset.customShapes.all { !it.textured && it.textureRef == null }
+            )
+            evaluator.reset(preset)
+            evaluator.evaluateFrame(preset, 1.0, 1, 60.0, 0.5, 0.3, 0.2, 0.5, 0.3, 0.2)
+            for (shape in preset.customShapes) {
+                assertTrue(evaluator.evaluateCustomShapeInto(shape.index, instance = 0, legacyScratch))
+                assertEquals(0f, legacyScratch[19], 1e-5f)
+            }
         }
     }
 }
