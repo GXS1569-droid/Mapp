@@ -283,7 +283,7 @@ fun ShaderDetailsScreen(
                 Spacer(modifier = Modifier.height(4.dp))
                 isfDoc.metadata.inputs.forEach { input ->
                     Text(
-                        text = "• ${input.label} (${input.name}) — ${input.type.wireName}",
+                        text = "• ${input.label} (${input.name}) — ${input.type.specName}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

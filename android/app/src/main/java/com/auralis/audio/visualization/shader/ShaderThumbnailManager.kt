@@ -23,7 +23,6 @@ import com.auralis.audio.domain.model.ShaderPassKind
 import com.auralis.audio.domain.model.ShaderTextureFilter
 import com.auralis.audio.domain.model.ShaderTextureWrap
 import com.auralis.audio.domain.model.ShaderThumbnailStatus
-import com.auralis.audio.domain.model.ShaderUniformLocations
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope

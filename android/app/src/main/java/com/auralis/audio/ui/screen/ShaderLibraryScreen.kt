@@ -140,7 +140,8 @@ fun ShaderLibraryScreen(
         StudioStatusHeader(
             title = "Universal Shader Library",
             subtitle = "$totalInstalledCount installed · Shadertoy & ISF v2 · Offline local engine",
-            badgeText = "$totalVisibleCount shown"
+            badgeText = "$totalVisibleCount shown",
+            isActive = totalVisibleCount > 0 && (vis.enabled || lib.allEntries.any { it.id == activeShaderId })
         )
 
         // Primary action & search controls
