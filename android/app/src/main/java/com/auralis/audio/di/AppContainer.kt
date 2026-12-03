@@ -18,6 +18,7 @@ import com.auralis.audio.playback.LocalMusicScanner
 import com.auralis.audio.playback.PlaybackController
 import com.auralis.audio.visualization.AuralisVisualizerEngine
 import com.auralis.audio.visualization.VisualizerEngine
+import com.auralis.audio.visualization.shader.ShaderThumbnailManager
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -31,7 +32,7 @@ import kotlinx.coroutines.launch
 /**
  * Manual dependency container keeping Auralis modular and enforcing clean layer boundaries
  * between UI, Media3 playback service, real-time PCM DSP, Album Artwork, OpenGL ES visualization,
- * and Room/DataStore persistence.
+ * Unified Shader Library, and Room/DataStore persistence.
  */
 class AppContainer(context: Context) {
     companion object {
@@ -72,10 +73,29 @@ class AppContainer(context: Context) {
         presetDao = database.presetDao(),
         effectPresetDao = database.effectPresetDao()
     )
+
+    lateinit var shaderThumbnailManager: ShaderThumbnailManager
+        private set
+
     val shaderLibraryRepository: ShaderLibraryRepository = ShaderLibraryRepository(
         context = context,
-        localShaderDao = database.localShaderDao()
+        localShaderDao = database.localShaderDao(),
+        onThumbnailInvalidated = { shaderId ->
+            if (::shaderThumbnailManager.isInitialized) {
+                shaderThumbnailManager.invalidateThumbnail(shaderId)
+            }
+        }
     )
+
+    init {
+        shaderThumbnailManager = ShaderThumbnailManager(
+            context = context,
+            onThumbnailUpdated = { shaderId, path, status ->
+                shaderLibraryRepository.updateThumbnailState(shaderId, path, status)
+            }
+        )
+    }
+
     val audioSessionRepository: AudioSessionRepository = AudioSessionRepository(
         playbackController = playbackController,
         dspEngine = dspEngine,
@@ -89,6 +109,8 @@ class AppContainer(context: Context) {
         applicationScope.launch {
             runCatching { presetRepository.ensureSeededDefaults() }
                 .onFailure { Log.e(TAG, "Failed seeding presets", it) }
+            runCatching { shaderLibraryRepository.cleanupOrphanStorageDirectories() }
+                .onFailure { Log.w(TAG, "Failed cleaning orphan shader directories", it) }
             runCatching { audioSessionRepository.restorePersistedEqualizer() }
                 .onFailure { Log.e(TAG, "Failed restoring equalizer", it) }
             runCatching { audioSessionRepository.restorePersistedEffects() }

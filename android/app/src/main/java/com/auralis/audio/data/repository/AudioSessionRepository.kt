@@ -24,6 +24,9 @@ import com.auralis.audio.domain.model.RepeatMode
 import com.auralis.audio.domain.model.ReverbPreset
 import com.auralis.audio.domain.model.ShaderDefinition
 import com.auralis.audio.domain.model.ShaderFormat
+import com.auralis.audio.domain.model.ShaderImportOutcome
+import com.auralis.audio.domain.model.ShaderLibraryEntry
+import com.auralis.audio.domain.model.ShaderOrigin
 import com.auralis.audio.domain.model.VisualizationEngineMode
 import com.auralis.audio.domain.model.VisualizerQuality
 import com.auralis.audio.domain.model.VisualizerState
@@ -42,6 +45,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
@@ -104,6 +108,8 @@ class AudioSessionRepository(
     val effectsDiagnostics: AuralisEffectsAudioProcessor.EffectsDiagnostics
         get() = dspEngine.effectsAudioProcessor.getDiagnostics()
 
+    val shaderLibraryEntries: Flow<List<ShaderLibraryEntry>> = shaderLibraryRepository.libraryEntries
+
     private data class PlaybackSessionStructure(
         val queueIds: List<String>,
         val currentTrackId: String?,
@@ -114,13 +120,15 @@ class AudioSessionRepository(
 
     init {
         syncVisualizerTapState()
-        shaderLibraryRepository.allShaders?.let { flow ->
-            repoScope.launch {
-                flow.catch { err -> safeLogW("Failed observing shader library", err) }
-                    .collect { shaders ->
-                        visualizerEngine.updateAvailableShaders(shaders.map { it.metadata })
-                    }
-            }
+        repoScope.launch {
+            shaderLibraryRepository.libraryEntries
+                .catch { err -> safeLogW("Failed observing shader library", err) }
+                .collect { entries ->
+                    val availableMeta = entries
+                        .filter { it.origin != ShaderOrigin.BUILT_IN || it.isAvailable }
+                        .map { it.toShaderMetadata() }
+                    visualizerEngine.updateAvailableShaders(availableMeta)
+                }
         }
         repoScope.launch {
             var lastSavedStructure: PlaybackSessionStructure? = null
@@ -720,6 +728,8 @@ class AudioSessionRepository(
         if (definition.metadata.format == ShaderFormat.ISF_GLSL) {
             applyPersistedIsfInputs(definition)
         }
+        runCatching { shaderLibraryRepository.recordShaderUsed(definition.metadata.id) }
+            .onFailure { safeLogW("Failed recording last-used timestamp for ${definition.metadata.id}", it) }
         syncVisualizerTapState()
         persistVisualizerState(immediate = true)
     }
@@ -728,9 +738,21 @@ class AudioSessionRepository(
         selectShader(shaderId)
     }
 
-    suspend fun selectShader(shaderId: String) {
-        val def = shaderLibraryRepository.resolveShaderById(shaderId) ?: BuiltInTestShaders.findById(shaderId)
-        setActiveShader(def)
+    suspend fun selectShader(shaderId: String): Boolean {
+        val entry = shaderLibraryRepository.resolveEntryById(shaderId)
+        if (entry != null) {
+            if (!entry.canActivateInVisualizer) {
+                visualizerEngine.setImportStatusMessage(
+                    "'${entry.name}' cannot be activated because its local source is missing or corrupted."
+                )
+                return false
+            }
+            setActiveShader(entry.definition)
+            return true
+        }
+        val fallback = BuiltInTestShaders.findById(shaderId)
+        setActiveShader(fallback)
+        return true
     }
 
     suspend fun updateIsfInputValue(inputName: String, value: IsfInputValue) {
@@ -779,46 +801,109 @@ class AudioSessionRepository(
         shaderLibraryRepository.saveInputValues(isfDef.metadata.id, defaults)
     }
 
-    suspend fun importIsfFromUri(uri: Uri) {
-        shaderLibraryRepository.importIsfFromUri(uri).fold(
-            onSuccess = { def ->
+    suspend fun importShaderFromUri(uri: Uri): String {
+        return shaderLibraryRepository.importShaderFromUri(uri).fold(
+            onSuccess = { outcome ->
                 val allMeta = shaderLibraryRepository.getAllMetadataOnce()
                 if (allMeta.isNotEmpty()) {
                     visualizerEngine.updateAvailableShaders(allMeta)
                 }
-                setActiveShader(def)
-                val statusMsg = when (def.metadata.compatibilityStatus) {
-                    IsfCompatibilityStatus.UNSUPPORTED ->
-                        "Imported '${def.metadata.name}' with GLES 3.0 compatibility errors (see diagnostics)."
-                    IsfCompatibilityStatus.COMPATIBLE_WITH_WARNINGS ->
-                        "Imported '${def.metadata.name}' (ISF v${def.metadata.version}) with compatibility warnings."
-                    IsfCompatibilityStatus.COMPATIBLE ->
-                        "Imported '${def.metadata.name}' (ISF v${def.metadata.version})."
+                val msg = when (outcome) {
+                    is ShaderImportOutcome.Duplicate -> {
+                        val existing = outcome.existingEntry
+                        if (existing.compatibilityStatus != IsfCompatibilityStatus.UNSUPPORTED &&
+                            existing.canActivateInVisualizer
+                        ) {
+                            setActiveShader(existing.definition)
+                        }
+                        "Already in library: '${existing.name}' (${existing.format.shortLabel})."
+                    }
+                    is ShaderImportOutcome.Imported -> {
+                        val entry = outcome.entry
+                        if (entry.compatibilityStatus == IsfCompatibilityStatus.UNSUPPORTED) {
+                            "Imported '${entry.name}' (${entry.format.shortLabel}) with GLES 3.0 compatibility errors — review diagnostics in Details."
+                        } else {
+                            setActiveShader(entry.definition)
+                            if (entry.compatibilityStatus == IsfCompatibilityStatus.COMPATIBLE_WITH_WARNINGS) {
+                                "Imported '${entry.name}' (${entry.format.shortLabel}) with warnings."
+                            } else {
+                                "Imported '${entry.name}' (${entry.format.shortLabel})."
+                            }
+                        }
+                    }
                 }
-                visualizerEngine.setImportStatusMessage(statusMsg)
+                visualizerEngine.setImportStatusMessage(msg)
+                msg
             },
             onFailure = { err ->
-                visualizerEngine.setImportStatusMessage(
-                    "ISF import failed: ${err.message ?: "Malformed ISF file"}"
-                )
+                val errMsg = "Shader import failed: ${err.message ?: "Malformed or unsupported shader file"}"
+                visualizerEngine.setImportStatusMessage(errMsg)
+                errMsg
             }
         )
     }
 
-    suspend fun deleteLocalShader(shaderId: String) {
+    suspend fun importIsfFromUri(uri: Uri) {
+        importShaderFromUri(uri)
+    }
+
+    suspend fun deleteLocalShader(shaderId: String): Boolean {
         val wasActiveIsf = visualizerEngine.visualizerState.value.activeIsfShaderId == shaderId
-        shaderLibraryRepository.deleteLocalShader(shaderId)
+        val wasActiveShadertoy = visualizerEngine.activeShadertoyId() == shaderId
+        val wasCurrentActive = visualizerEngine.visualizerState.value.activeShaderId == shaderId
+
+        val deleted = shaderLibraryRepository.deleteImportedShader(shaderId).getOrDefault(false)
+        if (!deleted) return false
+
         val allMeta = shaderLibraryRepository.getAllMetadataOnce()
         if (allMeta.isNotEmpty()) {
             visualizerEngine.updateAvailableShaders(allMeta)
         }
         if (wasActiveIsf) {
-            val fallback = BuiltInIsfShaders.pulseGridIsfShader()
-            visualizerEngine.setActiveShader(fallback)
-            applyPersistedIsfInputs(fallback)
-            persistVisualizerState(immediate = true)
+            val fallbackIsf = BuiltInIsfShaders.pulseGridIsfShader()
+            if (wasCurrentActive) {
+                setActiveShader(fallbackIsf)
+            } else {
+                visualizerEngine.restoreModeShaders(
+                    shadertoyDefinition = shaderLibraryRepository.resolveShaderById(visualizerEngine.activeShadertoyId())
+                        ?: BuiltInTestShaders.defaultTestShader(),
+                    isfDefinition = fallbackIsf
+                )
+                persistVisualizerState(immediate = true)
+            }
+        } else if (wasActiveShadertoy) {
+            val fallbackSt = BuiltInTestShaders.defaultTestShader()
+            if (wasCurrentActive) {
+                setActiveShader(fallbackSt)
+            } else {
+                visualizerEngine.restoreModeShaders(
+                    shadertoyDefinition = fallbackSt,
+                    isfDefinition = shaderLibraryRepository.resolveShaderById(visualizerEngine.visualizerState.value.activeIsfShaderId)
+                        ?: BuiltInIsfShaders.pulseGridIsfShader()
+                )
+                persistVisualizerState(immediate = true)
+            }
         }
+        return true
     }
+
+    suspend fun toggleShaderFavorite(shaderId: String): Boolean =
+        shaderLibraryRepository.toggleFavorite(shaderId)
+
+    suspend fun addShaderTag(shaderId: String, tag: String) =
+        shaderLibraryRepository.addUserTag(shaderId, tag)
+
+    suspend fun removeShaderTag(shaderId: String, tag: String) =
+        shaderLibraryRepository.removeUserTag(shaderId, tag)
+
+    suspend fun setShaderCategory(shaderId: String, category: String?) =
+        shaderLibraryRepository.setUserCategory(shaderId, category)
+
+    suspend fun setBuiltInShaderAvailable(shaderId: String, available: Boolean) =
+        shaderLibraryRepository.setBuiltInAvailable(shaderId, available)
+
+    suspend fun restoreBuiltInShaders(): Int =
+        shaderLibraryRepository.restoreBuiltInShaders()
 
     suspend fun clearIsfImportStatus() {
         visualizerEngine.setImportStatusMessage(null)

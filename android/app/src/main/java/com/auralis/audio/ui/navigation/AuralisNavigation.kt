@@ -1,5 +1,6 @@
 package com.auralis.audio.ui.navigation
 
+import android.net.Uri
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Album
 import androidx.compose.material.icons.outlined.AutoGraph
@@ -7,6 +8,7 @@ import androidx.compose.material.icons.outlined.Equalizer
 import androidx.compose.material.icons.outlined.Favorite
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.GraphicEq
+import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.MusicNote
@@ -39,14 +41,22 @@ enum class AuralisDestination(
     EQUALIZER("equalizer", "Equalizer", Icons.Outlined.Equalizer, AuralisDrawerSection.AUDIO),
     EFFECTS("effects", "Effects", Icons.Outlined.GraphicEq, AuralisDrawerSection.AUDIO),
     VISUALIZER("visualizer", "Visualizer", Icons.Outlined.AutoGraph, AuralisDrawerSection.AUDIO),
+    SHADER_LIBRARY("shader_library", "Shader Library", Icons.Outlined.GridView, AuralisDrawerSection.AUDIO),
 
     SETTINGS("settings", "Settings", Icons.Outlined.Settings, AuralisDrawerSection.GENERAL),
     ABOUT("about", "About Auralis", Icons.Outlined.Info, AuralisDrawerSection.GENERAL),
 
-    PLAYER("player", "Now Playing", Icons.Outlined.PlayCircle, null);
+    PLAYER("player", "Now Playing", Icons.Outlined.PlayCircle, null),
+    SHADER_DETAILS("shader_details/{shaderId}", "Shader Details", Icons.Outlined.Info, null);
 
     companion object {
-        fun fromRoute(route: String?): AuralisDestination =
-            entries.firstOrNull { it.route == route } ?: DASHBOARD
+        fun shaderDetailsRoute(shaderId: String): String = "shader_details/${Uri.encode(shaderId)}"
+
+        fun fromRoute(route: String?): AuralisDestination {
+            if (route != null && route.startsWith("shader_details/")) {
+                return SHADER_DETAILS
+            }
+            return entries.firstOrNull { it.route == route } ?: DASHBOARD
+        }
     }
 }

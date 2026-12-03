@@ -36,6 +36,8 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Fullscreen
 import androidx.compose.material.icons.outlined.FullscreenExit
+import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Tune
@@ -50,6 +52,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -104,19 +107,22 @@ fun VisualizerScreen(
     onTriggerIsfEvent: (String) -> Unit = {},
     onResetIsfInputs: () -> Unit = {},
     onImportIsfFromUri: (Uri) -> Unit = {},
+    onImportShaderFromUri: (Uri) -> Unit = onImportIsfFromUri,
     onDeleteLocalShader: (String) -> Unit = {},
     onClearIsfImportStatus: () -> Unit = {},
+    onOpenShaderLibrary: () -> Unit = {},
+    onOpenShaderDetails: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val vis = uiState.visualizer
     val mode = uiState.settings.controlMode
     val keepScreenOn = uiState.settings.keepScreenOnVisualizer
 
-    val isfImportLauncher = rememberLauncherForActivityResult(
+    val shaderImportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            onImportIsfFromUri(uri)
+            onImportShaderFromUri(uri)
         }
     }
 
@@ -476,7 +482,7 @@ fun VisualizerScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = if (isIsfMode) "ISF Shader Library" else "Shadertoy Engine",
+                            text = if (isIsfMode) "ISF Shaders" else "Shadertoy Engine",
                             style = MaterialTheme.typography.titleMedium
                         )
                         FormatPill(
@@ -485,20 +491,46 @@ fun VisualizerScreen(
                             isError = false
                         )
                     }
-                    if (isIsfMode) {
-                        OutlinedButton(onClick = { isfImportLauncher.launch(arrayOf("*/*")) }) {
+                    OutlinedButton(onClick = { shaderImportLauncher.launch(arrayOf("*/*")) }) {
+                        Icon(
+                            imageVector = Icons.Outlined.Upload,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Import")
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    TextButton(onClick = onOpenShaderLibrary) {
+                        Icon(
+                            imageVector = Icons.Outlined.GridView,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Shader Library")
+                    }
+                    val activeIdForMode = if (isIsfMode) vis.activeIsfShaderId else vis.activeShaderId
+                    if (activeIdForMode.isNotBlank()) {
+                        TextButton(onClick = { onOpenShaderDetails(activeIdForMode) }) {
                             Icon(
-                                imageVector = Icons.Outlined.Upload,
+                                imageVector = Icons.Outlined.Info,
                                 contentDescription = null,
                                 modifier = Modifier.size(16.dp)
                             )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Import .fs")
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Details")
                         }
                     }
                 }
 
-                if (isIsfMode && !vis.isfImportStatusMessage.isNullOrBlank()) {
+                if (!vis.isfImportStatusMessage.isNullOrBlank()) {
                     Spacer(modifier = Modifier.height(8.dp))
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
@@ -553,9 +585,7 @@ fun VisualizerScreen(
                                     selected = isSelected,
                                     onClick = { onSelectShader(shaderMeta.id) },
                                     label = {
-                                        val suffix = if (shaderMeta.format == ShaderFormat.ISF_GLSL &&
-                                            shaderMeta.compatibilityStatus == IsfCompatibilityStatus.UNSUPPORTED
-                                        ) {
+                                        val suffix = if (shaderMeta.compatibilityStatus == IsfCompatibilityStatus.UNSUPPORTED) {
                                             " (!)"
                                         } else {
                                             ""
