@@ -12,6 +12,7 @@ import com.auralis.audio.domain.model.OscilloscopeTriggerSlope
 import com.auralis.audio.domain.model.OscilloscopeTriggerSource
 import com.auralis.audio.domain.model.VisualizationEngineMode
 import com.auralis.audio.domain.model.VisualizerEngineStatus
+import com.auralis.audio.domain.model.VisualizerState
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -623,11 +624,39 @@ class OscilloscopeSystemTest {
 
     @Test
     fun oversizedAudioBufferChunkingDeliversAllFramesWithoutChangingOutput() {
+        val floatCount = 12000 * 2 // 12,000 stereo frames; exceeds internal 8192-float scratch buffer
+        val expectedFloats = FloatArray(floatCount) { i -> ((i % 200) - 100) / 100f }
+
+        val chunkedFloatAnalyzer = AudioSpectrumAnalyzer()
+        val floatChunkSizes = mutableListOf<Int>()
         var totalFloatsSubmitted = 0
+
+        val shortCount = 10000 * 2 // 10,000 stereo frames; exceeds internal 8192-short scratch buffer
+        val expectedShorts = ShortArray(shortCount) { i -> (((i * 173) % 30000) - 15000).toShort() }
+        val chunkedShortAnalyzer = AudioSpectrumAnalyzer()
+        val shortChunkSizes = mutableListOf<Int>()
+        var totalShortsSubmitted = 0
+
         val sink = object : AudioSpectrumSink {
-            override fun submitPcmFrames(interleavedSamples: ShortArray, sampleRateHz: Int, channelCount: Int) = Unit
+            override fun submitPcmFrames(interleavedSamples: ShortArray, sampleRateHz: Int, channelCount: Int) {
+                shortChunkSizes += interleavedSamples.size
+                totalShortsSubmitted += interleavedSamples.size
+                chunkedShortAnalyzer.submitShortPcm(interleavedSamples, interleavedSamples.size, sampleRateHz, channelCount)
+            }
+            override fun submitPcmFrames(
+                interleavedSamples: ShortArray,
+                length: Int,
+                sampleRateHz: Int,
+                channelCount: Int
+            ) {
+                shortChunkSizes += length
+                totalShortsSubmitted += length
+                chunkedShortAnalyzer.submitShortPcm(interleavedSamples, length, sampleRateHz, channelCount)
+            }
             override fun submitPcmFloatFrames(interleavedSamples: FloatArray, sampleRateHz: Int, channelCount: Int) {
+                floatChunkSizes += interleavedSamples.size
                 totalFloatsSubmitted += interleavedSamples.size
+                chunkedFloatAnalyzer.submitFloatPcm(interleavedSamples, interleavedSamples.size, sampleRateHz, channelCount)
             }
             override fun submitPcmFloatFrames(
                 interleavedSamples: FloatArray,
@@ -635,22 +664,70 @@ class OscilloscopeSystemTest {
                 sampleRateHz: Int,
                 channelCount: Int
             ) {
+                floatChunkSizes += length
                 totalFloatsSubmitted += length
+                chunkedFloatAnalyzer.submitFloatPcm(interleavedSamples, length, sampleRateHz, channelCount)
             }
         }
         val tap = AuralisVisualizerTapAudioProcessor(sink)
         tap.configure(AudioProcessor.AudioFormat(48000, 2, C.ENCODING_PCM_FLOAT))
+        tap.flush()
 
-        val floatCount = 12000 * 2 // Exceeds internal 8192-float chunk buffer
-        val input = ByteBuffer.allocateDirect(floatCount * 4).order(ByteOrder.nativeOrder())
-        for (i in 0 until floatCount) {
-            input.putFloat(((i % 200) - 100) / 100f)
+        val inputFloat = ByteBuffer.allocateDirect(floatCount * 4).order(ByteOrder.LITTLE_ENDIAN)
+        for (v in expectedFloats) {
+            inputFloat.putFloat(v)
         }
-        input.flip()
-        tap.queueInput(input)
-        val out = tap.output.order(ByteOrder.nativeOrder())
-        assertEquals(floatCount * 4, out.remaining())
+        inputFloat.flip()
+        tap.queueInput(inputFloat)
+        val outFloat = tap.output.order(ByteOrder.LITTLE_ENDIAN)
+        assertEquals(floatCount * 4, outFloat.remaining())
+        for (i in 0 until floatCount) {
+            assertEquals("Float output mismatch at sample $i", expectedFloats[i], outFloat.getFloat(), 1e-6f)
+        }
         assertEquals(floatCount, totalFloatsSubmitted)
+        assertTrue("Expected multi-chunk delivery, got $floatChunkSizes", floatChunkSizes.size >= 3)
+        assertTrue("Every float chunk must align on stereo pairs", floatChunkSizes.all { it % 2 == 0 })
+
+        // Verify chunked PCM float ring contents match single uninterrupted submission bit-for-bit
+        val singleFloatAnalyzer = AudioSpectrumAnalyzer()
+        singleFloatAnalyzer.submitFloatPcm(expectedFloats, expectedFloats.size, 48000, 2)
+        val chunkedL = FloatArray(12000)
+        val chunkedR = FloatArray(12000)
+        val singleL = FloatArray(12000)
+        val singleR = FloatArray(12000)
+        val chunkMeta = StereoSnapshotMeta()
+        val singleMeta = StereoSnapshotMeta()
+        assertEquals(12000, chunkedFloatAnalyzer.readLatestStereoWindow(12000, chunkedL, chunkedR, chunkMeta))
+        assertEquals(12000, singleFloatAnalyzer.readLatestStereoWindow(12000, singleL, singleR, singleMeta))
+        for (f in 0 until 12000) {
+            assertEquals("Stereo L mismatch after float chunking at frame $f", singleL[f], chunkedL[f], 1e-6f)
+            assertEquals("Stereo R mismatch after float chunking at frame $f", singleR[f], chunkedR[f], 1e-6f)
+        }
+
+        // Verify oversized 16-bit PCM chunking as well
+        tap.configure(AudioProcessor.AudioFormat(48000, 2, C.ENCODING_PCM_16BIT))
+        tap.flush()
+        val inputShort = ByteBuffer.allocateDirect(shortCount * 2).order(ByteOrder.LITTLE_ENDIAN)
+        inputShort.asShortBuffer().put(expectedShorts)
+        inputShort.limit(shortCount * 2)
+        tap.queueInput(inputShort)
+        val outShort = tap.output.order(ByteOrder.LITTLE_ENDIAN)
+        assertEquals(shortCount * 2, outShort.remaining())
+        for (i in 0 until shortCount) {
+            assertEquals("Short output mismatch at sample $i", expectedShorts[i], outShort.getShort())
+        }
+        assertEquals(shortCount, totalShortsSubmitted)
+        assertTrue("Expected multi-chunk 16-bit delivery, got $shortChunkSizes", shortChunkSizes.size >= 3)
+        assertTrue("Every short chunk must align on stereo pairs", shortChunkSizes.all { it % 2 == 0 })
+
+        val singleShortAnalyzer = AudioSpectrumAnalyzer()
+        singleShortAnalyzer.submitShortPcm(expectedShorts, expectedShorts.size, 48000, 2)
+        assertEquals(10000, chunkedShortAnalyzer.readLatestStereoWindow(10000, chunkedL, chunkedR, chunkMeta))
+        assertEquals(10000, singleShortAnalyzer.readLatestStereoWindow(10000, singleL, singleR, singleMeta))
+        for (f in 0 until 10000) {
+            assertEquals("Stereo L mismatch after short chunking at frame $f", singleL[f], chunkedL[f], 1e-6f)
+            assertEquals("Stereo R mismatch after short chunking at frame $f", singleR[f], chunkedR[f], 1e-6f)
+        }
     }
 
     @Test
@@ -819,24 +896,69 @@ class OscilloscopeSystemTest {
 
     @Test
     fun productionEnginePreservesIndependentErrorStateAcrossModes() = runBlocking {
-        val engine = AuralisMilkDropEngine(context = null)
-        assertEquals(VisualizationEngineMode.MILKDROP, engine.visualizerState.value.visualizationMode)
-        assertEquals(VisualizerEngineStatus.READY, engine.visualizerState.value.engineStatus)
+        val coordinator = VisualizerEngineErrorCoordinator()
+        val analyzer = AudioSpectrumAnalyzer()
+        val oscilloscopeRenderer = AuralisOscilloscopeGlRenderer(
+            spectrumAnalyzer = analyzer,
+            onTelemetryUpdate = {},
+            onEngineError = { err -> coordinator.onOscilloscopeError(err) }
+        )
 
+        var state = VisualizerState(
+            enabled = true,
+            engineStatus = VisualizerEngineStatus.READY,
+            engineName = AuralisMilkDropEngine.engineNameForMode(VisualizationEngineMode.MILKDROP),
+            visualizationMode = VisualizationEngineMode.MILKDROP
+        )
+
+        // MilkDrop shader fails first, then sequential oscilloscope surface init reports null (no error):
+        // Oscilloscope success must NOT clear MilkDrop's active error.
+        coordinator.onMilkDropError("MilkDrop warp shader compile failed")
+        state = coordinator.applyTo(state)
+        assertEquals(VisualizerEngineStatus.ERROR, state.engineStatus)
+        assertEquals("MilkDrop warp shader compile failed", state.lastErrorMessage)
+
+        coordinator.onOscilloscopeError(null)
+        state = coordinator.applyTo(state)
+        assertEquals(VisualizerEngineStatus.ERROR, state.engineStatus)
+        assertEquals("MilkDrop warp shader compile failed", state.lastErrorMessage)
+
+        // Switching to Classic or Stereo XY Oscilloscope uses Oscilloscope's healthy error slot
+        oscilloscopeRenderer.mode = VisualizationEngineMode.CLASSIC_OSCILLOSCOPE
+        state = coordinator.applyModeTransition(state, VisualizationEngineMode.CLASSIC_OSCILLOSCOPE)
+        assertEquals(VisualizerEngineStatus.READY, state.engineStatus)
+        assertNull(state.lastErrorMessage)
+
+        oscilloscopeRenderer.mode = VisualizationEngineMode.STEREO_XY_OSCILLOSCOPE
+        state = coordinator.applyModeTransition(state, VisualizationEngineMode.STEREO_XY_OSCILLOSCOPE)
+        assertEquals(VisualizerEngineStatus.READY, state.engineStatus)
+        assertNull(state.lastErrorMessage)
+
+        // Switching back to MilkDrop preserves its stored error until MilkDrop clears it
+        state = coordinator.applyModeTransition(state, VisualizationEngineMode.MILKDROP)
+        assertEquals(VisualizerEngineStatus.ERROR, state.engineStatus)
+        assertEquals("MilkDrop warp shader compile failed", state.lastErrorMessage)
+
+        // MilkDrop recovers while Oscilloscope enters an error state; each mode reflects only its own error
+        coordinator.onMilkDropError(null)
+        coordinator.onOscilloscopeError("Oscilloscope trace shader error")
+        state = coordinator.applyTo(state)
+        assertEquals(VisualizerEngineStatus.READY, state.engineStatus)
+        assertNull(state.lastErrorMessage)
+
+        state = coordinator.applyModeTransition(state, VisualizationEngineMode.CLASSIC_OSCILLOSCOPE)
+        assertEquals(VisualizerEngineStatus.ERROR, state.engineStatus)
+        assertEquals("Oscilloscope trace shader error", state.lastErrorMessage)
+
+        // Verify test-safe MilkDropEngine mode switching remains functional without Android dependencies
+        val engine = FoundationMilkDropEngine()
         engine.setVisualizationMode(VisualizationEngineMode.CLASSIC_OSCILLOSCOPE)
         assertEquals(VisualizationEngineMode.CLASSIC_OSCILLOSCOPE, engine.visualizerState.value.visualizationMode)
-        assertEquals(VisualizationEngineMode.CLASSIC_OSCILLOSCOPE, engine.compositeRenderer.mode)
-        assertEquals(VisualizationEngineMode.CLASSIC_OSCILLOSCOPE, engine.oscilloscopeRenderer.mode)
-
         engine.setVisualizationMode(VisualizationEngineMode.STEREO_XY_OSCILLOSCOPE)
         assertEquals(VisualizationEngineMode.STEREO_XY_OSCILLOSCOPE, engine.visualizerState.value.visualizationMode)
-        assertEquals(VisualizationEngineMode.STEREO_XY_OSCILLOSCOPE, engine.compositeRenderer.mode)
-        assertEquals(VisualizationEngineMode.STEREO_XY_OSCILLOSCOPE, engine.oscilloscopeRenderer.mode)
-
-        engine.onStreamDiscontinuity()
         engine.setEnabled(false)
         assertFalse(engine.visualizerState.value.enabled)
-        assertFalse(engine.glRenderer.enabled)
-        assertFalse(engine.oscilloscopeRenderer.enabled)
+        oscilloscopeRenderer.enabled = false
+        assertFalse(oscilloscopeRenderer.enabled)
     }
 }

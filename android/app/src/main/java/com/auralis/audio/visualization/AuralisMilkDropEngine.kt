@@ -48,11 +48,7 @@ class AuralisMilkDropEngine(
     )
     override val visualizerState: StateFlow<VisualizerState> = _visualizerState.asStateFlow()
 
-    @Volatile
-    private var milkDropError: String? = null
-
-    @Volatile
-    private var oscilloscopeError: String? = null
+    private val errorCoordinator = VisualizerEngineErrorCoordinator()
 
     val glRenderer: AuralisMilkDropGlRenderer = AuralisMilkDropGlRenderer(
         spectrumAnalyzer = spectrumAnalyzer,
@@ -68,8 +64,8 @@ class AuralisMilkDropEngine(
             }
         },
         onEngineError = { err ->
-            milkDropError = err
-            _visualizerState.update { applyActiveEngineErrorState(it) }
+            errorCoordinator.onMilkDropError(err)
+            _visualizerState.update { errorCoordinator.applyTo(it) }
         },
         shaderLoader = MilkDropShaderLoader(context),
         textureManager = MilkDropTextureManager(context)
@@ -87,8 +83,8 @@ class AuralisMilkDropEngine(
             }
         },
         onEngineError = { err ->
-            oscilloscopeError = err
-            _visualizerState.update { applyActiveEngineErrorState(it) }
+            errorCoordinator.onOscilloscopeError(err)
+            _visualizerState.update { errorCoordinator.applyTo(it) }
         }
     )
 
@@ -309,12 +305,7 @@ class AuralisMilkDropEngine(
             oscilloscopeRenderer.clearPersistence()
         }
         _visualizerState.update {
-            applyActiveEngineErrorState(
-                it.copy(
-                    visualizationMode = mode,
-                    engineName = engineNameForMode(mode)
-                )
-            )
+            errorCoordinator.applyModeTransition(it, mode)
         }
     }
 
@@ -336,17 +327,55 @@ class AuralisMilkDropEngine(
         }
         compositeRenderer.mode = mode
         _visualizerState.update {
-            applyActiveEngineErrorState(
-                it.copy(
-                    visualizationMode = mode,
-                    oscilloscopeSettings = sanitized,
-                    engineName = engineNameForMode(mode)
-                )
+            errorCoordinator.applyModeTransition(
+                state = it.copy(oscilloscopeSettings = sanitized),
+                mode = mode
             )
         }
     }
 
-    private fun applyActiveEngineErrorState(state: VisualizerState): VisualizerState {
+    companion object {
+        fun engineNameForMode(mode: VisualizationEngineMode): String = when (mode) {
+            VisualizationEngineMode.MILKDROP -> "Auralis OpenGL ES 3.0 MilkDrop Engine"
+            VisualizationEngineMode.CLASSIC_OSCILLOSCOPE -> "Auralis Classic Oscilloscope (X-T)"
+            VisualizationEngineMode.STEREO_XY_OSCILLOSCOPE -> "Auralis Stereo XY Vectorscope"
+        }
+    }
+}
+
+/**
+ * Pure-Kotlin coordinator owning independent MilkDrop vs. Oscilloscope renderer error states.
+ * Sequential surface initialization of multiple renderers on the same GL surface cannot clear an
+ * active error belonging to the other visualization engine.
+ */
+internal class VisualizerEngineErrorCoordinator {
+    @Volatile
+    var milkDropError: String? = null
+        private set
+
+    @Volatile
+    var oscilloscopeError: String? = null
+        private set
+
+    fun onMilkDropError(err: String?) {
+        milkDropError = err
+    }
+
+    fun onOscilloscopeError(err: String?) {
+        oscilloscopeError = err
+    }
+
+    fun applyModeTransition(
+        state: VisualizerState,
+        mode: VisualizationEngineMode
+    ): VisualizerState = applyTo(
+        state.copy(
+            visualizationMode = mode,
+            engineName = AuralisMilkDropEngine.engineNameForMode(mode)
+        )
+    )
+
+    fun applyTo(state: VisualizerState): VisualizerState {
         val activeError = if (state.visualizationMode == VisualizationEngineMode.MILKDROP) {
             milkDropError
         } else {
@@ -360,11 +389,5 @@ class AuralisMilkDropEngine(
             },
             lastErrorMessage = activeError
         )
-    }
-
-    private fun engineNameForMode(mode: VisualizationEngineMode): String = when (mode) {
-        VisualizationEngineMode.MILKDROP -> "Auralis OpenGL ES 3.0 MilkDrop Engine"
-        VisualizationEngineMode.CLASSIC_OSCILLOSCOPE -> "Auralis Classic Oscilloscope (X-T)"
-        VisualizationEngineMode.STEREO_XY_OSCILLOSCOPE -> "Auralis Stereo XY Vectorscope"
     }
 }
