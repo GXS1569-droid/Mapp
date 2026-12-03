@@ -60,7 +60,7 @@ class AppContainer(context: Context) {
         settingsRepository = settingsRepository
     )
 
-    val milkDropEngine: MilkDropEngine = AuralisMilkDropEngine()
+    val milkDropEngine: MilkDropEngine = AuralisMilkDropEngine(context)
     val dspEngine: DspEngine = AndroidDspEngine(spectrumSink = milkDropEngine)
     val playbackController: PlaybackController = AndroidMedia3PlaybackController(
         context = context,

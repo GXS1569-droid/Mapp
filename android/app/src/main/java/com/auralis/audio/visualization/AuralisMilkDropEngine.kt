@@ -1,5 +1,6 @@
 package com.auralis.audio.visualization
 
+import android.content.Context
 import com.auralis.audio.domain.model.MilkDropImportSummary
 import com.auralis.audio.domain.model.MilkDropPresetInfo
 import com.auralis.audio.domain.model.VisualizerEngineStatus
@@ -17,7 +18,9 @@ import kotlinx.coroutines.flow.update
  * Audio decoding and DSP write lock-free PCM snapshots via [submitPcmFrames] /
  * [submitPcmFloatFrames], completely independent from the OpenGL render thread.
  */
-class AuralisMilkDropEngine : MilkDropEngine {
+class AuralisMilkDropEngine(
+    context: Context? = null
+) : MilkDropEngine {
 
     val spectrumAnalyzer = AudioSpectrumAnalyzer()
 
@@ -64,7 +67,8 @@ class AuralisMilkDropEngine : MilkDropEngine {
                     lastErrorMessage = err
                 )
             }
-        }
+        },
+        shaderLoader = MilkDropShaderLoader(context)
     )
 
     override fun submitPcmFrames(interleavedSamples: ShortArray, sampleRateHz: Int, channelCount: Int) {

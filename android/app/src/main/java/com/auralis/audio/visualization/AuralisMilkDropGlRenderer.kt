@@ -30,7 +30,8 @@ import kotlin.math.sin
 class AuralisMilkDropGlRenderer(
     private val spectrumAnalyzer: AudioSpectrumAnalyzer,
     private val onTelemetryUpdate: (fps: Int, bass: Float, mid: Float, treb: Float, rms: Float) -> Unit,
-    private val onEngineError: (String?) -> Unit
+    private val onEngineError: (String?) -> Unit,
+    private val shaderLoader: MilkDropShaderLoader = MilkDropShaderLoader()
 ) : GLSurfaceView.Renderer {
 
     @Volatile
@@ -98,6 +99,9 @@ class AuralisMilkDropGlRenderer(
     private var warpProgram = 0
     private var lineProgram = 0
     private var compositeProgram = 0
+    private var blurProgram = 0
+    private var blurAaProgram = 0
+    private var loadedShaderBundle: MilkDropShaderBundle = MilkDropShaderBundle.EMPTY_INLINE_ONLY
     private var quadVbo = 0
     private var warpMeshVbo = 0
     private var warpMeshEbo = 0
@@ -252,6 +256,8 @@ class AuralisMilkDropGlRenderer(
         warpProgram = 0
         lineProgram = 0
         compositeProgram = 0
+        blurProgram = 0
+        blurAaProgram = 0
         quadVbo = 0
         warpMeshVbo = 0
         warpMeshEbo = 0
@@ -261,9 +267,32 @@ class AuralisMilkDropGlRenderer(
         GLES30.glGetIntegerv(GLES30.GL_MAX_TEXTURE_SIZE, maxTex, 0)
         maxTextureSize = maxTex[0].coerceIn(512, 4096)
 
-        val compiledWarp = buildProgram(QUAD_VERTEX_SHADER, WARP_FRAGMENT_SHADER, "WarpShader")
-        val compiledLine = buildProgram(LINE_VERTEX_SHADER, LINE_FRAGMENT_SHADER, "GeometryShader")
-        val compiledComp = buildProgram(QUAD_VERTEX_SHADER, COMPOSITE_FRAGMENT_SHADER, "CompositeShader")
+        // Load optional GLSL shader assets on the GL thread; never compile or link on the UI thread.
+        val shaderBundle = runCatching { shaderLoader.loadBundle(targetGlEsMajorVersion = 3) }
+            .getOrDefault(MilkDropShaderBundle.EMPTY_INLINE_ONLY)
+        loadedShaderBundle = shaderBundle
+
+        val compiledWarp = buildProgramWithFallback(
+            assetVertex = shaderBundle.warpVertex.source,
+            inlineVertex = QUAD_VERTEX_SHADER,
+            assetFragment = shaderBundle.warpFragment.source,
+            inlineFragment = WARP_FRAGMENT_SHADER,
+            label = "WarpShader"
+        )
+        val compiledLine = buildProgramWithFallback(
+            assetVertex = shaderBundle.lineVertex.source,
+            inlineVertex = LINE_VERTEX_SHADER,
+            assetFragment = shaderBundle.lineFragment.source,
+            inlineFragment = LINE_FRAGMENT_SHADER,
+            label = "GeometryShader"
+        )
+        val compiledComp = buildProgramWithFallback(
+            assetVertex = shaderBundle.compositeVertex.source,
+            inlineVertex = QUAD_VERTEX_SHADER,
+            assetFragment = shaderBundle.compositeFragment.source,
+            inlineFragment = COMPOSITE_FRAGMENT_SHADER,
+            label = "CompositeShader"
+        )
         if (compiledWarp == 0 || compiledLine == 0 || compiledComp == 0) {
             if (compiledWarp != 0) GLES30.glDeleteProgram(compiledWarp)
             if (compiledLine != 0) GLES30.glDeleteProgram(compiledLine)
@@ -274,6 +303,19 @@ class AuralisMilkDropGlRenderer(
         warpProgram = compiledWarp
         lineProgram = compiledLine
         compositeProgram = compiledComp
+
+        // Optional GLES 1.00 blur programs from milk/shaders/ (blur_vs.glsl + blur_fs.glsl / blur_aa_fs.glsl).
+        // Missing, empty, or incompatible blur shaders never interrupt core rendering.
+        blurProgram = buildOptionalProgram(
+            vertexSrc = shaderBundle.blurVertex.source,
+            fragmentSrc = shaderBundle.blurFragment.source,
+            label = "BlurShader"
+        )
+        blurAaProgram = buildOptionalProgram(
+            vertexSrc = shaderBundle.blurVertex.source,
+            fragmentSrc = shaderBundle.blurAaFragment.source,
+            label = "BlurAaShader"
+        )
 
         cacheShaderLocations()
 
@@ -1233,6 +1275,50 @@ class AuralisMilkDropGlRenderer(
             GLES30.glDeleteProgram(compositeProgram)
             compositeProgram = 0
         }
+        if (blurProgram != 0) {
+            GLES30.glDeleteProgram(blurProgram)
+            blurProgram = 0
+        }
+        if (blurAaProgram != 0) {
+            GLES30.glDeleteProgram(blurAaProgram)
+            blurAaProgram = 0
+        }
+    }
+
+    private fun buildProgramWithFallback(
+        assetVertex: String?,
+        inlineVertex: String,
+        assetFragment: String?,
+        inlineFragment: String,
+        label: String
+    ): Int {
+        val hasAssetOverride = !assetVertex.isNullOrBlank() || !assetFragment.isNullOrBlank()
+        if (hasAssetOverride) {
+            val candidateVertex = assetVertex?.takeIf { it.isNotBlank() } ?: inlineVertex
+            val candidateFragment = assetFragment?.takeIf { it.isNotBlank() } ?: inlineFragment
+            val assetProgram = buildProgram(candidateVertex, candidateFragment, "${label}Asset")
+            if (assetProgram != 0) {
+                lastShaderError = null
+                return assetProgram
+            }
+            // Clear non-fatal asset compile/link diagnostic before falling back to inline shader
+            lastShaderError = null
+        }
+        return buildProgram(inlineVertex, inlineFragment, label)
+    }
+
+    private fun buildOptionalProgram(
+        vertexSrc: String?,
+        fragmentSrc: String?,
+        label: String
+    ): Int {
+        if (vertexSrc.isNullOrBlank() || fragmentSrc.isNullOrBlank()) return 0
+        val savedError = lastShaderError
+        val prog = buildProgram(vertexSrc, fragmentSrc, label)
+        if (prog == 0) {
+            lastShaderError = savedError
+        }
+        return prog
     }
 
     private fun buildProgram(vertexSrc: String, fragmentSrc: String, label: String): Int {
@@ -1244,6 +1330,12 @@ class AuralisMilkDropGlRenderer(
             return 0
         }
         val prog = GLES30.glCreateProgram()
+        if (prog == 0) {
+            GLES30.glDeleteShader(vs)
+            GLES30.glDeleteShader(fs)
+            lastShaderError = "$label glCreateProgram returned 0"
+            return 0
+        }
         GLES30.glAttachShader(prog, vs)
         GLES30.glAttachShader(prog, fs)
         GLES30.glLinkProgram(prog)
@@ -1262,6 +1354,10 @@ class AuralisMilkDropGlRenderer(
 
     private fun compileShader(type: Int, src: String, label: String): Int {
         val shader = GLES30.glCreateShader(type)
+        if (shader == 0) {
+            lastShaderError = "$label glCreateShader returned 0"
+            return 0
+        }
         GLES30.glShaderSource(shader, src)
         GLES30.glCompileShader(shader)
         val status = IntArray(1)
