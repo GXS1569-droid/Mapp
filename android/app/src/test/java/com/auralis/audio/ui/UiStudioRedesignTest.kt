@@ -178,12 +178,20 @@ class UiStudioRedesignTest {
         )
         val fontMsg = UiStudioChangeDescriber.describeChange(base, fontEdited)
         assertNotNull(fontMsg)
-        assertTrue(fontMsg!!.contains("Monospace", ignoreCase = true))
+        assertTrue(
+            "Expected typography description to include font displayName '${UiFontFamilyOption.MONOSPACE.displayName}', was: $fontMsg",
+            fontMsg!!.contains(UiFontFamilyOption.MONOSPACE.displayName, ignoreCase = true)
+        )
+        assertTrue("Expected typography description to include 'typography', was: $fontMsg", fontMsg.contains("typography", ignoreCase = true))
+        assertTrue("Expected typography description to include '1.15x', was: $fontMsg", fontMsg.contains("1.15x"))
 
         val navEdited = base.copy(
             navigation = base.navigation.copy(bottomTabOrder = listOf(NavTabId.PLAYER, NavTabId.LIBRARY, NavTabId.EQUALIZER, NavTabId.VISUALS, NavTabId.STUDIO))
         )
-        assertNotNull(UiStudioChangeDescriber.describeChange(base, navEdited))
+        val navMsg = UiStudioChangeDescriber.describeChange(base, navEdited)
+        assertNotNull(navMsg)
+        assertTrue("Expected navigation description to mention 'navigation', was: $navMsg", navMsg!!.contains("navigation", ignoreCase = true))
+        assertTrue("Expected navigation description to mention 'tabs', was: $navMsg", navMsg.contains("tabs", ignoreCase = true))
     }
 
     @Test
