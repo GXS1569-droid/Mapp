@@ -16,11 +16,13 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.NewReleases
+import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.ui.graphics.vector.ImageVector
+import com.auralis.audio.domain.model.NavTabId
 
 enum class EqualizerWorkspaceTab(val label: String) {
     GRAPHIC("Graphic EQ"),
@@ -30,14 +32,26 @@ enum class EqualizerWorkspaceTab(val label: String) {
 }
 
 enum class AuralisPrimaryTab(
+    val navTabId: NavTabId,
     val label: String,
     val icon: ImageVector,
     val destination: AuralisDestination
 ) {
-    LIBRARY("Library", Icons.Outlined.LibraryMusic, AuralisDestination.SONGS),
-    PLAYER("Player", Icons.Outlined.PlayCircle, AuralisDestination.PLAYER),
-    EQUALIZER("EQ", Icons.Outlined.Equalizer, AuralisDestination.EQUALIZER),
-    VISUALS("Visuals", Icons.Outlined.AutoGraph, AuralisDestination.VISUALIZER)
+    LIBRARY(NavTabId.LIBRARY, "Library", Icons.Outlined.LibraryMusic, AuralisDestination.SONGS),
+    PLAYER(NavTabId.PLAYER, "Player", Icons.Outlined.PlayCircle, AuralisDestination.PLAYER),
+    EQUALIZER(NavTabId.EQUALIZER, "EQ", Icons.Outlined.Equalizer, AuralisDestination.EQUALIZER),
+    VISUALS(NavTabId.VISUALS, "Visuals", Icons.Outlined.AutoGraph, AuralisDestination.VISUALIZER),
+    STUDIO(NavTabId.STUDIO, "Studio", Icons.Outlined.Palette, AuralisDestination.UI_STUDIO);
+
+    companion object {
+        fun fromNavTabId(id: NavTabId): AuralisPrimaryTab = when (id) {
+            NavTabId.LIBRARY -> LIBRARY
+            NavTabId.PLAYER -> PLAYER
+            NavTabId.EQUALIZER -> EQUALIZER
+            NavTabId.VISUALS -> VISUALS
+            NavTabId.STUDIO -> STUDIO
+        }
+    }
 }
 
 enum class AuralisDrawerSection(val title: String) {
@@ -72,6 +86,7 @@ enum class AuralisDestination(
     VISUALIZER("visualizer", "Visualizations & Scopes", Icons.Outlined.AutoGraph, AuralisDrawerSection.AUDIO),
     VISUALIZER_BROWSER("visualizer_browser", "Visual Browser (58)", Icons.Outlined.GridView, AuralisDrawerSection.AUDIO),
 
+    UI_STUDIO("ui_studio", "Auralis UI Studio", Icons.Outlined.Palette, AuralisDrawerSection.GENERAL),
     SETTINGS("settings", "Settings", Icons.Outlined.Settings, AuralisDrawerSection.GENERAL),
     ABOUT("about", "About Auralis", Icons.Outlined.Info, AuralisDrawerSection.GENERAL),
 
@@ -96,6 +111,7 @@ enum class AuralisDestination(
         EFFECTS -> AuralisPrimaryTab.EQUALIZER
         VISUALIZER,
         VISUALIZER_BROWSER -> AuralisPrimaryTab.VISUALS
+        UI_STUDIO -> AuralisPrimaryTab.STUDIO
         SETTINGS,
         ABOUT -> null
     }

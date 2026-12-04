@@ -56,9 +56,12 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.auralis.audio.domain.model.CustomizableScreenId
+import com.auralis.audio.domain.model.UiComponentId
 import com.auralis.audio.domain.model.VisualPreset
 import com.auralis.audio.domain.model.VisualizationCategory
 import com.auralis.audio.domain.model.VisualizationDescriptor
+import com.auralis.audio.ui.design.LocalAuralisUiConfig
 import com.auralis.audio.ui.viewmodel.AuralisUiState
 import kotlin.math.PI
 import kotlin.math.abs
@@ -82,6 +85,8 @@ fun VisualizerBrowserScreen(
     val vis = uiState.visualizer
     val allVisuals = vis.availableVisualizations
     val favorites = vis.favoriteVisualizationIds
+    val uiConfig = LocalAuralisUiConfig.current
+    val browserLayout = uiConfig.layoutFor(CustomizableScreenId.VISUALIZER_BROWSER)
 
     var searchQuery by remember { mutableStateOf("") }
     var filterScope by remember { mutableStateOf(BrowserFilterScope.ALL) }
@@ -107,64 +112,80 @@ fun VisualizerBrowserScreen(
         allVisuals.groupingBy { it.category }.eachCount()
     }
 
+    val topHeaderSlots = browserLayout.slots.filter {
+        it.visible && (it.componentId == UiComponentId.VIS_BROWSER_SEARCH || it.componentId == UiComponentId.VIS_BROWSER_CATEGORIES)
+    }
+
     Column(modifier = modifier.fillMaxSize()) {
-        // Search Bar
-        OutlinedTextField(
-            value = searchQuery,
-            onValueChange = { searchQuery = it },
-            placeholder = { Text("Search ${allVisuals.size} Auralis visualizations...") },
-            leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
-            trailingIcon = {
-                if (searchQuery.isNotEmpty()) {
-                    IconButton(onClick = { searchQuery = "" }) {
-                        Icon(Icons.Outlined.Close, contentDescription = "Clear search")
+        topHeaderSlots.forEach { slot ->
+            when (slot.componentId) {
+                UiComponentId.VIS_BROWSER_SEARCH -> {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        placeholder = { Text("Search ${allVisuals.size} Auralis visualizations...") },
+                        leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                        trailingIcon = {
+                            if (searchQuery.isNotEmpty()) {
+                                IconButton(onClick = { searchQuery = "" }) {
+                                    Icon(Icons.Outlined.Close, contentDescription = "Clear search")
+                                }
+                            }
+                        },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 8.dp)
+                    )
+                }
+                UiComponentId.VIS_BROWSER_CATEGORIES -> {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 16.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilterChip(
+                            selected = filterScope == BrowserFilterScope.ALL,
+                            onClick = {
+                                filterScope = BrowserFilterScope.ALL
+                                selectedCategory = null
+                            },
+                            label = { Text("All (${allVisuals.size})") }
+                        )
+                        FilterChip(
+                            selected = filterScope == BrowserFilterScope.FAVORITES,
+                            onClick = {
+                                filterScope = BrowserFilterScope.FAVORITES
+                                selectedCategory = null
+                            },
+                            label = { Text("Favorites (${favorites.size})") }
+                        )
+                        VisualizationCategory.entries.forEach { category ->
+                            val count = categoryCounts[category] ?: 0
+                            FilterChip(
+                                selected = filterScope == BrowserFilterScope.CATEGORY && selectedCategory == category,
+                                onClick = {
+                                    filterScope = BrowserFilterScope.CATEGORY
+                                    selectedCategory = category
+                                },
+                                label = { Text("${category.code}: ${category.shortName} ($count)") }
+                            )
+                        }
                     }
                 }
-            },
-            singleLine = true,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp)
-        )
-
-        // Category Filter Row
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            FilterChip(
-                selected = filterScope == BrowserFilterScope.ALL,
-                onClick = {
-                    filterScope = BrowserFilterScope.ALL
-                    selectedCategory = null
-                },
-                label = { Text("All (${allVisuals.size})") }
-            )
-            FilterChip(
-                selected = filterScope == BrowserFilterScope.FAVORITES,
-                onClick = {
-                    filterScope = BrowserFilterScope.FAVORITES
-                    selectedCategory = null
-                },
-                label = { Text("Favorites (${favorites.size})") }
-            )
-            VisualizationCategory.entries.forEach { category ->
-                val count = categoryCounts[category] ?: 0
-                FilterChip(
-                    selected = filterScope == BrowserFilterScope.CATEGORY && selectedCategory == category,
-                    onClick = {
-                        filterScope = BrowserFilterScope.CATEGORY
-                        selectedCategory = category
-                    },
-                    label = { Text("${category.code}: ${category.shortName} ($count)") }
-                )
+                else -> Unit
             }
         }
 
         Spacer(modifier = Modifier.height(6.dp))
+
+        val showPresets = browserLayout.isVisible(UiComponentId.VIS_BROWSER_PRESETS)
+        val presetsFirst = browserLayout.slots.indexOfFirst { it.componentId == UiComponentId.VIS_BROWSER_PRESETS } <=
+            browserLayout.slots.indexOfFirst { it.componentId == UiComponentId.VIS_BROWSER_GRID }.let { if (it < 0) Int.MAX_VALUE else it }
+        val cardRadius = uiConfig.componentStyle.cornerRadiusDp.dp
+        val cardBorderWidth = uiConfig.componentStyle.borderWidthDp.coerceAtLeast(0.6f).dp
 
         LazyVerticalGrid(
             columns = GridCells.Adaptive(minSize = 168.dp),
@@ -173,7 +194,7 @@ fun VisualizerBrowserScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.fillMaxSize()
         ) {
-            if (searchQuery.isBlank() && filterScope == BrowserFilterScope.ALL && uiState.visualPresets.isNotEmpty()) {
+            if (showPresets && presetsFirst && searchQuery.isBlank() && filterScope == BrowserFilterScope.ALL && uiState.visualPresets.isNotEmpty()) {
                 item(span = { GridItemSpan(maxLineSpan) }, key = "featured_presets_header") {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
@@ -188,12 +209,12 @@ fun VisualizerBrowserScreen(
                                 Surface(
                                     modifier = Modifier
                                         .width(168.dp)
-                                        .clip(RoundedCornerShape(12.dp))
+                                        .clip(RoundedCornerShape(cardRadius))
                                         .clickable { onApplyPreset(preset) },
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = MaterialTheme.colorScheme.surface,
+                                    shape = RoundedCornerShape(cardRadius),
+                                    color = MaterialTheme.colorScheme.surface.copy(alpha = uiConfig.colors.surfaceAlpha),
                                     border = BorderStroke(
-                                        1.dp,
+                                        cardBorderWidth,
                                         if (vis.activePresetId == preset.id) {
                                             MaterialTheme.colorScheme.primary
                                         } else {
@@ -254,9 +275,9 @@ fun VisualizerBrowserScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = 24.dp),
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+                        shape = RoundedCornerShape(cardRadius),
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = uiConfig.colors.surfaceAlpha),
+                        border = BorderStroke(cardBorderWidth, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
                     ) {
                         Column(
                             modifier = Modifier.padding(24.dp),
@@ -305,6 +326,9 @@ private fun VisualizationGridCard(
     onSelect: () -> Unit,
     onToggleFavorite: () -> Unit
 ) {
+    val uiConfig = LocalAuralisUiConfig.current
+    val cardRadius = uiConfig.componentStyle.cornerRadiusDp.dp
+    val cardBorderWidth = uiConfig.componentStyle.borderWidthDp.coerceAtLeast(0.6f).dp
     val borderColor = if (isSelected) {
         MaterialTheme.colorScheme.primary
     } else {
@@ -314,11 +338,11 @@ private fun VisualizationGridCard(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(cardRadius))
             .clickable(onClick = onSelect),
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(if (isSelected) 1.5.dp else 1.dp, borderColor)
+        shape = RoundedCornerShape(cardRadius),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = uiConfig.colors.surfaceAlpha),
+        border = BorderStroke(if (isSelected) (cardBorderWidth + 0.6.dp) else cardBorderWidth, borderColor)
     ) {
         Column {
             Box(

@@ -70,7 +70,9 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.auralis.audio.domain.model.AuralisColorPalette
 import com.auralis.audio.domain.model.ControlMode
+import com.auralis.audio.domain.model.CustomizableScreenId
 import com.auralis.audio.domain.model.OscilloscopeSettings
+import com.auralis.audio.domain.model.UiComponentId
 import com.auralis.audio.domain.model.VisualPreset
 import com.auralis.audio.domain.model.VisualizationCategory
 import com.auralis.audio.domain.model.VisualizationConfig
@@ -80,6 +82,7 @@ import com.auralis.audio.ui.components.PowerampHardwarePanel
 import com.auralis.audio.ui.components.PowerampMetricBadge
 import com.auralis.audio.ui.components.PowerampSegmentedTabs
 import com.auralis.audio.ui.components.VisualizerSurfaceView
+import com.auralis.audio.ui.design.LocalAuralisUiConfig
 import com.auralis.audio.ui.viewmodel.AuralisUiState
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
@@ -123,6 +126,8 @@ fun VisualizerScreen(
     val vis = uiState.visualizer
     val mode = uiState.settings.controlMode
     val keepScreenOn = uiState.settings.keepScreenOnVisualizer
+    val uiConfig = LocalAuralisUiConfig.current
+    val stageCorner = uiConfig.componentStyle.cornerRadiusDp.dp
 
     if (vis.isFullScreen) {
         FullScreenVisualizerOverlay(
@@ -344,12 +349,12 @@ fun VisualizerScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(1.33f)
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(stageCorner))
                     .background(Color(0xFF050608))
                     .border(
                         width = 1.dp,
                         color = MaterialTheme.colorScheme.outline.copy(alpha = 0.55f),
-                        shape = RoundedCornerShape(10.dp)
+                        shape = RoundedCornerShape(stageCorner)
                     )
             ) {
                 if (renderer != null && isRouteActive) {
@@ -613,6 +618,11 @@ private fun FullScreenVisualizerOverlay(
     val activeEngineMode = vis.visualizationMode
     val osc = vis.oscilloscopeSettings
     val oscTelemetry = vis.oscilloscopeTelemetry
+    val uiConfig = LocalAuralisUiConfig.current
+    val fsLayout = uiConfig.layoutFor(CustomizableScreenId.FULLSCREEN_VISUALIZER)
+    val showTopHud = fsLayout.isVisible(UiComponentId.FS_VIS_TOP_HUD)
+    val showEngineControls = fsLayout.isVisible(UiComponentId.FS_VIS_ENGINE_CONTROLS)
+    val showTransportHud = fsLayout.isVisible(UiComponentId.FS_VIS_TRANSPORT_HUD)
     val view = LocalView.current
     var showHud by remember { mutableStateOf(true) }
     var showQuickSettings by remember { mutableStateOf(false) }
@@ -664,71 +674,87 @@ private fun FullScreenVisualizerOverlay(
             modifier = Modifier.fillMaxSize()
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
-                Row(
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .fillMaxWidth()
-                        .background(Color(0xFF050608).copy(alpha = 0.72f))
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = when (activeEngineMode) {
-                                VisualizationEngineMode.AURALIS_VISUAL_ENGINE -> vis.activeVisualizationName
-                                VisualizationEngineMode.CLASSIC_OSCILLOSCOPE -> "Classic Oscilloscope (X-T)"
-                                VisualizationEngineMode.STEREO_XY_OSCILLOSCOPE -> "Stereo XY (Lissajous)"
-                            },
-                            style = MaterialTheme.typography.titleMedium,
-                            color = Color.White,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = when (activeEngineMode) {
-                                VisualizationEngineMode.AURALIS_VISUAL_ENGINE ->
-                                    "Cat ${vis.activeVisualizationCategory.code} · ${vis.measuredFps} FPS · ${uiState.playback.currentTrack?.title ?: "No Track"}"
-                                VisualizationEngineMode.CLASSIC_OSCILLOSCOPE -> {
-                                    val shownTb = if (oscTelemetry.effectiveTimebaseMsPerDiv > 0f &&
-                                        kotlin.math.abs(oscTelemetry.effectiveTimebaseMsPerDiv - osc.timebaseMsPerDiv) > 0.1f
-                                    ) oscTelemetry.effectiveTimebaseMsPerDiv else osc.timebaseMsPerDiv
-                                    "${vis.measuredFps} FPS · ${if (oscTelemetry.triggered) "TRIG LOCK" else "AUTO"} · ${String.format("%.1f", shownTb)} ms/div · ${uiState.playback.currentTrack?.title ?: "No Track"}"
+                if (showTopHud) {
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .fillMaxWidth()
+                            .background(Color(0xFF050608).copy(alpha = 0.72f))
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = when (activeEngineMode) {
+                                    VisualizationEngineMode.AURALIS_VISUAL_ENGINE -> vis.activeVisualizationName
+                                    VisualizationEngineMode.CLASSIC_OSCILLOSCOPE -> "Classic Oscilloscope (X-T)"
+                                    VisualizationEngineMode.STEREO_XY_OSCILLOSCOPE -> "Stereo XY (Lissajous)"
+                                },
+                                style = MaterialTheme.typography.titleMedium,
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = when (activeEngineMode) {
+                                    VisualizationEngineMode.AURALIS_VISUAL_ENGINE ->
+                                        "Cat ${vis.activeVisualizationCategory.code} · ${vis.measuredFps} FPS · ${uiState.playback.currentTrack?.title ?: "No Track"}"
+                                    VisualizationEngineMode.CLASSIC_OSCILLOSCOPE -> {
+                                        val shownTb = if (oscTelemetry.effectiveTimebaseMsPerDiv > 0f &&
+                                            kotlin.math.abs(oscTelemetry.effectiveTimebaseMsPerDiv - osc.timebaseMsPerDiv) > 0.1f
+                                        ) oscTelemetry.effectiveTimebaseMsPerDiv else osc.timebaseMsPerDiv
+                                        "${vis.measuredFps} FPS · ${if (oscTelemetry.triggered) "TRIG LOCK" else "AUTO"} · ${String.format("%.1f", shownTb)} ms/div · ${uiState.playback.currentTrack?.title ?: "No Track"}"
+                                    }
+                                    VisualizationEngineMode.STEREO_XY_OSCILLOSCOPE ->
+                                        "${vis.measuredFps} FPS · Phase ${String.format("%+.2f", oscTelemetry.stereoCorrelation)} · ${uiState.playback.currentTrack?.title ?: "No Track"}"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFFB3C2D6),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Row {
+                            if (showEngineControls) {
+                                IconButton(onClick = { showQuickSettings = !showQuickSettings }) {
+                                    Icon(Icons.Outlined.Tune, contentDescription = "Quick settings", tint = Color.White)
                                 }
-                                VisualizationEngineMode.STEREO_XY_OSCILLOSCOPE ->
-                                    "${vis.measuredFps} FPS · Phase ${String.format("%+.2f", oscTelemetry.stereoCorrelation)} · ${uiState.playback.currentTrack?.title ?: "No Track"}"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFFB3C2D6),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                            }
+                            IconButton(onClick = onExitFullScreen) {
+                                Icon(Icons.Outlined.FullscreenExit, contentDescription = "Exit full screen", tint = Color.White)
+                            }
+                        }
                     }
-                    Row {
-                        IconButton(onClick = { showQuickSettings = !showQuickSettings }) {
-                            Icon(Icons.Outlined.Tune, contentDescription = "Quick settings", tint = Color.White)
-                        }
-                        IconButton(onClick = onExitFullScreen) {
-                            Icon(Icons.Outlined.FullscreenExit, contentDescription = "Exit full screen", tint = Color.White)
-                        }
+                } else {
+                    IconButton(
+                        onClick = onExitFullScreen,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(12.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xFF050608).copy(alpha = 0.65f))
+                    ) {
+                        Icon(Icons.Outlined.FullscreenExit, contentDescription = "Exit full screen", tint = Color.White)
                     }
                 }
 
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .background(Color(0xFF050608).copy(alpha = 0.78f))
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    if (showQuickSettings) {
-                        PowerampSegmentedTabs(
-                            items = VisualizationEngineMode.entries,
-                            selectedItem = activeEngineMode,
-                            labelFor = { it.shortLabel },
-                            onSelect = onSelectVisualizationMode
-                        )
+                if (showTransportHud || (showQuickSettings && showEngineControls)) {
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .background(Color(0xFF050608).copy(alpha = 0.78f))
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (showQuickSettings && showEngineControls) {
+                            PowerampSegmentedTabs(
+                                items = VisualizationEngineMode.entries,
+                                selectedItem = activeEngineMode,
+                                labelFor = { it.shortLabel },
+                                onSelect = onSelectVisualizationMode
+                            )
 
                         when (activeEngineMode) {
                             VisualizationEngineMode.AURALIS_VISUAL_ENGINE -> {
@@ -810,79 +836,82 @@ private fun FullScreenVisualizerOverlay(
                         }
                     }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (activeEngineMode == VisualizationEngineMode.AURALIS_VISUAL_ENGINE) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                IconButton(onClick = onPreviousVisualization) {
-                                    Icon(Icons.Outlined.SkipPrevious, contentDescription = "Previous Visual", tint = Color.White)
+                    if (showTransportHud) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (activeEngineMode == VisualizationEngineMode.AURALIS_VISUAL_ENGINE) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(onClick = onPreviousVisualization) {
+                                        Icon(Icons.Outlined.SkipPrevious, contentDescription = "Previous Visual", tint = Color.White)
+                                    }
+                                    IconButton(onClick = onNextVisualization) {
+                                        Icon(Icons.Outlined.SkipNext, contentDescription = "Next Visual", tint = Color.White)
+                                    }
                                 }
-                                IconButton(onClick = onNextVisualization) {
-                                    Icon(Icons.Outlined.SkipNext, contentDescription = "Next Visual", tint = Color.White)
+                            } else {
+                                OutlinedButton(
+                                    onClick = {
+                                        val nextMode = if (activeEngineMode == VisualizationEngineMode.CLASSIC_OSCILLOSCOPE) {
+                                            VisualizationEngineMode.STEREO_XY_OSCILLOSCOPE
+                                        } else {
+                                            VisualizationEngineMode.CLASSIC_OSCILLOSCOPE
+                                        }
+                                        onSelectVisualizationMode(nextMode)
+                                    }
+                                ) {
+                                    Text(if (activeEngineMode == VisualizationEngineMode.CLASSIC_OSCILLOSCOPE) "XY" else "X-T")
                                 }
                             }
-                        } else {
+
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                IconButton(
+                                    onClick = onSkipPrevious,
+                                    enabled = uiState.playback.queue.isNotEmpty()
+                                ) {
+                                    Icon(Icons.Outlined.SkipPrevious, contentDescription = "Previous Track", tint = Color.White)
+                                }
+                                IconButton(
+                                    onClick = onTogglePlayPause,
+                                    modifier = Modifier
+                                        .size(46.dp)
+                                        .clip(RoundedCornerShape(23.dp))
+                                        .background(MaterialTheme.colorScheme.primary)
+                                ) {
+                                    Icon(
+                                        imageVector = if (uiState.playback.isPlaying) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
+                                        contentDescription = "Play/Pause",
+                                        tint = MaterialTheme.colorScheme.onPrimary
+                                    )
+                                }
+                                IconButton(
+                                    onClick = onSkipNext,
+                                    enabled = uiState.playback.queue.isNotEmpty()
+                                ) {
+                                    Icon(Icons.Outlined.SkipNext, contentDescription = "Next Track", tint = Color.White)
+                                }
+                            }
+
                             OutlinedButton(
                                 onClick = {
-                                    val nextMode = if (activeEngineMode == VisualizationEngineMode.CLASSIC_OSCILLOSCOPE) {
-                                        VisualizationEngineMode.STEREO_XY_OSCILLOSCOPE
-                                    } else {
+                                    val target = if (activeEngineMode == VisualizationEngineMode.AURALIS_VISUAL_ENGINE) {
                                         VisualizationEngineMode.CLASSIC_OSCILLOSCOPE
+                                    } else {
+                                        VisualizationEngineMode.AURALIS_VISUAL_ENGINE
                                     }
-                                    onSelectVisualizationMode(nextMode)
+                                    onSelectVisualizationMode(target)
                                 }
                             ) {
-                                Text(if (activeEngineMode == VisualizationEngineMode.CLASSIC_OSCILLOSCOPE) "XY" else "X-T")
+                                Text(if (activeEngineMode == VisualizationEngineMode.AURALIS_VISUAL_ENGINE) "Scope" else "Visuals")
                             }
-                        }
-
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            IconButton(
-                                onClick = onSkipPrevious,
-                                enabled = uiState.playback.queue.isNotEmpty()
-                            ) {
-                                Icon(Icons.Outlined.SkipPrevious, contentDescription = "Previous Track", tint = Color.White)
-                            }
-                            IconButton(
-                                onClick = onTogglePlayPause,
-                                modifier = Modifier
-                                    .size(46.dp)
-                                    .clip(RoundedCornerShape(23.dp))
-                                    .background(MaterialTheme.colorScheme.primary)
-                            ) {
-                                Icon(
-                                    imageVector = if (uiState.playback.isPlaying) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
-                                    contentDescription = "Play/Pause",
-                                    tint = MaterialTheme.colorScheme.onPrimary
-                                )
-                            }
-                            IconButton(
-                                onClick = onSkipNext,
-                                enabled = uiState.playback.queue.isNotEmpty()
-                            ) {
-                                Icon(Icons.Outlined.SkipNext, contentDescription = "Next Track", tint = Color.White)
-                            }
-                        }
-
-                        OutlinedButton(
-                            onClick = {
-                                val target = if (activeEngineMode == VisualizationEngineMode.AURALIS_VISUAL_ENGINE) {
-                                    VisualizationEngineMode.CLASSIC_OSCILLOSCOPE
-                                } else {
-                                    VisualizationEngineMode.AURALIS_VISUAL_ENGINE
-                                }
-                                onSelectVisualizationMode(target)
-                            }
-                        ) {
-                            Text(if (activeEngineMode == VisualizationEngineMode.AURALIS_VISUAL_ENGINE) "Scope" else "Visuals")
                         }
                     }
+                }
                 }
             }
         }

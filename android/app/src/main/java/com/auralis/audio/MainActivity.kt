@@ -65,7 +65,8 @@ class MainActivity : ComponentActivity() {
                 themePreference = uiState.settings.themePreference,
                 dynamicAccentEnabled = dynamicEnabled,
                 manualAccentPreset = uiState.settings.manualAccentPreset,
-                extractedAccentPalette = extractedAccent
+                extractedAccentPalette = extractedAccent,
+                uiConfig = uiState.effectiveUiConfig
             ) {
                 AuralisRootScaffold(
                     uiState = uiState,

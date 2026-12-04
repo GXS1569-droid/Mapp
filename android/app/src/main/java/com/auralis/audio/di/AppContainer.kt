@@ -10,6 +10,7 @@ import com.auralis.audio.data.repository.AudioSessionRepository
 import com.auralis.audio.data.repository.MusicLibraryRepository
 import com.auralis.audio.data.repository.PresetRepository
 import com.auralis.audio.data.repository.SettingsRepository
+import com.auralis.audio.data.repository.UiProfileRepository
 import com.auralis.audio.data.repository.VisualPresetRepository
 import com.auralis.audio.dsp.AndroidDspEngine
 import com.auralis.audio.dsp.DspEngine
@@ -77,6 +78,11 @@ class AppContainer(context: Context) {
         visualPresetDao = database.visualPresetDao()
     )
 
+    val uiProfileRepository: UiProfileRepository = UiProfileRepository(
+        uiProfileDao = database.uiProfileDao(),
+        settingsRepository = settingsRepository
+    )
+
     val audioSessionRepository: AudioSessionRepository = AudioSessionRepository(
         playbackController = playbackController,
         dspEngine = dspEngine,
@@ -92,6 +98,8 @@ class AppContainer(context: Context) {
                 .onFailure { Log.e(TAG, "Failed seeding EQ presets", it) }
             runCatching { visualPresetRepository.ensureSeededDefaults() }
                 .onFailure { Log.e(TAG, "Failed seeding visual presets", it) }
+            runCatching { uiProfileRepository.ensureSeededAndRestoreActive() }
+                .onFailure { Log.e(TAG, "Failed seeding/restoring UI profiles", it) }
             runCatching { audioSessionRepository.restorePersistedEqualizer() }
                 .onFailure { Log.e(TAG, "Failed restoring equalizer", it) }
             runCatching { audioSessionRepository.restorePersistedEffects() }

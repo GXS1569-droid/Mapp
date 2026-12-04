@@ -44,6 +44,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.auralis.audio.domain.model.AudioTrack
+import com.auralis.audio.domain.model.UiDesignSystem
+import com.auralis.audio.domain.model.UiEqSliderStyle
+import com.auralis.audio.ui.design.AuralisStyledSurface
+import com.auralis.audio.ui.design.LocalAuralisUiConfig
 import com.auralis.audio.ui.viewmodel.AuralisMainViewModel
 
 object ParametricBandColorPalette {
@@ -62,7 +66,8 @@ object ParametricBandColorPalette {
 }
 
 /**
- * High-density obsidian matte hardware module panel matching Poweramp's rack aesthetic.
+ * Design-system-aware container panel honoring the active [UiConfig] surface opacity, border width,
+ * corner radius, and design architecture (Modern Glass, Minimal Fusion, Neon Flow, Liquid UI).
  */
 @Composable
 fun PowerampHardwarePanel(
@@ -73,13 +78,26 @@ fun PowerampHardwarePanel(
     contentPadding: Dp = 12.dp,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(cornerRadius),
-        color = containerColor,
-        border = BorderStroke(1.dp, borderColor)
-    ) {
-        Column(modifier = Modifier.padding(contentPadding), content = content)
+    val uiConfig = LocalAuralisUiConfig.current
+    val resolvedRadius = if (cornerRadius == 12.dp) uiConfig.componentStyle.cornerRadiusDp.dp else cornerRadius
+    val resolvedPadding = if (contentPadding == 12.dp) uiConfig.componentStyle.cardPaddingDp.dp else contentPadding
+    if (containerColor == MaterialTheme.colorScheme.surface) {
+        AuralisStyledSurface(
+            modifier = modifier,
+            cornerRadiusOverride = resolvedRadius,
+            contentPadding = resolvedPadding,
+            content = content
+        )
+    } else {
+        val bw = uiConfig.componentStyle.borderWidthDp.coerceAtLeast(0f).dp
+        Surface(
+            modifier = modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(resolvedRadius),
+            color = containerColor.copy(alpha = uiConfig.colors.surfaceAlpha),
+            border = if (bw > 0.dp) BorderStroke(bw, borderColor) else null
+        ) {
+            Column(modifier = Modifier.padding(resolvedPadding), content = content)
+        }
     }
 }
 
@@ -93,18 +111,25 @@ fun PowerampMetricBadge(
     highlighted: Boolean = false,
     accentColor: Color = MaterialTheme.colorScheme.primary
 ) {
+    val uiConfig = LocalAuralisUiConfig.current
+    val badgeRadius = when (uiConfig.designSystem) {
+        UiDesignSystem.MINIMAL_FUSION -> 2.dp
+        UiDesignSystem.LIQUID_UI -> 999.dp
+        UiDesignSystem.MODERN_GLASS -> 10.dp
+        UiDesignSystem.NEON_FLOW -> 6.dp
+    }
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(6.dp),
+        shape = RoundedCornerShape(badgeRadius),
         color = if (highlighted) {
-            accentColor.copy(alpha = 0.16f)
+            accentColor.copy(alpha = if (uiConfig.designSystem == UiDesignSystem.NEON_FLOW) 0.22f else 0.16f)
         } else {
-            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.9f)
+            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = uiConfig.colors.surfaceAlpha)
         },
         border = BorderStroke(
-            width = 1.dp,
+            width = uiConfig.componentStyle.borderWidthDp.coerceIn(0.6f, 1.5f).dp,
             color = if (highlighted) {
-                accentColor.copy(alpha = 0.55f)
+                accentColor.copy(alpha = if (uiConfig.designSystem == UiDesignSystem.NEON_FLOW) 0.85f else 0.55f)
             } else {
                 MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
             }
@@ -123,7 +148,7 @@ fun PowerampMetricBadge(
 }
 
 /**
- * Enthusiast-grade segmented tab switcher with crisp obsidian track and glowing active tab.
+ * Enthusiast-grade segmented tab switcher adapting shape and indicator style to the active design system.
  */
 @Composable
 fun <T> PowerampSegmentedTabs(
@@ -133,11 +158,21 @@ fun <T> PowerampSegmentedTabs(
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val uiConfig = LocalAuralisUiConfig.current
+    val outerRadius = when (uiConfig.designSystem) {
+        UiDesignSystem.MINIMAL_FUSION -> 3.dp
+        UiDesignSystem.LIQUID_UI -> 22.dp
+        else -> (uiConfig.componentStyle.cornerRadiusDp * 0.72f).coerceIn(6f, 18f).dp
+    }
+    val innerRadius = (outerRadius.value - 3f).coerceAtLeast(2f).dp
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(10.dp),
-        color = MaterialTheme.colorScheme.background,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f))
+        shape = RoundedCornerShape(outerRadius),
+        color = MaterialTheme.colorScheme.background.copy(alpha = uiConfig.colors.surfaceAlpha),
+        border = BorderStroke(
+            width = uiConfig.componentStyle.borderWidthDp.coerceIn(0.6f, 1.5f).dp,
+            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)
+        )
     ) {
         Row(
             modifier = Modifier
@@ -150,10 +185,15 @@ fun <T> PowerampSegmentedTabs(
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .clip(RoundedCornerShape(7.dp))
+                        .clip(RoundedCornerShape(innerRadius))
                         .background(
-                            if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-                            else Color.Transparent
+                            if (isSelected) {
+                                MaterialTheme.colorScheme.primary.copy(
+                                    alpha = if (uiConfig.designSystem == UiDesignSystem.NEON_FLOW) 0.22f else 0.16f
+                                )
+                            } else {
+                                Color.Transparent
+                            }
                         )
                         .clickable { onSelect(item) }
                         .padding(vertical = 8.dp, horizontal = 4.dp),
@@ -191,6 +231,10 @@ fun PowerampVerticalEqSlider(
     trackHeight: Dp = 196.dp,
     accentColor: Color = MaterialTheme.colorScheme.primary
 ) {
+    val uiConfig = LocalAuralisUiConfig.current
+    val sliderStyle = uiConfig.componentStyle.eqSliderStyle
+    val showNumeric = uiConfig.componentStyle.showNumericEqValues
+
     val currentValue by rememberUpdatedState(value)
     val currentOnChange by rememberUpdatedState(onValueChange)
     val currentEnabled by rememberUpdatedState(enabled)
@@ -210,15 +254,17 @@ fun PowerampVerticalEqSlider(
         modifier = modifier.width(42.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text(
-            text = topLabel,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = if (enabled && kotlin.math.abs(value) > 0.1f) accentColor else MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            textAlign = TextAlign.Center
-        )
-        Spacer(modifier = Modifier.height(6.dp))
+        if (showNumeric) {
+            Text(
+                text = topLabel,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = if (enabled && kotlin.math.abs(value) > 0.1f) accentColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                textAlign = TextAlign.Center
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+        }
         Canvas(
             modifier = Modifier
                 .width(36.dp)
@@ -244,20 +290,27 @@ fun PowerampVerticalEqSlider(
             val padY = 10.dp.toPx()
             val usableH = (size.height - padY * 2f).coerceAtLeast(1f)
             val centerX = size.width / 2f
-            val slotW = 5.dp.toPx()
+            val slotW = when (sliderStyle) {
+                UiEqSliderStyle.MINIMAL_LINE -> 2.dp.toPx()
+                UiEqSliderStyle.LIQUID_CAPSULE -> 8.dp.toPx()
+                UiEqSliderStyle.NEON_BAR -> 5.5.dp.toPx()
+                UiEqSliderStyle.HARDWARE_RAIL -> 5.dp.toPx()
+            }
 
-            // Side hardware scale ticks
-            val tickCount = 6
-            for (i in 0..tickCount) {
-                val ty = padY + usableH * (i / tickCount.toFloat())
-                val isCenter = i == tickCount / 2
-                val tickHalfLen = if (isCenter) 11.dp.toPx() else 7.dp.toPx()
-                drawLine(
-                    color = if (isCenter) zeroTickColor else railOutline.copy(alpha = 0.45f),
-                    start = Offset(centerX - tickHalfLen, ty),
-                    end = Offset(centerX + tickHalfLen, ty),
-                    strokeWidth = if (isCenter) 1.4.dp.toPx() else 1.dp.toPx()
-                )
+            // Side scale ticks (hidden on minimal hairline)
+            if (sliderStyle != UiEqSliderStyle.MINIMAL_LINE) {
+                val tickCount = 6
+                for (i in 0..tickCount) {
+                    val ty = padY + usableH * (i / tickCount.toFloat())
+                    val isCenter = i == tickCount / 2
+                    val tickHalfLen = if (isCenter) 11.dp.toPx() else 7.dp.toPx()
+                    drawLine(
+                        color = if (isCenter) zeroTickColor else railOutline.copy(alpha = 0.45f),
+                        start = Offset(centerX - tickHalfLen, ty),
+                        end = Offset(centerX + tickHalfLen, ty),
+                        strokeWidth = if (isCenter) 1.4.dp.toPx() else 1.dp.toPx()
+                    )
+                }
             }
 
             // Recessed track slot
@@ -274,39 +327,83 @@ fun PowerampVerticalEqSlider(
             val topFillY = minOf(thumbY, zeroY)
             val fillH = kotlin.math.abs(thumbY - zeroY)
             if (fillH > 0.5f) {
+                if (sliderStyle == UiEqSliderStyle.NEON_BAR) {
+                    drawRoundRect(
+                        color = activeFill.copy(alpha = 0.25f),
+                        topLeft = Offset(centerX - slotW, topFillY),
+                        size = Size(slotW * 2f, fillH),
+                        cornerRadius = CornerRadius(slotW, slotW)
+                    )
+                }
                 drawRoundRect(
-                    color = activeFill.copy(alpha = 0.85f),
+                    color = activeFill.copy(alpha = if (sliderStyle == UiEqSliderStyle.NEON_BAR) 0.98f else 0.85f),
                     topLeft = Offset(centerX - slotW / 2f, topFillY),
                     size = Size(slotW, fillH),
                     cornerRadius = CornerRadius(slotW / 2f, slotW / 2f)
                 )
             }
 
-            // Hardware thumb cap
-            val thumbRadius = 8.5.dp.toPx()
-            drawCircle(
-                color = activeFill.copy(alpha = 0.22f),
-                radius = thumbRadius + 3.dp.toPx(),
-                center = Offset(centerX, thumbY)
-            )
-            drawCircle(
-                color = knobSurface,
-                radius = thumbRadius,
-                center = Offset(centerX, thumbY)
-            )
-            drawCircle(
-                color = knobRim,
-                radius = thumbRadius,
-                center = Offset(centerX, thumbY),
-                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.8.dp.toPx())
-            )
-            drawLine(
-                color = activeFill,
-                start = Offset(centerX - 4.dp.toPx(), thumbY),
-                end = Offset(centerX + 4.dp.toPx(), thumbY),
-                strokeWidth = 1.6.dp.toPx(),
-                cap = StrokeCap.Round
-            )
+            // Thumb cap style
+            when (sliderStyle) {
+                UiEqSliderStyle.MINIMAL_LINE -> {
+                    drawLine(
+                        color = activeFill,
+                        start = Offset(centerX - 8.dp.toPx(), thumbY),
+                        end = Offset(centerX + 8.dp.toPx(), thumbY),
+                        strokeWidth = 2.4.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                }
+                UiEqSliderStyle.LIQUID_CAPSULE -> {
+                    val pillW = 18.dp.toPx()
+                    val pillH = 12.dp.toPx()
+                    drawRoundRect(
+                        color = activeFill.copy(alpha = 0.26f),
+                        topLeft = Offset(centerX - pillW / 2f - 2.dp.toPx(), thumbY - pillH / 2f - 2.dp.toPx()),
+                        size = Size(pillW + 4.dp.toPx(), pillH + 4.dp.toPx()),
+                        cornerRadius = CornerRadius(pillH, pillH)
+                    )
+                    drawRoundRect(
+                        color = knobSurface,
+                        topLeft = Offset(centerX - pillW / 2f, thumbY - pillH / 2f),
+                        size = Size(pillW, pillH),
+                        cornerRadius = CornerRadius(pillH / 2f, pillH / 2f)
+                    )
+                    drawRoundRect(
+                        color = activeFill,
+                        topLeft = Offset(centerX - pillW / 2f, thumbY - pillH / 2f),
+                        size = Size(pillW, pillH),
+                        cornerRadius = CornerRadius(pillH / 2f, pillH / 2f),
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.6.dp.toPx())
+                    )
+                }
+                UiEqSliderStyle.NEON_BAR, UiEqSliderStyle.HARDWARE_RAIL -> {
+                    val thumbRadius = 8.5.dp.toPx()
+                    drawCircle(
+                        color = activeFill.copy(alpha = if (sliderStyle == UiEqSliderStyle.NEON_BAR) 0.34f else 0.22f),
+                        radius = thumbRadius + 3.dp.toPx(),
+                        center = Offset(centerX, thumbY)
+                    )
+                    drawCircle(
+                        color = knobSurface,
+                        radius = thumbRadius,
+                        center = Offset(centerX, thumbY)
+                    )
+                    drawCircle(
+                        color = knobRim,
+                        radius = thumbRadius,
+                        center = Offset(centerX, thumbY),
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.8.dp.toPx())
+                    )
+                    drawLine(
+                        color = activeFill,
+                        start = Offset(centerX - 4.dp.toPx(), thumbY),
+                        end = Offset(centerX + 4.dp.toPx(), thumbY),
+                        strokeWidth = 1.6.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                }
+            }
         }
         Spacer(modifier = Modifier.height(6.dp))
         Text(

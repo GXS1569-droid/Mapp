@@ -31,7 +31,9 @@ import androidx.compose.ui.unit.dp
 import com.auralis.audio.domain.model.EqChannelAssignment
 import com.auralis.audio.domain.model.EqualizerState
 import com.auralis.audio.domain.model.EqualizerTopology
+import com.auralis.audio.domain.model.UiKnobStyle
 import com.auralis.audio.dsp.EqResponseAnalyzer
+import com.auralis.audio.ui.design.LocalAuralisUiConfig
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -55,12 +57,19 @@ fun RotaryKnob(
     logarithmic: Boolean = false,
     accentColor: Color = MaterialTheme.colorScheme.primary
 ) {
+    val uiConfig = LocalAuralisUiConfig.current
+    val knobStyle = uiConfig.componentStyle.knobStyle
     val currentValue by rememberUpdatedState(value)
     val currentOnChange by rememberUpdatedState(onValueChange)
 
     val trackColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
-    val dialSurfaceColor = MaterialTheme.colorScheme.surfaceVariant
-    val centerMarkerColor = MaterialTheme.colorScheme.onSurface
+    val dialSurfaceColor = when (knobStyle) {
+        UiKnobStyle.GLASS -> MaterialTheme.colorScheme.surface.copy(alpha = 0.65f)
+        UiKnobStyle.MINIMAL -> MaterialTheme.colorScheme.background
+        UiKnobStyle.LIQUID -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.88f)
+        else -> MaterialTheme.colorScheme.surfaceVariant
+    }
+    val centerMarkerColor = if (knobStyle == UiKnobStyle.NEON_GLOW) accentColor else MaterialTheme.colorScheme.onSurface
 
     val normalized = valueToNormalized(value, valueRange, logarithmic)
 
@@ -86,8 +95,12 @@ fun RotaryKnob(
                     }
                 }
         ) {
-            val strokePx = 4.dp.toPx()
-            val tickMargin = 4.dp.toPx()
+            val strokePx = when (knobStyle) {
+                UiKnobStyle.MINIMAL -> 2.2.dp.toPx()
+                UiKnobStyle.LIQUID -> 5.5.dp.toPx()
+                else -> 4.dp.toPx()
+            }
+            val tickMargin = if (knobStyle == UiKnobStyle.MINIMAL) 2.dp.toPx() else 4.dp.toPx()
             val arcSize = Size(
                 this.size.width - (strokePx + tickMargin) * 2f,
                 this.size.height - (strokePx + tickMargin) * 2f
@@ -97,25 +110,27 @@ fun RotaryKnob(
             val totalSweep = 270f
             val center = Offset(this.size.width / 2f, this.size.height / 2f)
 
-            // Outer radial scale ticks
-            val outerR = this.size.minDimension / 2f
-            val tickInnerR = outerR - 3.dp.toPx()
-            for (t in 0..10) {
-                val deg = startAngle + totalSweep * (t / 10f)
-                val rad = deg * PI / 180.0
-                drawLine(
-                    color = trackColor.copy(alpha = if (t == 0 || t == 5 || t == 10) 0.85f else 0.45f),
-                    start = Offset(
-                        center.x + (tickInnerR * cos(rad)).toFloat(),
-                        center.y + (tickInnerR * sin(rad)).toFloat()
-                    ),
-                    end = Offset(
-                        center.x + (outerR * cos(rad)).toFloat(),
-                        center.y + (outerR * sin(rad)).toFloat()
-                    ),
-                    strokeWidth = if (t == 0 || t == 5 || t == 10) 1.5.dp.toPx() else 1.dp.toPx(),
-                    cap = StrokeCap.Round
-                )
+            // Outer radial scale ticks (omitted in Minimal style)
+            if (knobStyle != UiKnobStyle.MINIMAL) {
+                val outerR = this.size.minDimension / 2f
+                val tickInnerR = outerR - 3.dp.toPx()
+                for (t in 0..10) {
+                    val deg = startAngle + totalSweep * (t / 10f)
+                    val rad = deg * PI / 180.0
+                    drawLine(
+                        color = trackColor.copy(alpha = if (t == 0 || t == 5 || t == 10) 0.85f else 0.45f),
+                        start = Offset(
+                            center.x + (tickInnerR * cos(rad)).toFloat(),
+                            center.y + (tickInnerR * sin(rad)).toFloat()
+                        ),
+                        end = Offset(
+                            center.x + (outerR * cos(rad)).toFloat(),
+                            center.y + (outerR * sin(rad)).toFloat()
+                        ),
+                        strokeWidth = if (t == 0 || t == 5 || t == 10) 1.5.dp.toPx() else 1.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                }
             }
 
             // Background arc
@@ -131,32 +146,41 @@ fun RotaryKnob(
 
             // Active value arc (bipolar if range spans negative and positive)
             val isBipolar = valueRange.start < 0f && valueRange.endInclusive > 0f
-            if (isBipolar) {
+            val arcStart = if (isBipolar) {
                 val zeroNorm = valueToNormalized(0f, valueRange, false)
-                val zeroAngle = startAngle + totalSweep * zeroNorm
-                val sweep = (normalized - zeroNorm) * totalSweep
-                drawArc(
-                    color = accentColor,
-                    startAngle = zeroAngle,
-                    sweepAngle = sweep,
-                    useCenter = false,
-                    topLeft = topLeft,
-                    size = arcSize,
-                    style = Stroke(width = strokePx, cap = StrokeCap.Round)
-                )
+                startAngle + totalSweep * zeroNorm
             } else {
-                drawArc(
-                    color = accentColor,
-                    startAngle = startAngle,
-                    sweepAngle = totalSweep * normalized,
-                    useCenter = false,
-                    topLeft = topLeft,
-                    size = arcSize,
-                    style = Stroke(width = strokePx, cap = StrokeCap.Round)
-                )
+                startAngle
+            }
+            val arcSweep = if (isBipolar) {
+                val zeroNorm = valueToNormalized(0f, valueRange, false)
+                (normalized - zeroNorm) * totalSweep
+            } else {
+                totalSweep * normalized
             }
 
-            // Inner anodized metallic dial body
+            if (knobStyle == UiKnobStyle.NEON_GLOW) {
+                drawArc(
+                    color = accentColor.copy(alpha = 0.28f),
+                    startAngle = arcStart,
+                    sweepAngle = arcSweep,
+                    useCenter = false,
+                    topLeft = topLeft,
+                    size = arcSize,
+                    style = Stroke(width = strokePx * 2.1f, cap = StrokeCap.Round)
+                )
+            }
+            drawArc(
+                color = accentColor,
+                startAngle = arcStart,
+                sweepAngle = arcSweep,
+                useCenter = false,
+                topLeft = topLeft,
+                size = arcSize,
+                style = Stroke(width = strokePx, cap = StrokeCap.Round)
+            )
+
+            // Inner dial body
             val innerRadius = (this.size.minDimension / 2f) - tickMargin - strokePx * 2.1f
             drawCircle(
                 color = dialSurfaceColor,
@@ -164,7 +188,11 @@ fun RotaryKnob(
                 center = center
             )
             drawCircle(
-                color = trackColor.copy(alpha = 0.7f),
+                color = when (knobStyle) {
+                    UiKnobStyle.GLASS -> Color.White.copy(alpha = 0.22f)
+                    UiKnobStyle.NEON_GLOW -> accentColor.copy(alpha = 0.45f)
+                    else -> trackColor.copy(alpha = 0.7f)
+                },
                 radius = innerRadius,
                 center = center,
                 style = Stroke(width = 1.dp.toPx())

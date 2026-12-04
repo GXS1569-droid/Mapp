@@ -12,6 +12,7 @@ import com.auralis.audio.data.repository.LibraryState
 import com.auralis.audio.data.repository.MusicLibraryRepository
 import com.auralis.audio.data.repository.PresetRepository
 import com.auralis.audio.data.repository.SettingsRepository
+import com.auralis.audio.data.repository.UiProfileRepository
 import com.auralis.audio.di.AppContainer
 import com.auralis.audio.domain.model.AccentColorPreset
 import com.auralis.audio.domain.model.AppSettings
@@ -21,6 +22,7 @@ import com.auralis.audio.domain.model.AudioOutputRouting
 import com.auralis.audio.domain.model.AudioPreset
 import com.auralis.audio.domain.model.AudioTrack
 import com.auralis.audio.domain.model.ControlMode
+import com.auralis.audio.domain.model.CustomizableScreenId
 import com.auralis.audio.domain.model.EffectPreset
 import com.auralis.audio.domain.model.EqChannelAssignment
 import com.auralis.audio.domain.model.EqualizerState
@@ -34,6 +36,10 @@ import com.auralis.audio.domain.model.PlaybackState
 import com.auralis.audio.domain.model.RepeatMode
 import com.auralis.audio.domain.model.ReverbPreset
 import com.auralis.audio.domain.model.ThemePreference
+import com.auralis.audio.domain.model.UiConfig
+import com.auralis.audio.domain.model.UiDesignSystem
+import com.auralis.audio.domain.model.UiDesignSystemDefaults
+import com.auralis.audio.domain.model.UiProfile
 import com.auralis.audio.domain.model.VisualPreset
 import com.auralis.audio.domain.model.VisualizationCategory
 import com.auralis.audio.domain.model.VisualizationConfig
@@ -69,6 +75,18 @@ data class OnlineArtworkSearchUiState(
     val errorMessage: String? = null
 )
 
+data class UiStudioState(
+    val isEditing: Boolean = false,
+    val draftConfig: UiConfig = UiDesignSystemDefaults.presetFor(UiDesignSystem.MODERN_GLASS),
+    val livePreviewAcrossApp: Boolean = false,
+    val canUndo: Boolean = false,
+    val canRedo: Boolean = false,
+    val hasUnsavedChanges: Boolean = false,
+    val selectedScreen: CustomizableScreenId = CustomizableScreenId.NOW_PLAYING,
+    val statusMessage: String? = null,
+    val errorMessage: String? = null
+)
+
 data class AuralisUiState(
     val settings: AppSettings = AppSettings(),
     val playback: PlaybackState = PlaybackState(),
@@ -82,8 +100,19 @@ data class AuralisUiState(
     val effectPresets: List<EffectPreset> = emptyList(),
     val eqDiagnostics: AuralisEqAudioProcessor.EqDiagnostics = AuralisEqAudioProcessor.EqDiagnostics(),
     val effectsDiagnostics: AuralisEffectsAudioProcessor.EffectsDiagnostics = AuralisEffectsAudioProcessor.EffectsDiagnostics(),
-    val presetTransferStatus: String? = null
-)
+    val presetTransferStatus: String? = null,
+    val uiProfiles: List<UiProfile> = UiDesignSystemDefaults.builtInProfiles(),
+    val activeUiProfileId: String = UiDesignSystemDefaults.ID_MODERN_GLASS,
+    val activeUiConfig: UiConfig = UiDesignSystemDefaults.presetFor(UiDesignSystem.MODERN_GLASS),
+    val studioState: UiStudioState = UiStudioState()
+) {
+    val effectiveUiConfig: UiConfig
+        get() = if (studioState.isEditing && studioState.livePreviewAcrossApp) {
+            studioState.draftConfig
+        } else {
+            activeUiConfig
+        }
+}
 
 data class SpectrumSnapshot(
     val bands: List<Float> = List(32) { 0f },
@@ -92,14 +121,14 @@ data class SpectrumSnapshot(
 
 /**
  * Shared ViewModel bridging the UI layer to [AudioSessionRepository], [MusicLibraryRepository],
- * [PresetRepository], and [SettingsRepository]. Switching Basic/Advanced/Expert modes or
- * navigating between Player, EQ, Effects, and Visualizer never resets playback or DSP state.
+ * [PresetRepository], [SettingsRepository], and [UiProfileRepository].
  */
 class AuralisMainViewModel(
     private val audioSessionRepository: AudioSessionRepository,
     private val musicLibraryRepository: MusicLibraryRepository,
     private val presetRepository: PresetRepository,
-    private val settingsRepository: SettingsRepository
+    private val settingsRepository: SettingsRepository,
+    private val uiProfileRepository: UiProfileRepository
 ) : ViewModel() {
 
     companion object {
@@ -159,6 +188,10 @@ class AuralisMainViewModel(
         }
     }
 
+    private val _studioState = MutableStateFlow(UiStudioState())
+    private val studioUndoStack = ArrayDeque<UiConfig>()
+    private val studioRedoStack = ArrayDeque<UiConfig>()
+
     private data class CoreAudioTuple(
         val settings: AppSettings,
         val playback: PlaybackState,
@@ -175,6 +208,13 @@ class AuralisMainViewModel(
         val presetTransferStatus: String?,
         val playbackErrorOverride: String?,
         val visualPresets: List<VisualPreset>
+    )
+
+    private data class UiCustomizationTuple(
+        val profiles: List<UiProfile>,
+        val activeProfileId: String,
+        val activeConfig: UiConfig,
+        val studioState: UiStudioState
     )
 
     val uiState: StateFlow<AuralisUiState> = combine(
@@ -206,8 +246,16 @@ class AuralisMainViewModel(
                 playbackErrorOverride = values[5] as String?,
                 visualPresets = values[6] as List<VisualPreset>
             )
+        },
+        combine(
+            uiProfileRepository.profiles,
+            uiProfileRepository.activeProfileId,
+            uiProfileRepository.activeConfig,
+            _studioState
+        ) { profiles, activeProfileId, activeConfig, studioState ->
+            UiCustomizationTuple(profiles, activeProfileId, activeConfig, studioState)
         }
-    ) { core, extra ->
+    ) { core, extra, uiCustom ->
         val mergedError = extra.playbackErrorOverride ?: core.playback.errorMessage
         val mergedPlayback = if (mergedError != core.playback.errorMessage) {
             core.playback.copy(isPlaying = false, errorMessage = mergedError)
@@ -227,7 +275,11 @@ class AuralisMainViewModel(
             effectPresets = extra.effectPresets,
             eqDiagnostics = audioSessionRepository.eqDiagnostics,
             effectsDiagnostics = audioSessionRepository.effectsDiagnostics,
-            presetTransferStatus = extra.presetTransferStatus
+            presetTransferStatus = extra.presetTransferStatus,
+            uiProfiles = uiCustom.profiles,
+            activeUiProfileId = uiCustom.activeProfileId,
+            activeUiConfig = uiCustom.activeConfig,
+            studioState = uiCustom.studioState
         )
     }.stateIn(
         scope = viewModelScope,
@@ -872,6 +924,309 @@ class AuralisMainViewModel(
         }
     }
 
+    // Auralis UI Studio & Design System actions
+    fun beginUiStudioEdit() {
+        val currentActive = uiProfileRepository.activeConfig.value.sanitized()
+        if (!_studioState.value.isEditing) {
+            studioUndoStack.clear()
+            studioRedoStack.clear()
+            _studioState.update {
+                it.copy(
+                    isEditing = true,
+                    draftConfig = currentActive,
+                    canUndo = false,
+                    canRedo = false,
+                    hasUnsavedChanges = false,
+                    statusMessage = null,
+                    errorMessage = null
+                )
+            }
+        }
+    }
+
+    fun selectStudioScreen(screen: CustomizableScreenId) {
+        _studioState.update { it.copy(selectedScreen = screen) }
+    }
+
+    fun setStudioLivePreviewAcrossApp(enabled: Boolean) {
+        _studioState.update { it.copy(livePreviewAcrossApp = enabled) }
+    }
+
+    fun updateStudioDraft(transform: (UiConfig) -> UiConfig) {
+        val state = _studioState.value
+        val base = if (state.isEditing) state.draftConfig else uiProfileRepository.activeConfig.value
+        val next = transform(base).sanitized()
+        if (next == base) return
+        if (studioUndoStack.size >= 30) {
+            studioUndoStack.removeFirst()
+        }
+        studioUndoStack.addLast(base)
+        studioRedoStack.clear()
+        val active = uiProfileRepository.activeConfig.value
+        _studioState.update {
+            it.copy(
+                isEditing = true,
+                draftConfig = next,
+                canUndo = studioUndoStack.isNotEmpty(),
+                canRedo = false,
+                hasUnsavedChanges = next != active,
+                statusMessage = null,
+                errorMessage = null
+            )
+        }
+    }
+
+    fun undoStudioDraft() {
+        if (studioUndoStack.isEmpty()) return
+        val previous = studioUndoStack.removeLast()
+        val current = _studioState.value.draftConfig
+        studioRedoStack.addLast(current)
+        val active = uiProfileRepository.activeConfig.value
+        _studioState.update {
+            it.copy(
+                isEditing = true,
+                draftConfig = previous,
+                canUndo = studioUndoStack.isNotEmpty(),
+                canRedo = studioRedoStack.isNotEmpty(),
+                hasUnsavedChanges = previous != active
+            )
+        }
+    }
+
+    fun redoStudioDraft() {
+        if (studioRedoStack.isEmpty()) return
+        val next = studioRedoStack.removeLast()
+        val current = _studioState.value.draftConfig
+        studioUndoStack.addLast(current)
+        val active = uiProfileRepository.activeConfig.value
+        _studioState.update {
+            it.copy(
+                isEditing = true,
+                draftConfig = next,
+                canUndo = studioUndoStack.isNotEmpty(),
+                canRedo = studioRedoStack.isNotEmpty(),
+                hasUnsavedChanges = next != active
+            )
+        }
+    }
+
+    fun applyStudioDraft() {
+        val draft = _studioState.value.draftConfig.sanitized()
+        launchSafe("applyStudioDraft") {
+            val saved = uiProfileRepository.applyCustomConfig(draft)
+            studioUndoStack.clear()
+            studioRedoStack.clear()
+            _studioState.update {
+                it.copy(
+                    isEditing = true,
+                    draftConfig = saved.config,
+                    livePreviewAcrossApp = false,
+                    canUndo = false,
+                    canRedo = false,
+                    hasUnsavedChanges = false,
+                    statusMessage = "Applied '${saved.name}'",
+                    errorMessage = null
+                )
+            }
+        }
+    }
+
+    fun saveStudioDraftAsNewProfile(name: String) {
+        val draft = _studioState.value.draftConfig.sanitized()
+        launchSafe("saveStudioDraftAsNewProfile") {
+            val created = uiProfileRepository.createProfile(name, draft)
+            studioUndoStack.clear()
+            studioRedoStack.clear()
+            _studioState.update {
+                it.copy(
+                    isEditing = true,
+                    draftConfig = created.config,
+                    livePreviewAcrossApp = false,
+                    canUndo = false,
+                    canRedo = false,
+                    hasUnsavedChanges = false,
+                    statusMessage = "Saved profile '${created.name}'",
+                    errorMessage = null
+                )
+            }
+        }
+    }
+
+    fun discardStudioDraft() {
+        val active = uiProfileRepository.activeConfig.value.sanitized()
+        studioUndoStack.clear()
+        studioRedoStack.clear()
+        _studioState.update {
+            it.copy(
+                isEditing = false,
+                draftConfig = active,
+                livePreviewAcrossApp = false,
+                canUndo = false,
+                canRedo = false,
+                hasUnsavedChanges = false,
+                statusMessage = "Discarded unsaved changes",
+                errorMessage = null
+            )
+        }
+    }
+
+    fun restoreStudioDefaultsForCurrentSystem() {
+        val system = _studioState.value.draftConfig.designSystem
+        val factory = UiDesignSystemDefaults.presetFor(system)
+        updateStudioDraft { factory }
+        _studioState.update {
+            it.copy(statusMessage = "Loaded factory defaults for ${system.displayName} (tap Apply to save)")
+        }
+    }
+
+    fun switchDesignSystem(system: UiDesignSystem, loadIntoDraftIfEditing: Boolean = true) {
+        launchSafe("switchDesignSystem") {
+            val profile = uiProfileRepository.selectDesignSystem(system)
+            studioUndoStack.clear()
+            studioRedoStack.clear()
+            _studioState.update { current ->
+                current.copy(
+                    draftConfig = if (loadIntoDraftIfEditing || !current.isEditing) profile.config else current.draftConfig,
+                    canUndo = false,
+                    canRedo = false,
+                    hasUnsavedChanges = false,
+                    statusMessage = "Switched to ${system.displayName}",
+                    errorMessage = null
+                )
+            }
+        }
+    }
+
+    fun selectUiProfile(profileId: String) {
+        launchSafe("selectUiProfile") {
+            val profile = uiProfileRepository.selectProfile(profileId) ?: return@launchSafe
+            studioUndoStack.clear()
+            studioRedoStack.clear()
+            _studioState.update {
+                it.copy(
+                    draftConfig = profile.config,
+                    canUndo = false,
+                    canRedo = false,
+                    hasUnsavedChanges = false,
+                    statusMessage = "Active profile: ${profile.name}",
+                    errorMessage = null
+                )
+            }
+        }
+    }
+
+    fun createUiProfile(name: String) {
+        val base = if (_studioState.value.isEditing) {
+            _studioState.value.draftConfig
+        } else {
+            uiProfileRepository.activeConfig.value
+        }
+        launchSafe("createUiProfile") {
+            val created = uiProfileRepository.createProfile(name, base)
+            studioUndoStack.clear()
+            studioRedoStack.clear()
+            _studioState.update {
+                it.copy(
+                    draftConfig = created.config,
+                    canUndo = false,
+                    canRedo = false,
+                    hasUnsavedChanges = false,
+                    statusMessage = "Created profile '${created.name}'",
+                    errorMessage = null
+                )
+            }
+        }
+    }
+
+    fun duplicateUiProfile(profileId: String) {
+        launchSafe("duplicateUiProfile") {
+            val copy = uiProfileRepository.duplicateProfile(profileId) ?: return@launchSafe
+            studioUndoStack.clear()
+            studioRedoStack.clear()
+            _studioState.update {
+                it.copy(
+                    draftConfig = copy.config,
+                    canUndo = false,
+                    canRedo = false,
+                    hasUnsavedChanges = false,
+                    statusMessage = "Duplicated '${copy.name}'",
+                    errorMessage = null
+                )
+            }
+        }
+    }
+
+    fun renameUiProfile(profileId: String, newName: String) {
+        launchSafe("renameUiProfile") {
+            val renamed = uiProfileRepository.renameProfile(profileId, newName) ?: return@launchSafe
+            _studioState.update {
+                it.copy(statusMessage = "Renamed profile to '${renamed.name}'", errorMessage = null)
+            }
+        }
+    }
+
+    fun deleteUiProfile(profileId: String) {
+        launchSafe("deleteUiProfile") {
+            val deleted = uiProfileRepository.deleteProfile(profileId)
+            if (deleted) {
+                val nowActive = uiProfileRepository.activeConfig.value
+                studioUndoStack.clear()
+                studioRedoStack.clear()
+                _studioState.update {
+                    it.copy(
+                        draftConfig = nowActive,
+                        canUndo = false,
+                        canRedo = false,
+                        hasUnsavedChanges = false,
+                        statusMessage = "Deleted custom UI profile",
+                        errorMessage = null
+                    )
+                }
+            }
+        }
+    }
+
+    fun exportUiProfileJson(profileId: String, onExported: (String) -> Unit) {
+        launchSafe("exportUiProfileJson") {
+            val json = uiProfileRepository.exportProfileJson(profileId)
+            if (json != null) {
+                onExported(json)
+            } else {
+                _studioState.update { it.copy(errorMessage = "Could not export UI profile.") }
+            }
+        }
+    }
+
+    fun importUiProfileJson(rawJson: String) {
+        launchSafe("importUiProfileJson") {
+            uiProfileRepository.importProfileJson(rawJson, applyImmediately = true).fold(
+                onSuccess = { imported ->
+                    studioUndoStack.clear()
+                    studioRedoStack.clear()
+                    _studioState.update {
+                        it.copy(
+                            draftConfig = imported.config,
+                            canUndo = false,
+                            canRedo = false,
+                            hasUnsavedChanges = false,
+                            statusMessage = "Imported & applied '${imported.name}'",
+                            errorMessage = null
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    _studioState.update {
+                        it.copy(errorMessage = err.message ?: "Invalid UI profile JSON.")
+                    }
+                }
+            )
+        }
+    }
+
+    fun clearStudioStatus() {
+        _studioState.update { it.copy(statusMessage = null, errorMessage = null) }
+    }
+
     class Factory(private val container: AppContainer) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -880,7 +1235,8 @@ class AuralisMainViewModel(
                     audioSessionRepository = container.audioSessionRepository,
                     musicLibraryRepository = container.musicLibraryRepository,
                     presetRepository = container.presetRepository,
-                    settingsRepository = container.settingsRepository
+                    settingsRepository = container.settingsRepository,
+                    uiProfileRepository = container.uiProfileRepository
                 ) as T
             }
             throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")

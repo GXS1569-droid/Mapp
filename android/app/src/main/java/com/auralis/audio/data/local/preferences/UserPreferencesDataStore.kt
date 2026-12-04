@@ -99,6 +99,18 @@ class UserPreferencesDataStore(private val context: Context) {
         val LAST_POSITION_MS = stringPreferencesKey("last_position_ms")
         val LAST_REPEAT_MODE = stringPreferencesKey("last_repeat_mode")
         val LAST_SHUFFLE_ENABLED = booleanPreferencesKey("last_shuffle_enabled")
+
+        // Auralis UI Studio & Design System keys
+        val ACTIVE_UI_PROFILE_ID = stringPreferencesKey("active_ui_profile_id")
+        val ACTIVE_UI_CONFIG_JSON = stringPreferencesKey("active_ui_config_json")
+    }
+
+    val activeUiProfileIdFlow: Flow<String?> = context.auralisPreferencesDataStore.data.map { prefs ->
+        prefs[Keys.ACTIVE_UI_PROFILE_ID]
+    }
+
+    val activeUiConfigJsonFlow: Flow<String?> = context.auralisPreferencesDataStore.data.map { prefs ->
+        prefs[Keys.ACTIVE_UI_CONFIG_JSON]
     }
 
     val equalizerSnapshotFlow: Flow<String?> = context.auralisPreferencesDataStore.data.map { prefs ->
@@ -318,6 +330,13 @@ class UserPreferencesDataStore(private val context: Context) {
             }
             prefs[Keys.LAST_REPEAT_MODE] = session.repeatMode.name
             prefs[Keys.LAST_SHUFFLE_ENABLED] = session.shuffleEnabled
+        }
+    }
+
+    suspend fun saveActiveUiProfile(profileId: String, configJson: String) {
+        context.auralisPreferencesDataStore.edit { prefs ->
+            prefs[Keys.ACTIVE_UI_PROFILE_ID] = profileId
+            prefs[Keys.ACTIVE_UI_CONFIG_JSON] = configJson
         }
     }
 

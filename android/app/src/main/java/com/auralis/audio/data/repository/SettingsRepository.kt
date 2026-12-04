@@ -113,4 +113,16 @@ class SettingsRepository(
     suspend fun savePlaybackSession(session: com.auralis.audio.data.local.preferences.PersistedPlaybackSession) {
         dataStore.savePlaybackSession(session)
     }
+
+    suspend fun loadActiveUiProfileId(): String? {
+        return dataStore.activeUiProfileIdFlow.firstOrNull()
+    }
+
+    suspend fun loadActiveUiConfigJson(): String? {
+        return dataStore.activeUiConfigJsonFlow.firstOrNull()
+    }
+
+    suspend fun saveActiveUiProfile(profileId: String, configJson: String) {
+        dataStore.saveActiveUiProfile(profileId, configJson)
+    }
 }

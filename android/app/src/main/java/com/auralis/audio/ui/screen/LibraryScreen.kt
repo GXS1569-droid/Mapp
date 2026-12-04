@@ -70,9 +70,11 @@ import androidx.compose.ui.unit.dp
 import com.auralis.audio.artwork.AlbumArtworkManager
 import com.auralis.audio.domain.model.ArtworkAssignmentScope
 import com.auralis.audio.domain.model.AudioTrack
+import com.auralis.audio.domain.model.CustomizableScreenId
 import com.auralis.audio.domain.model.LibrarySortOrder
 import com.auralis.audio.domain.model.LibraryTab
 import com.auralis.audio.domain.model.OnlineArtworkCandidate
+import com.auralis.audio.domain.model.UiComponentId
 import com.auralis.audio.domain.model.UserPlaylist
 import com.auralis.audio.playback.LocalMusicScanner
 import com.auralis.audio.ui.components.AlbumArtworkCover
@@ -82,6 +84,8 @@ import com.auralis.audio.ui.components.PowerampHardwarePanel
 import com.auralis.audio.ui.components.PowerampMetricBadge
 import com.auralis.audio.ui.components.formatTrackDurationMs
 import com.auralis.audio.ui.components.rememberTrackArtwork
+import com.auralis.audio.ui.design.AuralisSectionSlotWrapper
+import com.auralis.audio.ui.design.LocalAuralisUiConfig
 import com.auralis.audio.ui.viewmodel.AuralisUiState
 
 enum class LibraryBrowseSection(val title: String, val mappedTab: LibraryTab) {
@@ -144,6 +148,11 @@ fun LibraryScreen(
     val library = uiState.library
     val playback = uiState.playback
     val currentTrack = playback.currentTrack
+    val uiConfig = LocalAuralisUiConfig.current
+    val libLayout = uiConfig.layoutFor(CustomizableScreenId.LIBRARY)
+    val cardRadius = uiConfig.componentStyle.cornerRadiusDp.coerceIn(6f, 20f).dp
+    val surfaceAlpha = uiConfig.colors.surfaceAlpha
+    val chipRadius = (uiConfig.componentStyle.cornerRadiusDp * 0.58f).coerceIn(4f, 14f).dp
 
     var drillKind by rememberSaveable(section) { mutableStateOf("") }
     var drillKey by rememberSaveable(section) { mutableStateOf("") }
@@ -246,140 +255,152 @@ fun LibraryScreen(
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(if (uiConfig.componentStyle.compactDensity) 6.dp else 8.dp)
     ) {
-        // Horizontal Poweramp Category Switcher Strip
-        item(key = "library_category_strip") {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                LibraryBrowseSection.entries.forEach { cat ->
-                    val selected = cat == section && activeDrill is LibraryDrillFilter.None
-                    Surface(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable {
-                                setDrillFilter(LibraryDrillFilter.None)
-                                onSwitchLibrarySection(cat)
-                            },
-                        shape = RoundedCornerShape(8.dp),
-                        color = if (selected) {
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-                        } else {
-                            MaterialTheme.colorScheme.surface
-                        },
-                        border = BorderStroke(
-                            1.dp,
-                            if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
-                            else MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
-                        )
-                    ) {
-                        Text(
-                            text = cat.title,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp)
-                        )
-                    }
-                }
-            }
-        }
-
-        // Compact Search, Scan & Sort Hardware Panel
-        item(key = "library_toolbar") {
-            PowerampHardwarePanel(contentPadding = 10.dp) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OutlinedTextField(
-                        value = library.searchQuery,
-                        onValueChange = onUpdateSearchQuery,
-                        placeholder = { Text("Filter ${section.title.lowercase()}...") },
-                        leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                        trailingIcon = {
-                            if (library.searchQuery.isNotEmpty()) {
-                                IconButton(onClick = { onUpdateSearchQuery("") }) {
-                                    Icon(Icons.Outlined.Clear, contentDescription = "Clear search")
+        val showQuickActions = libLayout.isVisible(UiComponentId.LIB_QUICK_ACTIONS)
+        libLayout.slots.forEach { slot ->
+            when (slot.componentId) {
+                UiComponentId.LIB_CATEGORY_TABS -> if (slot.visible) {
+                    item(key = "library_category_strip") {
+                        AuralisSectionSlotWrapper(slot = slot) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                LibraryBrowseSection.entries.forEach { cat ->
+                                    val selected = cat == section && activeDrill is LibraryDrillFilter.None
+                                    Surface(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(chipRadius))
+                                            .clickable {
+                                                setDrillFilter(LibraryDrillFilter.None)
+                                                onSwitchLibrarySection(cat)
+                                            },
+                                        shape = RoundedCornerShape(chipRadius),
+                                        color = if (selected) {
+                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                                        } else {
+                                            MaterialTheme.colorScheme.surface.copy(alpha = surfaceAlpha)
+                                        },
+                                        border = BorderStroke(
+                                            1.dp,
+                                            if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
+                                            else MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
+                                        )
+                                    ) {
+                                        Text(
+                                            text = cat.title,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp)
+                                        )
+                                    }
                                 }
                             }
-                        },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                    IconButton(
-                        onClick = {
-                            if (LocalMusicScanner.hasAudioPermission(context)) {
-                                onScanDeviceMusic()
-                            } else {
-                                permissionLauncher.launch(LocalMusicScanner.requiredAudioPermission())
+                        }
+                    }
+                }
+
+                UiComponentId.LIB_SEARCH_AND_SORT -> if (slot.visible) {
+                    item(key = "library_toolbar") {
+                        AuralisSectionSlotWrapper(slot = slot) {
+                            PowerampHardwarePanel(contentPadding = 10.dp) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    OutlinedTextField(
+                                        value = library.searchQuery,
+                                        onValueChange = onUpdateSearchQuery,
+                                        placeholder = { Text("Filter ${section.title.lowercase()}...") },
+                                        leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                                        trailingIcon = {
+                                            if (library.searchQuery.isNotEmpty()) {
+                                                IconButton(onClick = { onUpdateSearchQuery("") }) {
+                                                    Icon(Icons.Outlined.Clear, contentDescription = "Clear search")
+                                                }
+                                            }
+                                        },
+                                        singleLine = true,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    IconButton(
+                                        onClick = {
+                                            if (LocalMusicScanner.hasAudioPermission(context)) {
+                                                onScanDeviceMusic()
+                                            } else {
+                                                permissionLauncher.launch(LocalMusicScanner.requiredAudioPermission())
+                                            }
+                                        },
+                                        enabled = !library.isScanning
+                                    ) {
+                                        if (library.isScanning) {
+                                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                        } else {
+                                            Icon(Icons.Outlined.Refresh, contentDescription = "Scan device music", tint = MaterialTheme.colorScheme.primary)
+                                        }
+                                    }
+                                    IconButton(onClick = { audioPicker.launch(arrayOf("audio/*")) }) {
+                                        Icon(Icons.Outlined.FolderOpen, contentDescription = "Open audio files (SAF)")
+                                    }
+                                }
+
+                                library.lastScanMessage?.let { msg ->
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Text(
+                                        text = msg,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+
+                                if (section == LibraryBrowseSection.SONGS ||
+                                    section == LibraryBrowseSection.FAVORITES ||
+                                    activeDrill !is LibraryDrillFilter.None
+                                ) {
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "SORT",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        LibrarySortOrder.entries.forEach { order ->
+                                            FilterChip(
+                                                selected = library.sortOrder == order,
+                                                onClick = { onSelectSortOrder(order) },
+                                                label = { Text(order.label, maxLines = 1) }
+                                            )
+                                        }
+                                    }
+                                }
                             }
-                        },
-                        enabled = !library.isScanning
-                    ) {
-                        if (library.isScanning) {
-                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                        } else {
-                            Icon(Icons.Outlined.Refresh, contentDescription = "Scan device music", tint = MaterialTheme.colorScheme.primary)
-                        }
-                    }
-                    IconButton(onClick = { audioPicker.launch(arrayOf("audio/*")) }) {
-                        Icon(Icons.Outlined.FolderOpen, contentDescription = "Open audio files (SAF)")
-                    }
-                }
-
-                library.lastScanMessage?.let { msg ->
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = msg,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-
-                if (section == LibraryBrowseSection.SONGS ||
-                    section == LibraryBrowseSection.FAVORITES ||
-                    activeDrill !is LibraryDrillFilter.None
-                ) {
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "SORT",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        LibrarySortOrder.entries.forEach { order ->
-                            FilterChip(
-                                selected = library.sortOrder == order,
-                                onClick = { onSelectSortOrder(order) },
-                                label = { Text(order.label, maxLines = 1) }
-                            )
                         }
                     }
                 }
-            }
-        }
 
-        if (activeDrill !is LibraryDrillFilter.None) {
-            val activeLabel = when (activeDrill) {
-                is LibraryDrillFilter.ByAlbum -> activeDrill.label
-                is LibraryDrillFilter.ByArtist -> activeDrill.label
-                is LibraryDrillFilter.ByGenre -> activeDrill.label
-                is LibraryDrillFilter.ByFolder -> activeDrill.label
-                is LibraryDrillFilter.ByPlaylist -> activeDrill.label
-                LibraryDrillFilter.None -> ""
-            }
+                UiComponentId.LIB_QUICK_ACTIONS -> Unit
+
+                UiComponentId.LIB_CONTENT_LIST -> if (slot.visible) {
+                    if (activeDrill !is LibraryDrillFilter.None) {
+                        val activeLabel = when (activeDrill) {
+                            is LibraryDrillFilter.ByAlbum -> activeDrill.label
+                            is LibraryDrillFilter.ByArtist -> activeDrill.label
+                            is LibraryDrillFilter.ByGenre -> activeDrill.label
+                            is LibraryDrillFilter.ByFolder -> activeDrill.label
+                            is LibraryDrillFilter.ByPlaylist -> activeDrill.label
+                            LibraryDrillFilter.None -> ""
+                        }
 
             item(key = "drill_header") {
                 PowerampHardwarePanel(contentPadding = 10.dp) {
@@ -493,39 +514,41 @@ fun LibraryScreen(
                         else -> library.filteredSortedTracks
                     }
 
-                    item(key = "songs_summary") {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 4.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            PowerampMetricBadge(
-                                text = "${baseList.size} ${section.title.uppercase()}",
-                                highlighted = baseList.isNotEmpty()
-                            )
-                            if (baseList.isNotEmpty()) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    OutlinedButton(
-                                        onClick = {
-                                            onShuffleTracks(baseList)
-                                            onOpenNowPlaying()
+                    if (showQuickActions) {
+                        item(key = "songs_summary") {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                PowerampMetricBadge(
+                                    text = "${baseList.size} ${section.title.uppercase()}",
+                                    highlighted = baseList.isNotEmpty()
+                                )
+                                if (baseList.isNotEmpty()) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                onShuffleTracks(baseList)
+                                                onOpenNowPlaying()
+                                            }
+                                        ) {
+                                            Icon(Icons.Outlined.Shuffle, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text("Shuffle", maxLines = 1)
                                         }
-                                    ) {
-                                        Icon(Icons.Outlined.Shuffle, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text("Shuffle", maxLines = 1)
-                                    }
-                                    Button(
-                                        onClick = {
-                                            onPlayLibraryTracks(baseList, 0)
-                                            onOpenNowPlaying()
+                                        Button(
+                                            onClick = {
+                                                onPlayLibraryTracks(baseList, 0)
+                                                onOpenNowPlaying()
+                                            }
+                                        ) {
+                                            Icon(Icons.Outlined.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text("Play All", maxLines = 1)
                                         }
-                                    ) {
-                                        Icon(Icons.Outlined.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text("Play All", maxLines = 1)
                                     }
                                 }
                             }
@@ -610,8 +633,8 @@ fun LibraryScreen(
                                 maxDimensionPx = 140
                             )
                             Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = if (isCurrent) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surface,
+                                shape = RoundedCornerShape(cardRadius),
+                                color = if (isCurrent) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surface.copy(alpha = surfaceAlpha),
                                 border = BorderStroke(
                                     1.dp,
                                     if (isCurrent) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
@@ -706,8 +729,8 @@ fun LibraryScreen(
                                 maxDimensionPx = 220
                             )
                             Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = MaterialTheme.colorScheme.surface,
+                                shape = RoundedCornerShape(cardRadius),
+                                color = MaterialTheme.colorScheme.surface.copy(alpha = surfaceAlpha),
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.42f))
                             ) {
                                 Row(
@@ -768,8 +791,8 @@ fun LibraryScreen(
                     } else {
                         itemsIndexed(library.artists, key = { idx, artist -> "artist_${idx}_${artist.artistName}" }) { _, artist ->
                             Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = MaterialTheme.colorScheme.surface,
+                                shape = RoundedCornerShape(cardRadius),
+                                color = MaterialTheme.colorScheme.surface.copy(alpha = surfaceAlpha),
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.42f))
                             ) {
                                 Row(
@@ -819,8 +842,8 @@ fun LibraryScreen(
                     } else {
                         itemsIndexed(library.genres, key = { idx, genre -> "genre_${idx}_${genre.genreName}" }) { _, genre ->
                             Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = MaterialTheme.colorScheme.surface,
+                                shape = RoundedCornerShape(cardRadius),
+                                color = MaterialTheme.colorScheme.surface.copy(alpha = surfaceAlpha),
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.42f))
                             ) {
                                 Row(
@@ -870,8 +893,8 @@ fun LibraryScreen(
                     } else {
                         itemsIndexed(library.folders, key = { idx, folder -> "folder_${idx}_${folder.folderPath}_${folder.folderName}" }) { _, folder ->
                             Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = MaterialTheme.colorScheme.surface,
+                                shape = RoundedCornerShape(cardRadius),
+                                color = MaterialTheme.colorScheme.surface.copy(alpha = surfaceAlpha),
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.42f))
                             ) {
                                 Row(
@@ -936,8 +959,8 @@ fun LibraryScreen(
                     } else {
                         itemsIndexed(library.playlists, key = { _, pl -> pl.id }) { _, pl ->
                             Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = MaterialTheme.colorScheme.surface,
+                                shape = RoundedCornerShape(cardRadius),
+                                color = MaterialTheme.colorScheme.surface.copy(alpha = surfaceAlpha),
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.42f))
                             ) {
                                 Row(
@@ -977,6 +1000,10 @@ fun LibraryScreen(
                         }
                     }
                 }
+            }
+        }
+                }
+                else -> Unit
             }
         }
     }
