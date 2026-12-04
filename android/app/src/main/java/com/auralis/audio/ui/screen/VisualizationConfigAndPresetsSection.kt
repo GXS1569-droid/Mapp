@@ -429,7 +429,7 @@ fun VisualizationConfigAndPresetsSection(
                     }
                 }
                 vis.customParameterDefs.forEach { customDef ->
-                    val currentValue = config.getExtraParameter(customDef)
+                    val currentValue = config.getExtraParameter(customDef.key, customDef.defaultValue)
                     Column(modifier = Modifier.fillMaxWidth()) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -449,7 +449,7 @@ fun VisualizationConfigAndPresetsSection(
                         Slider(
                             value = currentValue.coerceIn(customDef.min, customDef.max),
                             onValueChange = { nextVal ->
-                                onUpdateConfig(config.withExtraParameter(customDef, nextVal))
+                                onUpdateConfig(config.withExtraParameter(customDef.key, nextVal, customDef))
                             },
                             valueRange = customDef.min..customDef.max
                         )

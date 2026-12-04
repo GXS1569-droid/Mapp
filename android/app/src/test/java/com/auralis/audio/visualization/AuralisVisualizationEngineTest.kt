@@ -273,8 +273,8 @@ class AuralisVisualizationEngineTest {
         val sanitized = dirtyCfg.sanitizedFor(syntheticDescriptor)
         assertEquals(1.6f, sanitized.speed, 1e-5f)
         assertEquals(0.35f, sanitized.rotation, 1e-5f)
-        assertEquals(90f, sanitized.getExtraParameter(customDefs[0]), 1e-5f)
-        assertEquals(5f, sanitized.getExtraParameter(customDefs[1]), 1e-5f)
+        assertEquals(90f, sanitized.getExtraParameter(customDefs[0].key, customDefs[0].defaultValue), 1e-5f)
+        assertEquals(5f, sanitized.getExtraParameter(customDefs[1].key, customDefs[1].defaultValue), 1e-5f)
         assertFalse(sanitized.extraParameters.containsKey("unknown_key"))
 
         val presetV2 = VisualPreset(
@@ -292,8 +292,8 @@ class AuralisVisualizationEngineTest {
         }
         assertTrue(parsedV2 is VisualPresetValidationResult.Valid)
         val restoredCfg = (parsedV2 as VisualPresetValidationResult.Valid).preset.config
-        assertEquals(90f, restoredCfg.getExtraParameter(customDefs[0]), 1e-3f)
-        assertEquals(5f, restoredCfg.getExtraParameter(customDefs[1]), 1e-3f)
+        assertEquals(90f, restoredCfg.getExtraParameter(customDefs[0].key, customDefs[0].defaultValue), 1e-3f)
+        assertEquals(5f, restoredCfg.getExtraParameter(customDefs[1].key, customDefs[1].defaultValue), 1e-3f)
         assertFalse(restoredCfg.extraParameters.containsKey("unknown_key"))
 
         // Compact serialization preserves extraParameters cleanly
