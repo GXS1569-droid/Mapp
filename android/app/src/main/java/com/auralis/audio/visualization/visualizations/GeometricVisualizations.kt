@@ -1,19 +1,21 @@
 package com.auralis.audio.visualization.visualizations
 
-import android.opengl.GLES30
 import com.auralis.audio.domain.model.AuralisColorPalette
+import com.auralis.audio.domain.model.VisualizationAudioRequirement
 import com.auralis.audio.domain.model.VisualizationCategory
 import com.auralis.audio.domain.model.VisualizationConfig
 import com.auralis.audio.domain.model.VisualizationDescriptor
+import com.auralis.audio.domain.model.VisualizationMainCategory
 import com.auralis.audio.domain.model.VisualizationParameterId
+import com.auralis.audio.domain.model.VisualizationPerfTier
 import com.auralis.audio.domain.model.VisualizationRenderTech
+import com.auralis.audio.domain.model.VisualizationThumbnailMotif
+import com.auralis.audio.domain.model.VisualizationThumbnailSpec
 import com.auralis.audio.visualization.analysis.AuralisAudioAnalysisSnapshot
 import com.auralis.audio.visualization.engine.BaseAuralisVisualization
-import com.auralis.audio.visualization.engine.TouchState
 import com.auralis.audio.visualization.gl.GlRenderToolkit
 import kotlin.math.PI
 import kotlin.math.cos
-import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
@@ -35,6 +37,12 @@ object GeometricVisualizations {
         id = "geom_rotating_structures",
         name = "Rotating Geometric Structures",
         category = VisualizationCategory.E_GEOMETRIC,
+        primaryCategory = VisualizationMainCategory.GEOMETRIC_WORLDS,
+        secondaryCategories = setOf(VisualizationMainCategory.ARCHITECTURE, VisualizationMainCategory.MINIMAL_CLEAN),
+        searchTags = listOf("rotating", "polygons", "nested", "architecture", "shapes"),
+        audioRequirements = setOf(VisualizationAudioRequirement.SPECTRUM_FFT, VisualizationAudioRequirement.BEAT_ONSET),
+        perfTier = VisualizationPerfTier.LIGHT,
+        thumbnailSpec = VisualizationThumbnailSpec(VisualizationThumbnailMotif.GEOMETRIC_POLYGONS, densityHint = 5),
         description = "Nested counter-rotating harmonic polygons expanding smoothly with multi-band audio energy.",
         renderTech = VisualizationRenderTech.OPENGL_ES_GEOMETRY,
         supportedParameters = setOf(
@@ -50,13 +58,19 @@ object GeometricVisualizations {
         id = "geom_reactive_polygons",
         name = "Audio-Reactive Polygons",
         category = VisualizationCategory.E_GEOMETRIC,
+        primaryCategory = VisualizationMainCategory.GEOMETRIC_WORLDS,
+        secondaryCategories = setOf(VisualizationMainCategory.SPECTRUM_FREQUENCY, VisualizationMainCategory.CYBERPUNK),
+        searchTags = listOf("polygons", "morph", "contour", "deform", "rings"),
+        audioRequirements = setOf(VisualizationAudioRequirement.SPECTRUM_FFT),
+        perfTier = VisualizationPerfTier.LIGHT,
+        thumbnailSpec = VisualizationThumbnailSpec(VisualizationThumbnailMotif.GEOMETRIC_POLYGONS, densityHint = 4),
         description = "Deforming frequency-modulated polygon contours flexing around bass and midrange peaks.",
         renderTech = VisualizationRenderTech.OPENGL_ES_GEOMETRY,
         supportedParameters = setOf(
             VisualizationParameterId.SPEED, VisualizationParameterId.SENSITIVITY, VisualizationParameterId.DENSITY,
             VisualizationParameterId.INTENSITY, VisualizationParameterId.SCALE, VisualizationParameterId.ROTATION,
             VisualizationParameterId.THICKNESS, VisualizationParameterId.GLOW, VisualizationParameterId.TRAIL_DECAY,
-            VisualizationParameterId.COLOR_CYCLE_SPEED
+            VisualizationParameterId.FREQUENCY_FOCUS, VisualizationParameterId.COLOR_CYCLE_SPEED
         ),
         defaultConfig = VisualizationConfig(palette = AuralisColorPalette.CYBERPUNK, trailDecay = 0.68f)
     )
@@ -65,6 +79,12 @@ object GeometricVisualizations {
         id = "geom_circular_rings",
         name = "Circular Rings",
         category = VisualizationCategory.E_GEOMETRIC,
+        primaryCategory = VisualizationMainCategory.GEOMETRIC_WORLDS,
+        secondaryCategories = setOf(VisualizationMainCategory.COSMIC_SPACE, VisualizationMainCategory.AUDIO_INSTRUMENTS),
+        searchTags = listOf("gyroscope", "rings", "interlocking", "circular", "hud"),
+        audioRequirements = setOf(VisualizationAudioRequirement.SPECTRUM_FFT),
+        perfTier = VisualizationPerfTier.STANDARD,
+        thumbnailSpec = VisualizationThumbnailSpec(VisualizationThumbnailMotif.GEOMETRIC_RINGS, densityHint = 5, circular = true),
         description = "Segmented interlocking gyroscope rings rotating at harmonic frequency multiples.",
         renderTech = VisualizationRenderTech.OPENGL_ES_GEOMETRY,
         supportedParameters = setOf(
@@ -80,6 +100,12 @@ object GeometricVisualizations {
         id = "geom_concentric_freq",
         name = "Concentric Frequency Rings",
         category = VisualizationCategory.E_GEOMETRIC,
+        primaryCategory = VisualizationMainCategory.GEOMETRIC_WORLDS,
+        secondaryCategories = setOf(VisualizationMainCategory.AUDIO_INSTRUMENTS, VisualizationMainCategory.SPECTRUM_FREQUENCY),
+        searchTags = listOf("concentric", "gauge", "arcs", "frequency", "radial"),
+        audioRequirements = setOf(VisualizationAudioRequirement.SPECTRUM_FFT),
+        perfTier = VisualizationPerfTier.STANDARD,
+        thumbnailSpec = VisualizationThumbnailSpec(VisualizationThumbnailMotif.GEOMETRIC_RINGS, densityHint = 6, circular = true),
         description = "Multi-ring radial gauge mapping sub-bass through treble directly to arc sweep angles.",
         renderTech = VisualizationRenderTech.OPENGL_ES_GEOMETRY,
         supportedParameters = setOf(
@@ -94,12 +120,19 @@ object GeometricVisualizations {
         id = "geom_expanding_beat",
         name = "Expanding Beat Rings",
         category = VisualizationCategory.E_GEOMETRIC,
+        primaryCategory = VisualizationMainCategory.LIGHT_ENERGY,
+        secondaryCategories = setOf(VisualizationMainCategory.GEOMETRIC_WORLDS, VisualizationMainCategory.PARTICLES),
+        searchTags = listOf("shockwave", "rings", "beat", "pulse", "expanding"),
+        audioRequirements = setOf(VisualizationAudioRequirement.BEAT_ONSET, VisualizationAudioRequirement.SPECTRUM_FFT),
+        perfTier = VisualizationPerfTier.STANDARD,
+        thumbnailSpec = VisualizationThumbnailSpec(VisualizationThumbnailMotif.GEOMETRIC_RINGS, densityHint = 4, circular = true),
         description = "Rhythmic beat-triggered shockwave rings radiating across the canvas.",
         renderTech = VisualizationRenderTech.OPENGL_ES_GEOMETRY,
         supportedParameters = setOf(
             VisualizationParameterId.SPEED, VisualizationParameterId.SENSITIVITY, VisualizationParameterId.INTENSITY,
             VisualizationParameterId.SCALE, VisualizationParameterId.THICKNESS, VisualizationParameterId.GLOW,
-            VisualizationParameterId.TRAIL_DECAY, VisualizationParameterId.COLOR_CYCLE_SPEED
+            VisualizationParameterId.TRAIL_DECAY, VisualizationParameterId.FREQUENCY_FOCUS,
+            VisualizationParameterId.COLOR_CYCLE_SPEED
         ),
         defaultConfig = VisualizationConfig(palette = AuralisColorPalette.NEON, trailDecay = 0.78f)
     )
@@ -108,6 +141,12 @@ object GeometricVisualizations {
         id = "geom_symmetrical_patterns",
         name = "Symmetrical Geometric Patterns",
         category = VisualizationCategory.E_GEOMETRIC,
+        primaryCategory = VisualizationMainCategory.KALEIDOSCOPE,
+        secondaryCategories = setOf(VisualizationMainCategory.GEOMETRIC_WORLDS, VisualizationMainCategory.MATHEMATICAL),
+        searchTags = listOf("mandala", "kaleidoscope", "symmetry", "lattice", "touch"),
+        audioRequirements = setOf(VisualizationAudioRequirement.SPECTRUM_FFT, VisualizationAudioRequirement.STEREO_CHANNELS),
+        perfTier = VisualizationPerfTier.STANDARD,
+        thumbnailSpec = VisualizationThumbnailSpec(VisualizationThumbnailMotif.GEOMETRIC_KALEIDOSCOPE, densityHint = 6, circular = true),
         description = "Kaleidoscopic radial mandala lattices shifting symmetry arms with stereo width.",
         renderTech = VisualizationRenderTech.OPENGL_ES_GEOMETRY,
         supportedParameters = setOf(
@@ -123,6 +162,12 @@ object GeometricVisualizations {
         id = "geom_wireframe_structures",
         name = "Reactive Wireframe Structures",
         category = VisualizationCategory.E_GEOMETRIC,
+        primaryCategory = VisualizationMainCategory.ARCHITECTURE,
+        secondaryCategories = setOf(VisualizationMainCategory.GEOMETRIC_WORLDS, VisualizationMainCategory.WORLDS_3D_TUNNELS),
+        searchTags = listOf("wireframe", "polyhedra", "cube", "3d", "architecture"),
+        audioRequirements = setOf(VisualizationAudioRequirement.SPECTRUM_FFT, VisualizationAudioRequirement.BEAT_ONSET),
+        perfTier = VisualizationPerfTier.LIGHT,
+        thumbnailSpec = VisualizationThumbnailSpec(VisualizationThumbnailMotif.GEOMETRIC_POLYGONS, densityHint = 5),
         description = "3D perspective wireframe polyhedra morphing and tumbling in response to beats and bass.",
         renderTech = VisualizationRenderTech.OPENGL_ES_GEOMETRY,
         supportedParameters = setOf(
@@ -138,21 +183,33 @@ object GeometricVisualizations {
         id = "geom_layered_tunnels",
         name = "Layered Geometric Tunnels",
         category = VisualizationCategory.E_GEOMETRIC,
+        primaryCategory = VisualizationMainCategory.WORLDS_3D_TUNNELS,
+        secondaryCategories = setOf(VisualizationMainCategory.GEOMETRIC_WORLDS, VisualizationMainCategory.CYBERPUNK),
+        searchTags = listOf("tunnel", "corridor", "warp", "3d", "hexagon"),
+        audioRequirements = setOf(VisualizationAudioRequirement.SPECTRUM_FFT),
+        perfTier = VisualizationPerfTier.STANDARD,
+        thumbnailSpec = VisualizationThumbnailSpec(VisualizationThumbnailMotif.GEOMETRIC_TUNNEL, densityHint = 5, circular = true),
         description = "Infinite perspective polygon corridor rushing forward with beat-locked rotational twist.",
         renderTech = VisualizationRenderTech.OPENGL_ES_GEOMETRY,
         supportedParameters = setOf(
             VisualizationParameterId.SPEED, VisualizationParameterId.SENSITIVITY, VisualizationParameterId.DENSITY,
             VisualizationParameterId.INTENSITY, VisualizationParameterId.SCALE, VisualizationParameterId.ROTATION,
             VisualizationParameterId.DEPTH_PERSPECTIVE, VisualizationParameterId.THICKNESS, VisualizationParameterId.GLOW,
-            VisualizationParameterId.COLOR_CYCLE_SPEED
+            VisualizationParameterId.TRAIL_DECAY, VisualizationParameterId.COLOR_CYCLE_SPEED
         ),
-        defaultConfig = VisualizationConfig(palette = AuralisColorPalette.CYBERPUNK, depthPerspective = 1.2f)
+        defaultConfig = VisualizationConfig(palette = AuralisColorPalette.CYBERPUNK, depthPerspective = 1.2f, trailDecay = 0.45f)
     )
 
     val FRACTAL_INSPIRED_DESC = VisualizationDescriptor(
         id = "geom_fractal_inspired",
         name = "Fractal-Inspired Geometric Patterns",
         category = VisualizationCategory.E_GEOMETRIC,
+        primaryCategory = VisualizationMainCategory.FRACTALS,
+        secondaryCategories = setOf(VisualizationMainCategory.MATHEMATICAL, VisualizationMainCategory.GEOMETRIC_WORLDS),
+        searchTags = listOf("fractal", "recursive", "triangle", "spiro", "self-similar"),
+        audioRequirements = setOf(VisualizationAudioRequirement.SPECTRUM_FFT),
+        perfTier = VisualizationPerfTier.STANDARD,
+        thumbnailSpec = VisualizationThumbnailSpec(VisualizationThumbnailMotif.GEOMETRIC_FRACTAL, densityHint = 5),
         description = "Recursive self-similar geometric spiro-fractals breathing and twisting with harmonic overtones.",
         renderTech = VisualizationRenderTech.OPENGL_ES_GEOMETRY,
         supportedParameters = setOf(
@@ -210,8 +267,9 @@ private class AudioReactivePolygonsVisualization(descriptor: VisualizationDescri
         val verts = (24 * config.density).roundToInt().coerceIn(8, 64)
         val thick = 0.009f * config.thickness
 
+        val focus = focusedEnergy(audio, config)
         for (ring in 0 until rings) {
-            val baseR = (0.24f + ring * 0.22f) * config.scale
+            val baseR = (0.24f + ring * 0.22f + focus * 0.04f) * config.scale
             val rot = animTimeSec * config.rotation * (if (ring % 2 == 0) 1f else -0.7f)
             var px = 0f; var py = 0f
             var fx = 0f; var fy = 0f
@@ -219,7 +277,7 @@ private class AudioReactivePolygonsVisualization(descriptor: VisualizationDescri
             for (i in 0 until verts) {
                 val u = i.toFloat() / verts.toFloat()
                 val band = ((u * 127f).toInt() + ring * 20) % 128
-                val amp = audio.logBands[band] * config.sensitivity * 0.28f
+                val amp = (audio.logBands[band] * config.sensitivity * 0.24f) + focus * 0.06f
                 val ang = rot + u * 2f * PI.toFloat()
                 val rad = baseR + amp
                 val x = cos(ang) * rad / aspect
@@ -309,24 +367,37 @@ private class ConcentricFrequencyRingsVisualization(descriptor: VisualizationDes
     }
 }
 
-private class ExpandingBeatRingsVisualization(descriptor: VisualizationDescriptor) : BaseAuralisVisualization(descriptor) {
+internal class ExpandingBeatRingsVisualization(descriptor: VisualizationDescriptor) : BaseAuralisVisualization(descriptor) {
     companion object { private const val RING_POOL = 12 }
-    private val radii = FloatArray(RING_POOL) { it * 0.1f }
-    private val alphaPool = FloatArray(RING_POOL) { 0f }
+    internal val radii = FloatArray(RING_POOL) { it * 0.1f }
+    internal val alphaPool = FloatArray(RING_POOL) { 0f }
     private val hueOffset = FloatArray(RING_POOL)
     private var nextIdx = 0
     private var cooldown = 0f
 
-    override fun render(toolkit: GlRenderToolkit, audio: AuralisAudioAnalysisSnapshot, config: VisualizationConfig, globalBrightness: Float) {
-        val dt = 0.016f * config.speed
+    internal fun stepRings(dtSec: Float, audio: AuralisAudioAnalysisSnapshot, config: VisualizationConfig) {
+        val dt = (dtSec * config.speed).coerceIn(0.0005f, 0.25f)
         cooldown -= dt
-        if ((audio.isBeat || audio.beatPulse > 0.72f) && cooldown <= 0f) {
+        val focus = focusedEnergy(audio, config)
+        if ((audio.isBeat || audio.beatPulse > 0.72f || focus > 0.95f) && cooldown <= 0f) {
             radii[nextIdx] = 0.05f
             alphaPool[nextIdx] = 1.0f
             hueOffset[nextIdx] = audio.spectralCentroid
             nextIdx = (nextIdx + 1) % RING_POOL
             cooldown = 0.16f
         }
+
+        val alphaFade = expDecayFactor(0.85f, dt)
+        val expandRate = 0.65f + (audio.bass * 0.28f + focus * 0.24f)
+        for (i in 0 until RING_POOL) {
+            if (alphaPool[i] <= 0.01f) continue
+            radii[i] += dt * expandRate
+            alphaPool[i] *= alphaFade
+        }
+    }
+
+    override fun render(toolkit: GlRenderToolkit, audio: AuralisAudioAnalysisSnapshot, config: VisualizationConfig, globalBrightness: Float) {
+        stepRings(frameDtSec, audio, config)
 
         val geom = toolkit.geometry
         geom.resetBatch()
@@ -335,8 +406,6 @@ private class ExpandingBeatRingsVisualization(descriptor: VisualizationDescripto
 
         for (i in 0 until RING_POOL) {
             if (alphaPool[i] <= 0.01f) continue
-            radii[i] += dt * (0.65f + audio.bass * 0.45f)
-            alphaPool[i] *= (1f - dt * 0.85f)
             val rad = radii[i] * config.scale
             val thick = 0.022f * config.thickness * alphaPool[i]
             sampleColor(hueOffset[i] + radii[i] * 0.5f, config)
@@ -361,6 +430,9 @@ private class SymmetricalGeometricPatternsVisualization(descriptor: Visualizatio
         geom.resetBatch()
         val aspect = toolkit.aspectRatio()
         val thick = 0.007f * config.thickness
+        val cx = touchNdcX * touchPresence * 0.22f
+        val cy = touchNdcY * touchPresence * 0.22f
+        val touchTwist = (touchNdcX - touchNdcY) * touchPresence * 0.85f
 
         for (layer in 0 until depthLayers) {
             val lu = layer.toFloat() / depthLayers
@@ -368,16 +440,17 @@ private class SymmetricalGeometricPatternsVisualization(descriptor: Visualizatio
             val e = audio.logBands[band] * config.sensitivity
             val rInner = (0.12f + lu * 0.45f) * config.scale
             val rOuter = (rInner + 0.16f + e * 0.28f) * config.scale
-            val baseRot = animTimeSec * config.rotation * (if (layer % 2 == 0) 0.7f else -0.7f)
+            val baseRot = animTimeSec * config.rotation * (if (layer % 2 == 0) 0.7f else -0.7f) +
+                touchTwist * (if (layer % 2 == 0) 1f else -1f)
             sampleColor(lu, config)
             val r = rgbTmp[0]; val g = rgbTmp[1]; val b = rgbTmp[2]
 
             for (f in 0 until folds) {
                 val aMid = baseRot + f * (2f * PI.toFloat() / folds)
-                val spread = (PI.toFloat() / folds) * (0.45f + audio.stereoWidth * 0.4f)
-                val xTip = cos(aMid) * rOuter / aspect; val yTip = sin(aMid) * rOuter
-                val xL = cos(aMid - spread) * rInner / aspect; val yL = sin(aMid - spread) * rInner
-                val xR = cos(aMid + spread) * rInner / aspect; val yR = sin(aMid + spread) * rInner
+                val spread = (PI.toFloat() / folds) * (0.45f + audio.stereoWidth * 0.4f + touchPresence * 0.18f)
+                val xTip = cx + cos(aMid) * rOuter / aspect; val yTip = cy + sin(aMid) * rOuter
+                val xL = cx + cos(aMid - spread) * rInner / aspect; val yL = cy + sin(aMid - spread) * rInner
+                val xR = cx + cos(aMid + spread) * rInner / aspect; val yR = cy + sin(aMid + spread) * rInner
                 geom.addThickSegment(xL, yL, xTip, yTip, thick, aspect, r, g, b, 0.90f)
                 geom.addThickSegment(xTip, yTip, xR, yR, thick, aspect, r, g, b, 0.90f)
             }
@@ -474,10 +547,9 @@ private class LayeredGeometricTunnelsVisualization(descriptor: VisualizationDesc
             }
         }
 
-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
-        GLES30.glViewport(0, 0, toolkit.surfaceWidth, toolkit.surfaceHeight)
-        toolkit.clearBackground(config)
+        toolkit.beginTrailPass(decay = (config.trailDecay * 0.45f).coerceIn(0f, 0.65f))
         geom.flushTriangles(additiveBlend = true)
+        toolkit.endTrailAndComposite(config, globalBrightness)
     }
 }
 

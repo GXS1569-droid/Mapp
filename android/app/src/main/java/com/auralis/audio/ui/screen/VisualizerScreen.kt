@@ -24,6 +24,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -195,7 +197,7 @@ fun VisualizerScreen(
                     Text(
                         text = when (activeEngineMode) {
                             VisualizationEngineMode.AURALIS_VISUAL_ENGINE ->
-                                "Cat ${vis.activeVisualizationCategory.code} · ${vis.activeVisualizationName} · ${vis.activeConfig.palette.displayName}"
+                                "${vis.activeMainCategory.shortName} (Cat ${vis.activeVisualizationCategory.code}) · ${vis.activeVisualizationName} · ${vis.activeConfig.palette.displayName}"
                             VisualizationEngineMode.CLASSIC_OSCILLOSCOPE -> {
                                 val trig = if (oscTelemetry.triggered) "TRIG LOCK" else "AUTO"
                                 val shownTb = if (oscTelemetry.effectiveTimebaseMsPerDiv > 0f &&
@@ -264,10 +266,11 @@ fun VisualizerScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "Cat ${vis.activeVisualizationCategory.code}: ${vis.activeVisualizationCategory.displayName}",
+                            text = "${vis.activeMainCategory.displayName} (Cat ${vis.activeVisualizationCategory.code})",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.primary,
-                            maxLines = 1
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     val isFav = vis.activeVisualizationId in vis.favoriteVisualizationIds
@@ -293,18 +296,23 @@ fun VisualizerScreen(
                     }
                 }
 
-                val categoryPeers = remember(vis.availableVisualizations, vis.activeVisualizationCategory) {
-                    vis.availableVisualizations.filter { it.category == vis.activeVisualizationCategory }
+                val categoryPeers = remember(
+                    vis.availableVisualizations,
+                    vis.activeMainCategory,
+                    vis.activeVisualizationCategory
+                ) {
+                    vis.availableVisualizations.filter {
+                        it.belongsToMainCategory(vis.activeMainCategory) ||
+                            it.category == vis.activeVisualizationCategory
+                    }
                 }
                 if (categoryPeers.size > 1) {
                     Spacer(modifier = Modifier.height(8.dp))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
+                    LazyRow(
+                        modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        categoryPeers.forEach { peer ->
+                        items(categoryPeers, key = { it.id }) { peer ->
                             FilterChip(
                                 selected = peer.id == vis.activeVisualizationId,
                                 onClick = { onSelectVisualization(peer.id) },

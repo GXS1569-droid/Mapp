@@ -1,12 +1,16 @@
 package com.auralis.audio.visualization.visualizations
 
-import android.opengl.GLES30
 import com.auralis.audio.domain.model.AuralisColorPalette
+import com.auralis.audio.domain.model.VisualizationAudioRequirement
 import com.auralis.audio.domain.model.VisualizationCategory
 import com.auralis.audio.domain.model.VisualizationConfig
 import com.auralis.audio.domain.model.VisualizationDescriptor
+import com.auralis.audio.domain.model.VisualizationMainCategory
 import com.auralis.audio.domain.model.VisualizationParameterId
+import com.auralis.audio.domain.model.VisualizationPerfTier
 import com.auralis.audio.domain.model.VisualizationRenderTech
+import com.auralis.audio.domain.model.VisualizationThumbnailMotif
+import com.auralis.audio.domain.model.VisualizationThumbnailSpec
 import com.auralis.audio.visualization.analysis.AuralisAudioAnalysisSnapshot
 import com.auralis.audio.visualization.engine.BaseAuralisVisualization
 import com.auralis.audio.visualization.gl.GlRenderToolkit
@@ -31,6 +35,12 @@ object StereoSpatialVisualizations {
         id = "spatial_stereo_energy",
         name = "Stereo Energy Display",
         category = VisualizationCategory.H_STEREO_SPATIAL,
+        primaryCategory = VisualizationMainCategory.AUDIO_INSTRUMENTS,
+        secondaryCategories = setOf(VisualizationMainCategory.SPECTRUM_FREQUENCY, VisualizationMainCategory.MINIMAL_CLEAN),
+        searchTags = listOf("stereo", "left", "right", "rms", "peak", "meter"),
+        audioRequirements = setOf(VisualizationAudioRequirement.STEREO_CHANNELS, VisualizationAudioRequirement.SPECTRUM_FFT),
+        perfTier = VisualizationPerfTier.LIGHT,
+        thumbnailSpec = VisualizationThumbnailSpec(VisualizationThumbnailMotif.SPATIAL_METERS, densityHint = 4),
         description = "Real-time Left vs Right RMS/Peak channel energy columns bridged by a live stereo width ribbon.",
         renderTech = VisualizationRenderTech.OPENGL_ES_GEOMETRY,
         supportedParameters = setOf(
@@ -44,6 +54,12 @@ object StereoSpatialVisualizations {
         id = "spatial_mid_side",
         name = "Mid/Side Visualization",
         category = VisualizationCategory.H_STEREO_SPATIAL,
+        primaryCategory = VisualizationMainCategory.AUDIO_INSTRUMENTS,
+        secondaryCategories = setOf(VisualizationMainCategory.WAVEFORMS, VisualizationMainCategory.MATHEMATICAL),
+        searchTags = listOf("mid", "side", "stereo", "spine", "wings", "phase"),
+        audioRequirements = setOf(VisualizationAudioRequirement.MID_SIDE, VisualizationAudioRequirement.TIME_DOMAIN_WAVEFORM),
+        perfTier = VisualizationPerfTier.LIGHT,
+        thumbnailSpec = VisualizationThumbnailSpec(VisualizationThumbnailMotif.SPATIAL_METERS, densityHint = 5),
         description = "Decomposes audio into a luminous central Mid spine and expanding lateral Side stereo wings.",
         renderTech = VisualizationRenderTech.OPENGL_ES_GEOMETRY,
         supportedParameters = setOf(
@@ -58,6 +74,12 @@ object StereoSpatialVisualizations {
         id = "spatial_correlation",
         name = "Stereo Correlation Display",
         category = VisualizationCategory.H_STEREO_SPATIAL,
+        primaryCategory = VisualizationMainCategory.MATHEMATICAL,
+        secondaryCategories = setOf(VisualizationMainCategory.AUDIO_INSTRUMENTS, VisualizationMainCategory.OSCILLOSCOPES),
+        searchTags = listOf("correlation", "phase", "lissajous", "meter", "stereo"),
+        audioRequirements = setOf(VisualizationAudioRequirement.STEREO_CHANNELS, VisualizationAudioRequirement.TIME_DOMAIN_WAVEFORM),
+        perfTier = VisualizationPerfTier.LIGHT,
+        thumbnailSpec = VisualizationThumbnailSpec(VisualizationThumbnailMotif.SPATIAL_RADAR, densityHint = 4),
         description = "Precision phase-correlation meter (-1.0 anti-phase to +1.0 mono) with live L/R phase Lissajous halo.",
         renderTech = VisualizationRenderTech.OPENGL_ES_GEOMETRY,
         supportedParameters = setOf(
@@ -72,6 +94,12 @@ object StereoSpatialVisualizations {
         id = "spatial_stereo_field",
         name = "Stereo Field Visualization",
         category = VisualizationCategory.H_STEREO_SPATIAL,
+        primaryCategory = VisualizationMainCategory.AUDIO_INSTRUMENTS,
+        secondaryCategories = setOf(VisualizationMainCategory.SPECTRUM_FREQUENCY, VisualizationMainCategory.MATHEMATICAL),
+        searchTags = listOf("azimuth", "radar", "stereo", "polar", "field"),
+        audioRequirements = setOf(VisualizationAudioRequirement.STEREO_CHANNELS, VisualizationAudioRequirement.SPECTRUM_FFT),
+        perfTier = VisualizationPerfTier.STANDARD,
+        thumbnailSpec = VisualizationThumbnailSpec(VisualizationThumbnailMotif.SPATIAL_RADAR, densityHint = 5),
         description = "180-degree polar spatial azimuth radar plotting real-time stereo L/R balance & phase spread.",
         renderTech = VisualizationRenderTech.OPENGL_ES_GEOMETRY,
         supportedParameters = setOf(
@@ -86,6 +114,12 @@ object StereoSpatialVisualizations {
         id = "spatial_orbit",
         name = "Spatial Orbit Visualization",
         category = VisualizationCategory.H_STEREO_SPATIAL,
+        primaryCategory = VisualizationMainCategory.COSMIC_SPACE,
+        secondaryCategories = setOf(VisualizationMainCategory.AUDIO_INSTRUMENTS, VisualizationMainCategory.PARTICLES),
+        searchTags = listOf("orbit", "satellite", "stereo", "constellation", "lr"),
+        audioRequirements = setOf(VisualizationAudioRequirement.STEREO_CHANNELS, VisualizationAudioRequirement.BEAT_ONSET),
+        perfTier = VisualizationPerfTier.LIGHT,
+        thumbnailSpec = VisualizationThumbnailSpec(VisualizationThumbnailMotif.SPATIAL_ORBIT, densityHint = 5, circular = true),
         description = "Twin Left and Right orbital satellites tracing phase-coupled trails around a shared bass core.",
         renderTech = VisualizationRenderTech.OPENGL_ES_GEOMETRY,
         supportedParameters = setOf(
@@ -100,6 +134,12 @@ object StereoSpatialVisualizations {
         id = "spatial_lr_separation",
         name = "Left/Right Frequency Separation",
         category = VisualizationCategory.H_STEREO_SPATIAL,
+        primaryCategory = VisualizationMainCategory.AUDIO_INSTRUMENTS,
+        secondaryCategories = setOf(VisualizationMainCategory.SPECTRUM_FREQUENCY, VisualizationMainCategory.CYBERPUNK),
+        searchTags = listOf("separation", "left", "right", "dual", "wings", "channels"),
+        audioRequirements = setOf(VisualizationAudioRequirement.STEREO_CHANNELS, VisualizationAudioRequirement.SPECTRUM_FFT, VisualizationAudioRequirement.TIME_DOMAIN_WAVEFORM),
+        perfTier = VisualizationPerfTier.LIGHT,
+        thumbnailSpec = VisualizationThumbnailSpec(VisualizationThumbnailMotif.SPECTRUM_MIRRORED, densityHint = 5),
         description = "Dual mirrored Left (upper) and Right (lower) stereo frequency wings highlighting channel separation.",
         renderTech = VisualizationRenderTech.OPENGL_ES_GEOMETRY,
         supportedParameters = setOf(
@@ -246,27 +286,26 @@ private class StereoFieldVisualization(descriptor: VisualizationDescriptor) : Ba
         geom.resetBatch()
         val aspect = toolkit.aspectRatio()
 
-        // 180-degree polar azimuth arcs
+        // 180-degree polar azimuth capsule arcs
         val cy = -0.68f
         sampleColor(0.25f, config)
+        val arcThick = 0.0028f * config.thickness
         for (ring in 1..4) {
             val rad = ring * 0.34f * config.scale.coerceIn(0.6f, 1.2f)
             val segs = 32
             for (s in 0 until segs) {
                 val a0 = s * (PI.toFloat() / segs)
                 val a1 = (s + 1) * (PI.toFloat() / segs)
-                geom.addLine(
+                geom.addCapsuleSegment(
                     cos(a0) * rad / aspect, cy + sin(a0) * rad,
                     cos(a1) * rad / aspect, cy + sin(a1) * rad,
+                    arcThick, aspect,
                     rgbTmp[0] * 0.35f, rgbTmp[1] * 0.35f, rgbTmp[2] * 0.35f, 0.45f
                 )
             }
         }
-        toolkit.beginTrailPass(decay = (config.trailDecay * 0.80f).coerceIn(0f, 0.91f))
-        geom.flushLines(lineWidthPx = 1.6f)
 
         // Plot live L/R spatial energy spokes inside semicircle
-        geom.resetBatch()
         val rays = (32 * config.density).roundToInt().coerceIn(16, 64)
         for (i in 0 until rays) {
             val u = i.toFloat() / (rays - 1) // 0 = Right (+x, 0 deg), 0.5 = Center (90 deg), 1 = Left (-x, 180 deg)
@@ -282,6 +321,7 @@ private class StereoFieldVisualization(descriptor: VisualizationDescriptor) : Ba
             geom.addThickSegment(0f, cy, x1, y1, 0.009f * config.thickness, aspect, rgbTmp[0], rgbTmp[1], rgbTmp[2], 0.92f)
         }
 
+        toolkit.beginTrailPass(decay = (config.trailDecay * 0.80f).coerceIn(0f, 0.91f))
         geom.flushTriangles(additiveBlend = true)
         toolkit.endTrailAndComposite(config, globalBrightness)
     }

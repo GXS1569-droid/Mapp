@@ -129,7 +129,7 @@ class VisualPresetRepository(
         return when (
             val parsed = VisualPresetJsonCodec.fromJson(
                 rawJson = rawJson,
-                isKnownVisualizationId = { VisualizationRegistry.isKnownId(it) }
+                descriptorLookup = { VisualizationRegistry.findDescriptor(it) }
             )
         ) {
             is VisualPresetValidationResult.Invalid -> Result.failure(IllegalArgumentException(parsed.error))

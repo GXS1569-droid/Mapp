@@ -2,6 +2,7 @@ package com.auralis.audio.visualization.engine
 
 import android.opengl.GLES30
 import com.auralis.audio.domain.model.VisualizationConfig
+import com.auralis.audio.domain.model.VisualizationParameterId
 import com.auralis.audio.domain.model.VisualizerQuality
 import com.auralis.audio.visualization.AudioSpectrumAnalyzer
 import com.auralis.audio.visualization.analysis.AuralisAudioAnalysisSnapshot
@@ -81,12 +82,13 @@ class AuralisVisualSurfaceRenderer(
     private var lastTelemetryMs: Long = 0L
 
     fun setTouch(nx: Float, ny: Float, isPressed: Boolean) {
-        touchX = nx.coerceIn(0f, 1f)
-        touchY = ny.coerceIn(0f, 1f)
+        touchX = if (nx.isFinite()) nx.coerceIn(0f, 1f) else 0.5f
+        touchY = if (ny.isFinite()) ny.coerceIn(0f, 1f) else 0.5f
         touchPressed = isPressed
     }
 
     fun resetAudioAnalysis() {
+        touchPressed = false
         audioAnalyzer.resetState()
         toolkit.framebufferPool.clearAll()
     }
@@ -139,6 +141,8 @@ class AuralisVisualSurfaceRenderer(
         }
 
         val config = visualizationManager.currentConfigSnapshot()
+        toolkit.frameDtSec = dtSec
+        toolkit.activeBackgroundConfig = config
 
         if (!surfaceInitialized) {
             GLES30.glClearColor(0.02f, 0.03f, 0.05f, 1f)
@@ -147,6 +151,8 @@ class AuralisVisualSurfaceRenderer(
         }
 
         if (!enabled) {
+            touchPressed = false
+            lastFrameNs = 0L
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
             GLES30.glViewport(0, 0, toolkit.surfaceWidth, toolkit.surfaceHeight)
             toolkit.clearBackground(config)
@@ -155,9 +161,17 @@ class AuralisVisualSurfaceRenderer(
         }
 
         val currentQuality = quality
+        toolkit.qualityTier = currentQuality.ordinal
         if (currentQuality.renderScale != lastAppliedQualityScale) {
             lastAppliedQualityScale = currentQuality.renderScale
             toolkit.resize(toolkit.surfaceWidth, toolkit.surfaceHeight, currentQuality.renderScale)
+        }
+
+        val activeDesc = visualizationManager.activeDescriptor()
+        val effectiveSmoothing = if (VisualizationParameterId.SMOOTHING in activeDesc.supportedParameters) {
+            config.smoothing
+        } else {
+            activeDesc.defaultConfig.smoothing
         }
 
         val nowMs = System.currentTimeMillis()
@@ -166,7 +180,7 @@ class AuralisVisualSurfaceRenderer(
             requestedFftSize = currentQuality.fftSize,
             audioSensitivity = audioSensitivity,
             beatSensitivity = beatSensitivity,
-            smoothing = config.smoothing,
+            smoothing = effectiveSmoothing,
             dtSec = dtSec,
             nowMs = nowMs
         )
@@ -190,6 +204,8 @@ class AuralisVisualSurfaceRenderer(
     }
 
     fun onSurfaceDestroyedInternal() {
+        touchPressed = false
+        lastFrameNs = 0L
         visualizationManager.releaseAll()
         toolkit.release()
         surfaceInitialized = false

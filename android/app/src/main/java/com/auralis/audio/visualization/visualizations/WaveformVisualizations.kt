@@ -1,12 +1,16 @@
 package com.auralis.audio.visualization.visualizations
 
-import android.opengl.GLES30
 import com.auralis.audio.domain.model.AuralisColorPalette
+import com.auralis.audio.domain.model.VisualizationAudioRequirement
 import com.auralis.audio.domain.model.VisualizationCategory
 import com.auralis.audio.domain.model.VisualizationConfig
 import com.auralis.audio.domain.model.VisualizationDescriptor
+import com.auralis.audio.domain.model.VisualizationMainCategory
 import com.auralis.audio.domain.model.VisualizationParameterId
+import com.auralis.audio.domain.model.VisualizationPerfTier
 import com.auralis.audio.domain.model.VisualizationRenderTech
+import com.auralis.audio.domain.model.VisualizationThumbnailMotif
+import com.auralis.audio.domain.model.VisualizationThumbnailSpec
 import com.auralis.audio.visualization.analysis.AuralisAudioAnalysisSnapshot
 import com.auralis.audio.visualization.engine.BaseAuralisVisualization
 import com.auralis.audio.visualization.gl.GlRenderToolkit
@@ -33,6 +37,12 @@ object WaveformVisualizations {
         id = "wave_neon",
         name = "Neon Waveform",
         category = VisualizationCategory.C_WAVEFORM,
+        primaryCategory = VisualizationMainCategory.WAVEFORMS,
+        secondaryCategories = setOf(VisualizationMainCategory.LIGHT_ENERGY, VisualizationMainCategory.MINIMAL_CLEAN),
+        searchTags = listOf("neon", "waveform", "oscillogram", "glow", "time"),
+        audioRequirements = setOf(VisualizationAudioRequirement.TIME_DOMAIN_WAVEFORM),
+        perfTier = VisualizationPerfTier.LIGHT,
+        thumbnailSpec = VisualizationThumbnailSpec(VisualizationThumbnailMotif.WAVEFORM_RIBBON, densityHint = 4),
         description = "High-contrast aspect-corrected neon time-domain waveform with intense phosphor halo.",
         renderTech = VisualizationRenderTech.OPENGL_ES_GEOMETRY,
         supportedParameters = setOf(
@@ -51,6 +61,12 @@ object WaveformVisualizations {
         id = "wave_dual_channel",
         name = "Dual-Channel Waveform",
         category = VisualizationCategory.C_WAVEFORM,
+        primaryCategory = VisualizationMainCategory.WAVEFORMS,
+        secondaryCategories = setOf(VisualizationMainCategory.AUDIO_INSTRUMENTS, VisualizationMainCategory.MINIMAL_CLEAN),
+        searchTags = listOf("dual", "stereo", "left", "right", "channel"),
+        audioRequirements = setOf(VisualizationAudioRequirement.TIME_DOMAIN_WAVEFORM, VisualizationAudioRequirement.STEREO_CHANNELS),
+        perfTier = VisualizationPerfTier.LIGHT,
+        thumbnailSpec = VisualizationThumbnailSpec(VisualizationThumbnailMotif.WAVEFORM_RIBBON, densityHint = 5),
         description = "Independent Left (upper) and Right (lower) stereo waveform ribbons with channel coloring.",
         renderTech = VisualizationRenderTech.OPENGL_ES_GEOMETRY,
         supportedParameters = setOf(
@@ -69,6 +85,12 @@ object WaveformVisualizations {
         id = "wave_mirrored",
         name = "Mirrored Waveform",
         category = VisualizationCategory.C_WAVEFORM,
+        primaryCategory = VisualizationMainCategory.WAVEFORMS,
+        secondaryCategories = setOf(VisualizationMainCategory.KALEIDOSCOPE, VisualizationMainCategory.SPECTRUM_FREQUENCY),
+        searchTags = listOf("mirrored", "symmetric", "bilateral", "envelope"),
+        audioRequirements = setOf(VisualizationAudioRequirement.TIME_DOMAIN_WAVEFORM),
+        perfTier = VisualizationPerfTier.STANDARD,
+        thumbnailSpec = VisualizationThumbnailSpec(VisualizationThumbnailMotif.WAVEFORM_RIBBON, densityHint = 5),
         description = "Symmetric bilateral envelope reflecting positive and negative excursions from center.",
         renderTech = VisualizationRenderTech.OPENGL_ES_GEOMETRY,
         supportedParameters = setOf(
@@ -87,6 +109,12 @@ object WaveformVisualizations {
         id = "wave_circular",
         name = "Circular Waveform",
         category = VisualizationCategory.C_WAVEFORM,
+        primaryCategory = VisualizationMainCategory.WAVEFORMS,
+        secondaryCategories = setOf(VisualizationMainCategory.GEOMETRIC_WORLDS, VisualizationMainCategory.KALEIDOSCOPE),
+        searchTags = listOf("circular", "polar", "loop", "radial", "ring"),
+        audioRequirements = setOf(VisualizationAudioRequirement.TIME_DOMAIN_WAVEFORM),
+        perfTier = VisualizationPerfTier.STANDARD,
+        thumbnailSpec = VisualizationThumbnailSpec(VisualizationThumbnailMotif.WAVEFORM_CIRCULAR, densityHint = 5, circular = true),
         description = "Closed polar loop displaced radially by real-time audio waveform pressure.",
         renderTech = VisualizationRenderTech.OPENGL_ES_GEOMETRY,
         supportedParameters = setOf(
@@ -107,6 +135,12 @@ object WaveformVisualizations {
         id = "wave_ribbon",
         name = "Waveform Ribbon",
         category = VisualizationCategory.C_WAVEFORM,
+        primaryCategory = VisualizationMainCategory.WAVEFORMS,
+        secondaryCategories = setOf(VisualizationMainCategory.FLUID_LIQUID, VisualizationMainCategory.ABSTRACT_ART),
+        searchTags = listOf("ribbon", "silk", "strands", "harmonic", "flow"),
+        audioRequirements = setOf(VisualizationAudioRequirement.TIME_DOMAIN_WAVEFORM),
+        perfTier = VisualizationPerfTier.STANDARD,
+        thumbnailSpec = VisualizationThumbnailSpec(VisualizationThumbnailMotif.WAVEFORM_RIBBON, densityHint = 6),
         description = "Multi-strand undulating silk ribbons twisted by stereo L/R signal harmonics.",
         renderTech = VisualizationRenderTech.OPENGL_ES_GEOMETRY,
         supportedParameters = setOf(
@@ -127,6 +161,12 @@ object WaveformVisualizations {
         id = "wave_layered",
         name = "Layered Waveform",
         category = VisualizationCategory.C_WAVEFORM,
+        primaryCategory = VisualizationMainCategory.WORLDS_3D_TUNNELS,
+        secondaryCategories = setOf(VisualizationMainCategory.WAVEFORMS, VisualizationMainCategory.RETRO_VINTAGE),
+        searchTags = listOf("layered", "depth", "cascade", "3d", "planes"),
+        audioRequirements = setOf(VisualizationAudioRequirement.TIME_DOMAIN_WAVEFORM),
+        perfTier = VisualizationPerfTier.STANDARD,
+        thumbnailSpec = VisualizationThumbnailSpec(VisualizationThumbnailMotif.WAVEFORM_LAYERED, densityHint = 5),
         description = "Cascading history of stereo waveform planes receding along perspective depth.",
         renderTech = VisualizationRenderTech.OPENGL_ES_GEOMETRY,
         supportedParameters = setOf(
@@ -137,15 +177,22 @@ object WaveformVisualizations {
             VisualizationParameterId.DEPTH_PERSPECTIVE,
             VisualizationParameterId.THICKNESS,
             VisualizationParameterId.GLOW,
+            VisualizationParameterId.TRAIL_DECAY,
             VisualizationParameterId.COLOR_CYCLE_SPEED
         ),
-        defaultConfig = VisualizationConfig(palette = AuralisColorPalette.EMERALD, depthPerspective = 1.15f)
+        defaultConfig = VisualizationConfig(palette = AuralisColorPalette.EMERALD, depthPerspective = 1.15f, trailDecay = 0.25f)
     )
 
     val PARTICLE_DESC = VisualizationDescriptor(
         id = "wave_particle",
         name = "Particle Waveform",
         category = VisualizationCategory.C_WAVEFORM,
+        primaryCategory = VisualizationMainCategory.WAVEFORMS,
+        secondaryCategories = setOf(VisualizationMainCategory.PARTICLES, VisualizationMainCategory.LIGHT_ENERGY),
+        searchTags = listOf("particle", "sprites", "dots", "waveform", "transient"),
+        audioRequirements = setOf(VisualizationAudioRequirement.TIME_DOMAIN_WAVEFORM, VisualizationAudioRequirement.BEAT_ONSET),
+        perfTier = VisualizationPerfTier.STANDARD,
+        thumbnailSpec = VisualizationThumbnailSpec(VisualizationThumbnailMotif.PARTICLE_SWARM, densityHint = 4),
         description = "Luminous point-sprite particles riding the live stereo waveform and bursting on transients.",
         renderTech = VisualizationRenderTech.OPENGL_ES_GEOMETRY,
         supportedParameters = setOf(
@@ -164,6 +211,12 @@ object WaveformVisualizations {
         id = "wave_oscillating_trails",
         name = "Oscillating Waveform Trails",
         category = VisualizationCategory.C_WAVEFORM,
+        primaryCategory = VisualizationMainCategory.WAVEFORMS,
+        secondaryCategories = setOf(VisualizationMainCategory.WORLDS_3D_TUNNELS, VisualizationMainCategory.DREAMSCAPES),
+        searchTags = listOf("oscillating", "trails", "feedback", "tunnel", "phase"),
+        audioRequirements = setOf(VisualizationAudioRequirement.TIME_DOMAIN_WAVEFORM, VisualizationAudioRequirement.STEREO_CHANNELS, VisualizationAudioRequirement.BEAT_ONSET),
+        perfTier = VisualizationPerfTier.STANDARD,
+        thumbnailSpec = VisualizationThumbnailSpec(VisualizationThumbnailMotif.WAVEFORM_CIRCULAR, densityHint = 5),
         description = "Feedback-zoomed oscillating phase trails producing hypnotic receding wave tunnels.",
         renderTech = VisualizationRenderTech.OPENGL_ES_GEOMETRY,
         supportedParameters = setOf(
@@ -174,6 +227,7 @@ object WaveformVisualizations {
             VisualizationParameterId.THICKNESS,
             VisualizationParameterId.GLOW,
             VisualizationParameterId.TRAIL_DECAY,
+            VisualizationParameterId.FREQUENCY_FOCUS,
             VisualizationParameterId.COLOR_CYCLE_SPEED
         ),
         defaultConfig = VisualizationConfig(palette = AuralisColorPalette.AURORA, trailDecay = 0.90f)
@@ -372,13 +426,29 @@ private class WaveformRibbonVisualization(descriptor: VisualizationDescriptor) :
     }
 }
 
-private class LayeredWaveformVisualization(descriptor: VisualizationDescriptor) : BaseAuralisVisualization(descriptor) {
+internal class LayeredWaveformVisualization(descriptor: VisualizationDescriptor) : BaseAuralisVisualization(descriptor) {
     companion object {
         private const val LAYERS = 8
         private const val SAMPLES = 96
     }
 
-    private val ring = Array(LAYERS) { FloatArray(SAMPLES) }
+    internal val ring = Array(LAYERS) { FloatArray(SAMPLES) }
+    private var pushAccum = 0f
+
+    internal fun stepHistory(dtSec: Float, audio: AuralisAudioAnalysisSnapshot, config: VisualizationConfig) {
+        pushAccum += (dtSec * config.speed * 28f).coerceIn(0f, 3f)
+        while (pushAccum >= 1f) {
+            pushAccum -= 1f
+            for (l in LAYERS - 1 downTo 1) {
+                ring[l - 1].copyInto(ring[l])
+            }
+            for (i in 0 until SAMPLES) {
+                val src = (i * AuralisAudioAnalysisSnapshot.WAVEFORM_SAMPLES / SAMPLES)
+                    .coerceIn(0, AuralisAudioAnalysisSnapshot.WAVEFORM_SAMPLES - 1)
+                ring[0][i] = audio.waveformMono[src] * config.sensitivity
+            }
+        }
+    }
 
     override fun render(
         toolkit: GlRenderToolkit,
@@ -386,14 +456,7 @@ private class LayeredWaveformVisualization(descriptor: VisualizationDescriptor) 
         config: VisualizationConfig,
         globalBrightness: Float
     ) {
-        for (l in LAYERS - 1 downTo 1) {
-            ring[l - 1].copyInto(ring[l])
-        }
-        for (i in 0 until SAMPLES) {
-            val src = (i * AuralisAudioAnalysisSnapshot.WAVEFORM_SAMPLES / SAMPLES)
-                .coerceIn(0, AuralisAudioAnalysisSnapshot.WAVEFORM_SAMPLES - 1)
-            ring[0][i] = audio.waveformMono[src] * config.sensitivity
-        }
+        stepHistory(frameDtSec, audio, config)
 
         val geom = toolkit.geometry
         geom.resetBatch()
@@ -421,10 +484,9 @@ private class LayeredWaveformVisualization(descriptor: VisualizationDescriptor) 
             }
         }
 
-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
-        GLES30.glViewport(0, 0, toolkit.surfaceWidth, toolkit.surfaceHeight)
-        toolkit.clearBackground(config)
+        toolkit.beginTrailPass(decay = (config.trailDecay * 0.25f).coerceIn(0f, 0.36f))
         geom.flushTriangles(additiveBlend = true)
+        toolkit.endTrailAndComposite(config, globalBrightness)
     }
 }
 
@@ -469,8 +531,9 @@ private class OscillatingWaveformTrailsVisualization(descriptor: VisualizationDe
         geom.resetBatch()
         val aspect = toolkit.aspectRatio()
         val n = AuralisAudioAnalysisSnapshot.WAVEFORM_SAMPLES
-        val amp = 0.58f * config.sensitivity * config.scale
-        val yDrift = sin(animTimeSec * 1.4f) * 0.14f
+        val focus = focusedEnergy(audio, config)
+        val amp = 0.58f * config.sensitivity * config.scale * (0.85f + focus * 0.28f)
+        val yDrift = sin(animTimeSec * 1.4f) * (0.14f + focus * 0.06f)
         val thick = 0.010f * config.thickness
 
         var px = -0.95f
@@ -484,7 +547,7 @@ private class OscillatingWaveformTrailsVisualization(descriptor: VisualizationDe
             px = x; py = y
         }
 
-        val zoom = 0.978f - audio.beatPulse * 0.012f
+        val zoom = (0.978f - audio.beatPulse * 0.010f - focus * 0.008f).coerceIn(0.95f, 0.992f)
         toolkit.beginTrailPass(decay = (0.72f + config.trailDecay * 0.24f).coerceIn(0.4f, 0.95f), zoom = zoom)
         geom.flushTriangles(additiveBlend = true)
         toolkit.endTrailAndComposite(config, globalBrightness)

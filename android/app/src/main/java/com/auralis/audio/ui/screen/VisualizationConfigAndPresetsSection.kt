@@ -392,7 +392,7 @@ fun VisualizationConfigAndPresetsSection(
                 )
             }
 
-            if (supportedParams.isEmpty()) {
+            if (supportedParams.isEmpty() && vis.customParameterDefs.isEmpty()) {
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
                     text = "This visualization uses global engine sensitivity and brightness controls.",
@@ -425,6 +425,33 @@ fun VisualizationConfigAndPresetsSection(
                                 onUpdateConfig(config.withParameter(param, nextVal))
                             },
                             valueRange = param.min..param.max
+                        )
+                    }
+                }
+                vis.customParameterDefs.forEach { customDef ->
+                    val currentValue = config.getExtraParameter(customDef)
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = customDef.label,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = formatParamValue(currentValue, customDef.unitSuffix),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        Slider(
+                            value = currentValue.coerceIn(customDef.min, customDef.max),
+                            onValueChange = { nextVal ->
+                                onUpdateConfig(config.withExtraParameter(customDef, nextVal))
+                            },
+                            valueRange = customDef.min..customDef.max
                         )
                     }
                 }

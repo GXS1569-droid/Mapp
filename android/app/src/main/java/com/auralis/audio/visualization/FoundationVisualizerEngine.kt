@@ -37,10 +37,12 @@ class FoundationVisualizerEngine : VisualizerEngine {
             activeVisualizationId = defaultDescriptor.id,
             activeVisualizationName = defaultDescriptor.name,
             activeVisualizationCategory = defaultDescriptor.category,
+            activeMainCategory = defaultDescriptor.primaryCategory,
             activeVisualizationDescription = defaultDescriptor.description,
             activeRenderTech = defaultDescriptor.renderTech,
             activeConfig = defaultDescriptor.defaultConfig,
             supportedParameters = defaultDescriptor.supportedParameters,
+            customParameterDefs = defaultDescriptor.customParameterDefs,
             availableVisualizations = VisualizationRegistry.allDescriptors()
         )
     )
@@ -75,10 +77,12 @@ class FoundationVisualizerEngine : VisualizerEngine {
                 activeVisualizationId = desc.id,
                 activeVisualizationName = desc.name,
                 activeVisualizationCategory = desc.category,
+                activeMainCategory = desc.primaryCategory,
                 activeVisualizationDescription = desc.description,
                 activeRenderTech = desc.renderTech,
                 activeConfig = cfg,
                 supportedParameters = desc.supportedParameters,
+                customParameterDefs = desc.customParameterDefs,
                 activePresetId = null,
                 activePresetName = null
             )
@@ -98,14 +102,16 @@ class FoundationVisualizerEngine : VisualizerEngine {
     }
 
     override suspend fun updateVisualizationConfig(config: VisualizationConfig) {
-        val clean = config.sanitized()
+        val desc = VisualizationRegistry.findDescriptor(_visualizerState.value.activeVisualizationId)
+        val clean = config.sanitizedFor(desc)
         configs[_visualizerState.value.activeVisualizationId] = clean
         _visualizerState.update { it.copy(activeConfig = clean, activePresetId = null, activePresetName = null) }
     }
 
     override suspend fun applyVisualPreset(preset: VisualPreset) {
         val desc = VisualizationRegistry.findDescriptor(preset.visualizationId) ?: return
-        configs[desc.id] = preset.config.sanitized()
+        val cleanConfig = preset.config.sanitizedFor(desc)
+        configs[desc.id] = cleanConfig
         val mode = VisualizationRegistry.resolveEngineModeForVisualization(desc.id)
         if (!desc.isBuiltInOscilloscope) lastNonOscVisualId = desc.id
         _visualizerState.update {
@@ -115,10 +121,12 @@ class FoundationVisualizerEngine : VisualizerEngine {
                 activeVisualizationId = desc.id,
                 activeVisualizationName = desc.name,
                 activeVisualizationCategory = desc.category,
+                activeMainCategory = desc.primaryCategory,
                 activeVisualizationDescription = desc.description,
                 activeRenderTech = desc.renderTech,
-                activeConfig = preset.config.sanitized(),
+                activeConfig = cleanConfig,
                 supportedParameters = desc.supportedParameters,
+                customParameterDefs = desc.customParameterDefs,
                 activePresetId = preset.id,
                 activePresetName = preset.name
             )

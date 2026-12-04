@@ -70,10 +70,357 @@ enum class VisualizationCategory(
     }
 }
 
+/**
+ * Scalable 24-category taxonomy preparing Auralis for expansion to 300 visualizations.
+ * Enum names are stable persisted/canonical category IDs.
+ */
+enum class VisualizationMainCategory(
+    val displayName: String,
+    val shortName: String,
+    val description: String,
+    val iconKey: String,
+    val sortOrder: Int,
+    val isFeatured: Boolean,
+    val legacyCategory: VisualizationCategory,
+    val searchAliases: List<String> = emptyList()
+) {
+    SPECTRUM_FREQUENCY(
+        displayName = "Spectrum & Frequency",
+        shortName = "Spectrum",
+        description = "Logarithmic FFT analyzers, radial bars, columns & spectral contours",
+        iconKey = "equalizer",
+        sortOrder = 1,
+        isFeatured = true,
+        legacyCategory = VisualizationCategory.B_SPECTRUM,
+        searchAliases = listOf("fft", "bars", "analyzer", "eq", "frequency")
+    ),
+    WAVEFORMS(
+        displayName = "Waveforms",
+        shortName = "Waveforms",
+        description = "Time-domain ribbons, mirrored envelopes, circular & layered waves",
+        iconKey = "graphic_eq",
+        sortOrder = 2,
+        isFeatured = true,
+        legacyCategory = VisualizationCategory.C_WAVEFORM,
+        searchAliases = listOf("wave", "ribbon", "pcm", "trace")
+    ),
+    OSCILLOSCOPES(
+        displayName = "Oscilloscopes",
+        shortName = "Oscilloscopes",
+        description = "Triggered dual-beam X-T oscilloscopes and phase-accurate Stereo XY vectorscopes",
+        iconKey = "monitor_heart",
+        sortOrder = 3,
+        isFeatured = true,
+        legacyCategory = VisualizationCategory.A_OSCILLOSCOPE,
+        searchAliases = listOf("scope", "lissajous", "xy", "xt", "phosphor")
+    ),
+    GEOMETRIC_WORLDS(
+        displayName = "Geometric Worlds",
+        shortName = "Geometric",
+        description = "Rotating polyhedra, sacred rings, polygons & architectural lattices",
+        iconKey = "hexagon",
+        sortOrder = 4,
+        isFeatured = true,
+        legacyCategory = VisualizationCategory.E_GEOMETRIC,
+        searchAliases = listOf("polygon", "rings", "sacred", "wireframe")
+    ),
+    PARTICLES(
+        displayName = "Particles",
+        shortName = "Particles",
+        description = "Audio-reactive curl fields, vortices, jets, bursts & glowing trails",
+        iconKey = "grain",
+        sortOrder = 5,
+        isFeatured = true,
+        legacyCategory = VisualizationCategory.D_PARTICLE,
+        searchAliases = listOf("swarm", "burst", "vortex", "sparks")
+    ),
+    FRACTALS(
+        displayName = "Fractals",
+        shortName = "Fractals",
+        description = "Self-similar recursive geometries, spiro-fractals & harmonic symmetries",
+        iconKey = "hub",
+        sortOrder = 6,
+        isFeatured = false,
+        legacyCategory = VisualizationCategory.E_GEOMETRIC,
+        searchAliases = listOf("recursive", "mandelbrot", "julia", "spiro")
+    ),
+    WORLDS_3D_TUNNELS(
+        displayName = "3D Worlds & Tunnels",
+        shortName = "3D & Tunnels",
+        description = "Perspective warp corridors, 3D wireframe terrains & depth-projected worlds",
+        iconKey = "view_in_ar",
+        sortOrder = 7,
+        isFeatured = true,
+        legacyCategory = VisualizationCategory.E_GEOMETRIC,
+        searchAliases = listOf("3d", "tunnel", "terrain", "perspective", "depth")
+    ),
+    FLUID_LIQUID(
+        displayName = "Fluid & Liquid",
+        shortName = "Fluid",
+        description = "Domain-warped iridescent flows, liquid plasma & silk currents",
+        iconKey = "water_drop",
+        sortOrder = 8,
+        isFeatured = true,
+        legacyCategory = VisualizationCategory.F_ABSTRACT,
+        searchAliases = listOf("liquid", "curl", "flow", "warp", "marble")
+    ),
+    COSMIC_SPACE(
+        displayName = "Cosmic & Space",
+        shortName = "Cosmic",
+        description = "Orbital constellations, nebulae, supernovae & deep-space energy fields",
+        iconKey = "public",
+        sortOrder = 9,
+        isFeatured = false,
+        legacyCategory = VisualizationCategory.D_PARTICLE,
+        searchAliases = listOf("space", "stars", "nebula", "orbit", "galaxy")
+    ),
+    CYBERPUNK(
+        displayName = "Cyberpunk",
+        shortName = "Cyberpunk",
+        description = "Synthwave neon horizons, wireframe meshes & high-contrast cyber grids",
+        iconKey = "bolt",
+        sortOrder = 10,
+        isFeatured = true,
+        legacyCategory = VisualizationCategory.G_RETRO_DIGITAL,
+        searchAliases = listOf("synthwave", "neon", "outrun", "grid", "cyber")
+    ),
+    NATURE_ELEMENTS(
+        displayName = "Nature & Elements",
+        shortName = "Nature",
+        description = "Harmonic mountain silhouettes, aurora horizons, fire & wind contours",
+        iconKey = "terrain",
+        sortOrder = 11,
+        isFeatured = false,
+        legacyCategory = VisualizationCategory.B_SPECTRUM,
+        searchAliases = listOf("mountain", "aurora", "fire", "landscape")
+    ),
+    KALEIDOSCOPE(
+        displayName = "Kaleidoscope",
+        shortName = "Kaleidoscope",
+        description = "Multi-fold mirrored mandalas, crystalline prisms & radial reflections",
+        iconKey = "filter_vintage",
+        sortOrder = 12,
+        isFeatured = false,
+        legacyCategory = VisualizationCategory.E_GEOMETRIC,
+        searchAliases = listOf("mandala", "mirror", "symmetry", "prism")
+    ),
+    MINIMAL_CLEAN(
+        displayName = "Minimal & Clean",
+        shortName = "Minimal",
+        description = "Refined low-clutter studio contours, pure curves & ambient focus visuals",
+        iconKey = "crop_free",
+        sortOrder = 13,
+        isFeatured = false,
+        legacyCategory = VisualizationCategory.C_WAVEFORM,
+        searchAliases = listOf("clean", "minimal", "studio", "calm")
+    ),
+    RETRO_VINTAGE(
+        displayName = "Retro & Vintage",
+        shortName = "Retro",
+        description = "LED studio racks, CRT oscilloscopes, arcade vectors & vintage meters",
+        iconKey = "radio",
+        sortOrder = 14,
+        isFeatured = true,
+        legacyCategory = VisualizationCategory.G_RETRO_DIGITAL,
+        searchAliases = listOf("crt", "vintage", "arcade", "led", "rack")
+    ),
+    ABSTRACT_ART(
+        displayName = "Abstract Art",
+        shortName = "Abstract",
+        description = "Expressive procedural fields, layered shapes & dynamic painterly color",
+        iconKey = "palette",
+        sortOrder = 15,
+        isFeatured = false,
+        legacyCategory = VisualizationCategory.F_ABSTRACT,
+        searchAliases = listOf("shader", "art", "color", "shapes")
+    ),
+    AUDIO_INSTRUMENTS(
+        displayName = "Audio Instruments",
+        shortName = "Instruments",
+        description = "Precision stereo meters, Mid/Side analyzers, azimuth radars & phase tools",
+        iconKey = "speed",
+        sortOrder = 16,
+        isFeatured = true,
+        legacyCategory = VisualizationCategory.H_STEREO_SPATIAL,
+        searchAliases = listOf("meter", "stereo", "phase", "radar", "vu")
+    ),
+    ARCHITECTURE(
+        displayName = "Architecture",
+        shortName = "Architecture",
+        description = "Constructivist structures, brutalist grids & kinetic spatial trusses",
+        iconKey = "architecture",
+        sortOrder = 17,
+        isFeatured = false,
+        legacyCategory = VisualizationCategory.E_GEOMETRIC,
+        searchAliases = listOf("structure", "truss", "monolith", "tower")
+    ),
+    ORGANIC_CELLULAR(
+        displayName = "Organic & Cellular",
+        shortName = "Organic",
+        description = "Bioluminescent membranes, cellular interference & living wave morphologies",
+        iconKey = "bubble_chart",
+        sortOrder = 18,
+        isFeatured = false,
+        legacyCategory = VisualizationCategory.F_ABSTRACT,
+        searchAliases = listOf("bio", "cell", "organic", "membrane")
+    ),
+    MATHEMATICAL(
+        displayName = "Mathematical",
+        shortName = "Mathematical",
+        description = "Lissajous attractors, harmonic phase spaces, Fourier epicycles & manifolds",
+        iconKey = "functions",
+        sortOrder = 19,
+        isFeatured = false,
+        legacyCategory = VisualizationCategory.H_STEREO_SPATIAL,
+        searchAliases = listOf("math", "attractor", "fourier", "phase", "correlation")
+    ),
+    GLITCH_DIGITAL(
+        displayName = "Glitch & Digital",
+        shortName = "Glitch",
+        description = "Cascading glyph matrices, quantized digital pulses & datastream disruptions",
+        iconKey = "terminal",
+        sortOrder = 20,
+        isFeatured = false,
+        legacyCategory = VisualizationCategory.G_RETRO_DIGITAL,
+        searchAliases = listOf("matrix", "digital", "glitch", "pulse", "pixel")
+    ),
+    UNDERWATER(
+        displayName = "Underwater",
+        shortName = "Underwater",
+        description = "Submerged caustics, abyssal ripples, sonar waves & bioluminescent currents",
+        iconKey = "waves",
+        sortOrder = 21,
+        isFeatured = false,
+        legacyCategory = VisualizationCategory.F_ABSTRACT,
+        searchAliases = listOf("water", "ocean", "caustics", "sonar")
+    ),
+    DREAMSCAPES(
+        displayName = "Dreamscapes",
+        shortName = "Dreamscapes",
+        description = "Serene atmospheric nebulae, gradient horizons & meditative slow visuals",
+        iconKey = "nights_stay",
+        sortOrder = 22,
+        isFeatured = false,
+        legacyCategory = VisualizationCategory.F_ABSTRACT,
+        searchAliases = listOf("ambient", "nebula", "dream", "horizon")
+    ),
+    LIGHT_ENERGY(
+        displayName = "Light & Energy",
+        shortName = "Light & Energy",
+        description = "Volumetric plasma flares, shockwaves, diffraction beams & caustic cores",
+        iconKey = "flare",
+        sortOrder = 23,
+        isFeatured = false,
+        legacyCategory = VisualizationCategory.F_ABSTRACT,
+        searchAliases = listOf("light", "plasma", "beam", "energy", "shockwave")
+    ),
+    MOTION_TYPOGRAPHY(
+        displayName = "Motion & Typography",
+        shortName = "Motion",
+        description = "Kinetic telemetry rhythms, glyph cascades & beat-synchronized motion graphics",
+        iconKey = "text_fields",
+        sortOrder = 24,
+        isFeatured = false,
+        legacyCategory = VisualizationCategory.G_RETRO_DIGITAL,
+        searchAliases = listOf("motion", "kinetic", "glyph", "type")
+    );
+
+    companion object {
+        fun fromIdOrName(raw: String?): VisualizationMainCategory? {
+            if (raw.isNullOrBlank()) return null
+            val t = raw.trim()
+            return entries.firstOrNull {
+                it.name.equals(t, ignoreCase = true) ||
+                    it.displayName.equals(t, ignoreCase = true) ||
+                    it.shortName.equals(t, ignoreCase = true)
+            }
+        }
+
+        fun fromLegacyCategory(category: VisualizationCategory): VisualizationMainCategory = when (category) {
+            VisualizationCategory.A_OSCILLOSCOPE -> OSCILLOSCOPES
+            VisualizationCategory.B_SPECTRUM -> SPECTRUM_FREQUENCY
+            VisualizationCategory.C_WAVEFORM -> WAVEFORMS
+            VisualizationCategory.D_PARTICLE -> PARTICLES
+            VisualizationCategory.E_GEOMETRIC -> GEOMETRIC_WORLDS
+            VisualizationCategory.F_ABSTRACT -> ABSTRACT_ART
+            VisualizationCategory.G_RETRO_DIGITAL -> RETRO_VINTAGE
+            VisualizationCategory.H_STEREO_SPATIAL -> AUDIO_INSTRUMENTS
+        }
+    }
+}
+
+enum class VisualizationAudioRequirement {
+    SPECTRUM_FFT,
+    TIME_DOMAIN_WAVEFORM,
+    STEREO_CHANNELS,
+    BEAT_ONSET,
+    SPECTRAL_CENTROID,
+    MID_SIDE
+}
+
+enum class VisualizationPerfTier {
+    LIGHT,
+    STANDARD,
+    HEAVY
+}
+
+enum class VisualizationThumbnailMotif {
+    OSCILLOSCOPE_XT,
+    OSCILLOSCOPE_XY,
+    SPECTRUM_BARS,
+    SPECTRUM_MIRRORED,
+    SPECTRUM_RADIAL,
+    SPECTRUM_MOUNTAIN,
+    SPECTRUM_COLUMNS,
+    WAVEFORM_RIBBON,
+    WAVEFORM_CIRCULAR,
+    WAVEFORM_LAYERED,
+    PARTICLE_SWARM,
+    PARTICLE_ORBIT,
+    PARTICLE_BURST,
+    GEOMETRIC_POLYGONS,
+    GEOMETRIC_RINGS,
+    GEOMETRIC_TUNNEL,
+    GEOMETRIC_KALEIDOSCOPE,
+    GEOMETRIC_FRACTAL,
+    ABSTRACT_FLUID,
+    ABSTRACT_WAVES,
+    ABSTRACT_LIGHT,
+    RETRO_MATRIX,
+    RETRO_GRID,
+    RETRO_VECTOR,
+    SPATIAL_METERS,
+    SPATIAL_RADAR,
+    SPATIAL_ORBIT
+}
+
+data class VisualizationThumbnailSpec(
+    val motif: VisualizationThumbnailMotif = VisualizationThumbnailMotif.SPECTRUM_BARS,
+    val densityHint: Int = 4,
+    val circular: Boolean = false
+)
+
+data class VisualizationSpecificParamDef(
+    val key: String,
+    val label: String,
+    val min: Float,
+    val max: Float,
+    val defaultValue: Float,
+    val unitSuffix: String = ""
+) {
+    fun clamp(value: Float): Float = if (value.isFinite()) value.coerceIn(min, max) else defaultValue
+}
+
 enum class VisualizationRenderTech(val label: String) {
     OPENGL_ES_OSCILLOSCOPE("OpenGL ES 3.0 Dual-Mode Phosphor Oscilloscope"),
     OPENGL_ES_GEOMETRY("OpenGL ES 3.0 Dynamic Geometry & FBO Trails"),
     OPENGL_ES_SHADER_FIELD("OpenGL ES 3.0 Procedural Audio-Reactive Field"),
+    /**
+     * Two-pass hybrid contract inside a single [GlRenderToolkit.beginTrailPass]/[endTrailAndComposite]
+     * cycle: Pass 1 draws a procedural fragment shader background quad into the offscreen FBO,
+     * Pass 2 flushes crisp aspect-corrected [GlDynamicGeometry] overlays on top before single
+     * bloom compositing to the default framebuffer.
+     */
     OPENGL_ES_HYBRID("OpenGL ES 3.0 Hybrid Geometry & Procedural Bloom")
 }
 
@@ -199,7 +546,8 @@ data class VisualizationConfig(
     val depthPerspective: Float = VisualizationParameterId.DEPTH_PERSPECTIVE.defaultValue,
     val colorCycleSpeed: Float = VisualizationParameterId.COLOR_CYCLE_SPEED.defaultValue,
     val particleCount: Float = VisualizationParameterId.PARTICLE_COUNT.defaultValue,
-    val frequencyFocus: Float = VisualizationParameterId.FREQUENCY_FOCUS.defaultValue
+    val frequencyFocus: Float = VisualizationParameterId.FREQUENCY_FOCUS.defaultValue,
+    val extraParameters: Map<String, Float> = emptyMap()
 ) {
     fun effectivePrimaryArgb(): Long =
         if (palette == AuralisColorPalette.CUSTOM) ensureOpaqueArgb(customPrimaryArgb) else palette.primaryArgb
@@ -230,6 +578,20 @@ data class VisualizationConfig(
         VisualizationParameterId.FREQUENCY_FOCUS -> frequencyFocus
     }
 
+    fun getExtraParameter(key: String, defaultValue: Float): Float {
+        val raw = extraParameters[key] ?: return defaultValue
+        return if (raw.isFinite()) raw else defaultValue
+    }
+
+    fun withExtraParameter(key: String, value: Float, def: VisualizationSpecificParamDef? = null): VisualizationConfig {
+        val cleanKey = sanitizeExtraKey(key) ?: return this
+        val cleanVal = def?.clamp(value) ?: if (value.isFinite()) value else return this
+        val next = LinkedHashMap<String, Float>(extraParameters.size + 1)
+        next.putAll(extraParameters)
+        next[cleanKey] = cleanVal
+        return copy(extraParameters = next)
+    }
+
     fun withParameter(id: VisualizationParameterId, value: Float): VisualizationConfig {
         val clean = if (value.isFinite()) value.coerceIn(id.min, id.max) else id.defaultValue
         return when (id) {
@@ -254,6 +616,18 @@ data class VisualizationConfig(
     fun sanitized(): VisualizationConfig {
         fun clean(v: Float, id: VisualizationParameterId): Float =
             if (v.isFinite()) v.coerceIn(id.min, id.max) else id.defaultValue
+        val cleanExtra = if (extraParameters.isEmpty()) {
+            emptyMap()
+        } else {
+            val map = LinkedHashMap<String, Float>(extraParameters.size)
+            for ((k, v) in extraParameters) {
+                val cleanKey = sanitizeExtraKey(k) ?: continue
+                if (v.isFinite()) {
+                    map[cleanKey] = v
+                }
+            }
+            map.toMap()
+        }
         return copy(
             customPrimaryArgb = ensureOpaqueArgb(customPrimaryArgb),
             customSecondaryArgb = ensureOpaqueArgb(customSecondaryArgb),
@@ -272,13 +646,55 @@ data class VisualizationConfig(
             depthPerspective = clean(depthPerspective, VisualizationParameterId.DEPTH_PERSPECTIVE),
             colorCycleSpeed = clean(colorCycleSpeed, VisualizationParameterId.COLOR_CYCLE_SPEED),
             particleCount = clean(particleCount, VisualizationParameterId.PARTICLE_COUNT),
-            frequencyFocus = clean(frequencyFocus, VisualizationParameterId.FREQUENCY_FOCUS)
+            frequencyFocus = clean(frequencyFocus, VisualizationParameterId.FREQUENCY_FOCUS),
+            extraParameters = cleanExtra
+        )
+    }
+
+    /**
+     * Validates and clamps configuration against a specific [VisualizationDescriptor]:
+     * unsupported standard parameters are reset to the descriptor's defaults so stale settings
+     * never bleed across visualizations, and unknown custom keys are dropped safely.
+     */
+    fun sanitizedFor(descriptor: VisualizationDescriptor?): VisualizationConfig {
+        val base = sanitized()
+        if (descriptor == null) return base
+        val defaults = descriptor.defaultConfig.sanitized()
+        val supported = descriptor.supportedParameters
+        val defsByKey = descriptor.customParameterDefs.associateBy { it.key }
+        val filteredExtra = if (defsByKey.isEmpty() || base.extraParameters.isEmpty()) {
+            emptyMap()
+        } else {
+            val out = LinkedHashMap<String, Float>(defsByKey.size)
+            for ((k, def) in defsByKey) {
+                val raw = base.extraParameters[k] ?: defaults.extraParameters[k] ?: def.defaultValue
+                out[k] = def.clamp(raw)
+            }
+            out.toMap()
+        }
+        return base.copy(
+            speed = if (VisualizationParameterId.SPEED in supported) base.speed else defaults.speed,
+            sensitivity = if (VisualizationParameterId.SENSITIVITY in supported) base.sensitivity else defaults.sensitivity,
+            density = if (VisualizationParameterId.DENSITY in supported) base.density else defaults.density,
+            intensity = if (VisualizationParameterId.INTENSITY in supported) base.intensity else defaults.intensity,
+            scale = if (VisualizationParameterId.SCALE in supported) base.scale else defaults.scale,
+            smoothing = if (VisualizationParameterId.SMOOTHING in supported) base.smoothing else defaults.smoothing,
+            rotation = if (VisualizationParameterId.ROTATION in supported) base.rotation else defaults.rotation,
+            thickness = if (VisualizationParameterId.THICKNESS in supported) base.thickness else defaults.thickness,
+            glow = if (VisualizationParameterId.GLOW in supported) base.glow else defaults.glow,
+            trailDecay = if (VisualizationParameterId.TRAIL_DECAY in supported) base.trailDecay else defaults.trailDecay,
+            mirrorSymmetry = if (VisualizationParameterId.MIRROR_SYMMETRY in supported) base.mirrorSymmetry else defaults.mirrorSymmetry,
+            depthPerspective = if (VisualizationParameterId.DEPTH_PERSPECTIVE in supported) base.depthPerspective else defaults.depthPerspective,
+            colorCycleSpeed = if (VisualizationParameterId.COLOR_CYCLE_SPEED in supported) base.colorCycleSpeed else defaults.colorCycleSpeed,
+            particleCount = if (VisualizationParameterId.PARTICLE_COUNT in supported) base.particleCount else defaults.particleCount,
+            frequencyFocus = if (VisualizationParameterId.FREQUENCY_FOCUS in supported) base.frequencyFocus else defaults.frequencyFocus,
+            extraParameters = filteredExtra
         )
     }
 
     fun serializeCompact(): String {
         val s = sanitized()
-        return listOf(
+        val parts = mutableListOf(
             "pal=${s.palette.name}",
             "cp=${s.customPrimaryArgb}",
             "cs=${s.customSecondaryArgb}",
@@ -298,15 +714,33 @@ data class VisualizationConfig(
             "cyc=${s.colorCycleSpeed}",
             "ptc=${s.particleCount}",
             "foc=${s.frequencyFocus}"
-        ).joinToString(";")
+        )
+        if (s.extraParameters.isNotEmpty()) {
+            val encodedExtra = s.extraParameters.entries
+                .sortedBy { it.key }
+                .joinToString(",") { "${it.key}:${it.value}" }
+            parts.add("xp=$encodedExtra")
+        }
+        return parts.joinToString(";")
     }
 
     companion object {
         private fun ensureOpaqueArgb(argb: Long): Long = (argb and 0x00FFFFFFL) or 0xFF000000L
 
+        internal fun sanitizeExtraKey(raw: String?): String? {
+            if (raw.isNullOrBlank()) return null
+            val trimmed = raw.trim()
+            if (trimmed.length > 48) return null
+            for (ch in trimmed) {
+                val ok = ch in 'a'..'z' || ch in 'A'..'Z' || ch in '0'..'9' || ch == '_' || ch == '-' || ch == '.'
+                if (!ok) return null
+            }
+            return trimmed
+        }
+
         fun deserializeCompact(raw: String?): VisualizationConfig? {
             if (raw.isNullOrBlank()) return null
-            val map = HashMap<String, String>(20)
+            val map = HashMap<String, String>(22)
             for (part in raw.split(';')) {
                 val eq = part.indexOf('=')
                 if (eq > 0 && eq < part.lastIndex) {
@@ -316,6 +750,23 @@ data class VisualizationConfig(
             if (map.isEmpty()) return null
             val def = VisualizationConfig()
             fun f(k: String, d: Float): Float = map[k]?.toFloatOrNull() ?: d
+            val extraRaw = map["xp"]
+            val extraMap = if (extraRaw.isNullOrBlank()) {
+                emptyMap()
+            } else {
+                val parsed = LinkedHashMap<String, Float>()
+                for (entry in extraRaw.split(',')) {
+                    val colon = entry.indexOf(':')
+                    if (colon > 0 && colon < entry.lastIndex) {
+                        val ek = sanitizeExtraKey(entry.substring(0, colon))
+                        val ev = entry.substring(colon + 1).trim().toFloatOrNull()
+                        if (ek != null && ev != null && ev.isFinite()) {
+                            parsed[ek] = ev
+                        }
+                    }
+                }
+                parsed.toMap()
+            }
             return VisualizationConfig(
                 palette = AuralisColorPalette.fromName(map["pal"]),
                 customPrimaryArgb = map["cp"]?.toLongOrNull() ?: def.customPrimaryArgb,
@@ -335,7 +786,8 @@ data class VisualizationConfig(
                 depthPerspective = f("dep", def.depthPerspective),
                 colorCycleSpeed = f("cyc", def.colorCycleSpeed),
                 particleCount = f("ptc", def.particleCount),
-                frequencyFocus = f("foc", def.frequencyFocus)
+                frequencyFocus = f("foc", def.frequencyFocus),
+                extraParameters = extraMap
             ).sanitized()
         }
     }
@@ -349,8 +801,23 @@ data class VisualizationDescriptor(
     val renderTech: VisualizationRenderTech,
     val supportedParameters: Set<VisualizationParameterId>,
     val defaultConfig: VisualizationConfig = VisualizationConfig(),
-    val isBuiltInOscilloscope: Boolean = false
-)
+    val isBuiltInOscilloscope: Boolean = false,
+    val primaryCategory: VisualizationMainCategory = VisualizationMainCategory.fromLegacyCategory(category),
+    val secondaryCategories: Set<VisualizationMainCategory> = emptySet(),
+    val searchTags: List<String> = emptyList(),
+    val audioRequirements: Set<VisualizationAudioRequirement> = emptySet(),
+    val perfTier: VisualizationPerfTier = VisualizationPerfTier.STANDARD,
+    val thumbnailSpec: VisualizationThumbnailSpec = VisualizationThumbnailSpec(),
+    val customParameterDefs: List<VisualizationSpecificParamDef> = emptyList()
+) {
+    fun belongsToMainCategory(mainCategory: VisualizationMainCategory): Boolean =
+        primaryCategory == mainCategory || mainCategory in secondaryCategories
+
+    fun allMainCategories(): Set<VisualizationMainCategory> = buildSet {
+        add(primaryCategory)
+        addAll(secondaryCategories)
+    }
+}
 
 data class VisualPreset(
     val id: String,
@@ -371,17 +838,21 @@ sealed class VisualPresetValidationResult {
  * Pure-Kotlin versioned JSON serializer/validator for Auralis Visual Presets.
  * Avoids `org.json` so unit tests run directly on JVM without Android stubs, and enforces strict
  * schema validation, parameter sanitization, and rejection of executable or malformed inputs.
+ * Supports v1 presets as well as forward-compatible v2 presets carrying category-specific extraParameters.
  */
 object VisualPresetJsonCodec {
     const val SCHEMA_VERSION = 1
+    const val SCHEMA_VERSION_V2 = 2
+    val SUPPORTED_SCHEMA_VERSIONS: Set<Int> = setOf(SCHEMA_VERSION, SCHEMA_VERSION_V2)
     private const val FORMAT_TAG = "auralis-visual-preset"
 
     fun toJson(preset: VisualPreset): String {
         val c = preset.config.sanitized()
-        val sb = StringBuilder(512)
+        val version = if (c.extraParameters.isEmpty()) SCHEMA_VERSION else SCHEMA_VERSION_V2
+        val sb = StringBuilder(576)
         sb.append("{\n")
         sb.append("  \"format\": \"").append(FORMAT_TAG).append("\",\n")
-        sb.append("  \"schemaVersion\": ").append(SCHEMA_VERSION).append(",\n")
+        sb.append("  \"schemaVersion\": ").append(version).append(",\n")
         sb.append("  \"id\": \"").append(escapeJson(preset.id)).append("\",\n")
         sb.append("  \"name\": \"").append(escapeJson(preset.name)).append("\",\n")
         sb.append("  \"visualizationId\": \"").append(escapeJson(preset.visualizationId)).append("\",\n")
@@ -407,7 +878,18 @@ object VisualPresetJsonCodec {
         sb.append("    \"colorCycleSpeed\": ").append(fmt(c.colorCycleSpeed)).append(",\n")
         sb.append("    \"particleCount\": ").append(fmt(c.particleCount)).append(",\n")
         sb.append("    \"frequencyFocus\": ").append(fmt(c.frequencyFocus)).append("\n")
-        sb.append("  }\n")
+        if (c.extraParameters.isEmpty()) {
+            sb.append("  }\n")
+        } else {
+            sb.append("  },\n")
+            sb.append("  \"extraParameters\": {\n")
+            val entries = c.extraParameters.entries.sortedBy { it.key }
+            entries.forEachIndexed { idx, (k, v) ->
+                val comma = if (idx < entries.lastIndex) "," else ""
+                sb.append("    \"").append(escapeJson(k)).append("\": ").append(fmt(v)).append(comma).append("\n")
+            }
+            sb.append("  }\n")
+        }
         sb.append("}")
         return sb.toString()
     }
@@ -415,6 +897,25 @@ object VisualPresetJsonCodec {
     fun fromJson(
         rawJson: String,
         isKnownVisualizationId: (String) -> Boolean
+    ): VisualPresetValidationResult = fromJsonInternal(
+        rawJson = rawJson,
+        isKnownVisualizationId = isKnownVisualizationId,
+        descriptorLookup = null
+    )
+
+    fun fromJson(
+        rawJson: String,
+        descriptorLookup: (String) -> VisualizationDescriptor?
+    ): VisualPresetValidationResult = fromJsonInternal(
+        rawJson = rawJson,
+        isKnownVisualizationId = { descriptorLookup(it) != null },
+        descriptorLookup = descriptorLookup
+    )
+
+    private fun fromJsonInternal(
+        rawJson: String,
+        isKnownVisualizationId: (String) -> Boolean,
+        descriptorLookup: ((String) -> VisualizationDescriptor?)?
     ): VisualPresetValidationResult {
         if (rawJson.isBlank()) {
             return VisualPresetValidationResult.Invalid("Preset JSON is empty.")
@@ -432,7 +933,7 @@ object VisualPresetJsonCodec {
 
         val versionNum = (root["schemaVersion"] as? Number)?.toInt()
             ?: return VisualPresetValidationResult.Invalid("Missing or invalid numeric 'schemaVersion'.")
-        if (versionNum != SCHEMA_VERSION) {
+        if (versionNum !in SUPPORTED_SCHEMA_VERSIONS) {
             return VisualPresetValidationResult.Invalid("Unsupported preset schemaVersion $versionNum.")
         }
 
@@ -446,11 +947,14 @@ object VisualPresetJsonCodec {
             return VisualPresetValidationResult.Invalid("Unknown visualizationId '$visId'.")
         }
 
+        val descriptor = descriptorLookup?.invoke(visId)
+        val descriptorDefConfig = descriptor?.defaultConfig?.sanitized()
+
         val paletteRaw = root["palette"] as? String
         val palette = AuralisColorPalette.fromName(paletteRaw)
 
         val customColors = (root["customColors"] as? Map<*, *>) ?: emptyMap<String, Any?>()
-        val def = VisualizationConfig()
+        val def = descriptorDefConfig ?: VisualizationConfig()
         val cp = parseHexArgb(customColors["primary"] as? String) ?: def.customPrimaryArgb
         val cs = parseHexArgb(customColors["secondary"] as? String) ?: def.customSecondaryArgb
         val ca = parseHexArgb(customColors["accent"] as? String) ?: def.customAccentArgb
@@ -459,14 +963,39 @@ object VisualPresetJsonCodec {
             ?: return VisualPresetValidationResult.Invalid("Missing 'parameters' object.")
 
         fun paramFloat(key: String, id: VisualizationParameterId): Float {
-            val rawVal = params[key] ?: return id.defaultValue
+            val rawVal = params[key] ?: return def.getParameter(id)
             val num = (rawVal as? Number)?.toFloat()
                 ?: throw IllegalArgumentException("Parameter '$key' must be numeric")
             if (!num.isFinite()) throw IllegalArgumentException("Parameter '$key' must be finite")
             return num.coerceIn(id.min, id.max)
         }
 
-        val config = try {
+        val extraMap = LinkedHashMap<String, Float>()
+        val rawExtra = root["extraParameters"]
+        if (rawExtra != null) {
+            val extraObj = rawExtra as? Map<*, *>
+                ?: return VisualPresetValidationResult.Invalid("'extraParameters' must be a JSON object.")
+            val customDefsByKey = descriptor?.customParameterDefs?.associateBy { it.key }
+            for ((rawKey, rawVal) in extraObj) {
+                val keyStr = VisualizationConfig.sanitizeExtraKey(rawKey as? String) ?: continue
+                val num = (rawVal as? Number)?.toFloat()
+                    ?: return VisualPresetValidationResult.Invalid("Extra parameter '$keyStr' must be numeric.")
+                if (!num.isFinite()) {
+                    return VisualPresetValidationResult.Invalid("Extra parameter '$keyStr' must be finite.")
+                }
+                if (customDefsByKey != null) {
+                    val customDef = customDefsByKey[keyStr]
+                    if (customDef != null) {
+                        extraMap[keyStr] = customDef.clamp(num)
+                    }
+                    // Unknown/unsupported extra params are ignored safely when descriptor metadata is present
+                } else {
+                    extraMap[keyStr] = num
+                }
+            }
+        }
+
+        val rawConfig = try {
             VisualizationConfig(
                 palette = palette,
                 customPrimaryArgb = cp,
@@ -486,10 +1015,17 @@ object VisualPresetJsonCodec {
                 depthPerspective = paramFloat("depthPerspective", VisualizationParameterId.DEPTH_PERSPECTIVE),
                 colorCycleSpeed = paramFloat("colorCycleSpeed", VisualizationParameterId.COLOR_CYCLE_SPEED),
                 particleCount = paramFloat("particleCount", VisualizationParameterId.PARTICLE_COUNT),
-                frequencyFocus = paramFloat("frequencyFocus", VisualizationParameterId.FREQUENCY_FOCUS)
+                frequencyFocus = paramFloat("frequencyFocus", VisualizationParameterId.FREQUENCY_FOCUS),
+                extraParameters = extraMap
             ).sanitized()
         } catch (ex: IllegalArgumentException) {
             return VisualPresetValidationResult.Invalid(ex.message ?: "Invalid parameter value.")
+        }
+
+        val finalConfig = if (descriptor != null) {
+            rawConfig.sanitizedFor(descriptor)
+        } else {
+            rawConfig
         }
 
         val id = (root["id"] as? String)?.trim()?.takeIf { it.isNotBlank() } ?: ""
@@ -498,7 +1034,7 @@ object VisualPresetJsonCodec {
                 id = id,
                 name = name,
                 visualizationId = visId,
-                config = config,
+                config = finalConfig,
                 isBuiltIn = false
             )
         )

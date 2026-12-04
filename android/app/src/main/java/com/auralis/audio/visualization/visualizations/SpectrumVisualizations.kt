@@ -1,19 +1,22 @@
 package com.auralis.audio.visualization.visualizations
 
-import android.opengl.GLES30
 import com.auralis.audio.domain.model.AuralisColorPalette
+import com.auralis.audio.domain.model.VisualizationAudioRequirement
 import com.auralis.audio.domain.model.VisualizationCategory
 import com.auralis.audio.domain.model.VisualizationConfig
 import com.auralis.audio.domain.model.VisualizationDescriptor
+import com.auralis.audio.domain.model.VisualizationMainCategory
 import com.auralis.audio.domain.model.VisualizationParameterId
+import com.auralis.audio.domain.model.VisualizationPerfTier
 import com.auralis.audio.domain.model.VisualizationRenderTech
+import com.auralis.audio.domain.model.VisualizationThumbnailMotif
+import com.auralis.audio.domain.model.VisualizationThumbnailSpec
 import com.auralis.audio.visualization.analysis.AuralisAudioAnalysisSnapshot
 import com.auralis.audio.visualization.engine.BaseAuralisVisualization
 import com.auralis.audio.visualization.engine.TouchState
 import com.auralis.audio.visualization.gl.GlRenderToolkit
 import kotlin.math.PI
 import kotlin.math.cos
-import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -37,6 +40,12 @@ object SpectrumVisualizations {
         id = "spec_classic_bars",
         name = "Classic Vertical Bars",
         category = VisualizationCategory.B_SPECTRUM,
+        primaryCategory = VisualizationMainCategory.SPECTRUM_FREQUENCY,
+        secondaryCategories = setOf(VisualizationMainCategory.MINIMAL_CLEAN, VisualizationMainCategory.AUDIO_INSTRUMENTS),
+        searchTags = listOf("bars", "fft", "peak", "eq", "classic", "analyzer"),
+        audioRequirements = setOf(VisualizationAudioRequirement.SPECTRUM_FFT),
+        perfTier = VisualizationPerfTier.LIGHT,
+        thumbnailSpec = VisualizationThumbnailSpec(VisualizationThumbnailMotif.SPECTRUM_BARS, densityHint = 5),
         description = "Precision logarithmic frequency bars with floating peak-hold indicators and phosphor bloom.",
         renderTech = VisualizationRenderTech.OPENGL_ES_GEOMETRY,
         supportedParameters = setOf(
@@ -61,6 +70,12 @@ object SpectrumVisualizations {
         id = "spec_mirrored",
         name = "Mirrored Spectrum",
         category = VisualizationCategory.B_SPECTRUM,
+        primaryCategory = VisualizationMainCategory.SPECTRUM_FREQUENCY,
+        secondaryCategories = setOf(VisualizationMainCategory.KALEIDOSCOPE, VisualizationMainCategory.AUDIO_INSTRUMENTS),
+        searchTags = listOf("mirrored", "symmetric", "dual", "horizon", "fft"),
+        audioRequirements = setOf(VisualizationAudioRequirement.SPECTRUM_FFT),
+        perfTier = VisualizationPerfTier.LIGHT,
+        thumbnailSpec = VisualizationThumbnailSpec(VisualizationThumbnailMotif.SPECTRUM_MIRRORED, densityHint = 5),
         description = "Symmetrical dual-horizon spectrum bars reflecting upward and downward from the center axis.",
         renderTech = VisualizationRenderTech.OPENGL_ES_GEOMETRY,
         supportedParameters = setOf(
@@ -85,6 +100,12 @@ object SpectrumVisualizations {
         id = "spec_circular",
         name = "Circular Spectrum",
         category = VisualizationCategory.B_SPECTRUM,
+        primaryCategory = VisualizationMainCategory.SPECTRUM_FREQUENCY,
+        secondaryCategories = setOf(VisualizationMainCategory.GEOMETRIC_WORLDS, VisualizationMainCategory.LIGHT_ENERGY),
+        searchTags = listOf("circular", "ring", "360", "radial", "halo"),
+        audioRequirements = setOf(VisualizationAudioRequirement.SPECTRUM_FFT, VisualizationAudioRequirement.BEAT_ONSET),
+        perfTier = VisualizationPerfTier.STANDARD,
+        thumbnailSpec = VisualizationThumbnailSpec(VisualizationThumbnailMotif.SPECTRUM_RADIAL, densityHint = 6, circular = true),
         description = "Rotating 360-degree harmonic spectrum ring with reactive inner bass halo.",
         renderTech = VisualizationRenderTech.OPENGL_ES_GEOMETRY,
         supportedParameters = setOf(
@@ -111,6 +132,12 @@ object SpectrumVisualizations {
         id = "spec_radial",
         name = "Radial Spectrum",
         category = VisualizationCategory.B_SPECTRUM,
+        primaryCategory = VisualizationMainCategory.SPECTRUM_FREQUENCY,
+        secondaryCategories = setOf(VisualizationMainCategory.LIGHT_ENERGY, VisualizationMainCategory.COSMIC_SPACE),
+        searchTags = listOf("radial", "sunburst", "beams", "star", "core"),
+        audioRequirements = setOf(VisualizationAudioRequirement.SPECTRUM_FFT),
+        perfTier = VisualizationPerfTier.STANDARD,
+        thumbnailSpec = VisualizationThumbnailSpec(VisualizationThumbnailMotif.SPECTRUM_RADIAL, densityHint = 5, circular = true),
         description = "Sunburst tapered frequency beams expanding symmetrically from an energetic core.",
         renderTech = VisualizationRenderTech.OPENGL_ES_GEOMETRY,
         supportedParameters = setOf(
@@ -135,6 +162,12 @@ object SpectrumVisualizations {
         id = "spec_mountain",
         name = "Spectrum Mountain",
         category = VisualizationCategory.B_SPECTRUM,
+        primaryCategory = VisualizationMainCategory.NATURE_ELEMENTS,
+        secondaryCategories = setOf(VisualizationMainCategory.SPECTRUM_FREQUENCY, VisualizationMainCategory.DREAMSCAPES),
+        searchTags = listOf("mountain", "ridge", "silhouette", "landscape", "peaks"),
+        audioRequirements = setOf(VisualizationAudioRequirement.SPECTRUM_FFT),
+        perfTier = VisualizationPerfTier.STANDARD,
+        thumbnailSpec = VisualizationThumbnailSpec(VisualizationThumbnailMotif.SPECTRUM_MOUNTAIN, densityHint = 4),
         description = "Layered mountain silhouette ridges driven by real-time sub-bass, mid, and treble contours.",
         renderTech = VisualizationRenderTech.OPENGL_ES_GEOMETRY,
         supportedParameters = setOf(
@@ -159,6 +192,12 @@ object SpectrumVisualizations {
         id = "spec_smooth_curve",
         name = "Smooth Spectrum Curve",
         category = VisualizationCategory.B_SPECTRUM,
+        primaryCategory = VisualizationMainCategory.SPECTRUM_FREQUENCY,
+        secondaryCategories = setOf(VisualizationMainCategory.MINIMAL_CLEAN, VisualizationMainCategory.WAVEFORMS),
+        searchTags = listOf("curve", "smooth", "spline", "contour", "underglow"),
+        audioRequirements = setOf(VisualizationAudioRequirement.SPECTRUM_FFT),
+        perfTier = VisualizationPerfTier.LIGHT,
+        thumbnailSpec = VisualizationThumbnailSpec(VisualizationThumbnailMotif.SPECTRUM_MOUNTAIN, densityHint = 3),
         description = "Anti-aliased spline spectrum contour with translucent harmonic underglow fill.",
         renderTech = VisualizationRenderTech.OPENGL_ES_GEOMETRY,
         supportedParameters = setOf(
@@ -183,6 +222,12 @@ object SpectrumVisualizations {
         id = "spec_filled_landscape",
         name = "Filled Spectrum Landscape",
         category = VisualizationCategory.B_SPECTRUM,
+        primaryCategory = VisualizationMainCategory.NATURE_ELEMENTS,
+        secondaryCategories = setOf(VisualizationMainCategory.SPECTRUM_FREQUENCY, VisualizationMainCategory.WORLDS_3D_TUNNELS),
+        searchTags = listOf("landscape", "valley", "depth", "terrain", "ridges"),
+        audioRequirements = setOf(VisualizationAudioRequirement.SPECTRUM_FFT),
+        perfTier = VisualizationPerfTier.STANDARD,
+        thumbnailSpec = VisualizationThumbnailSpec(VisualizationThumbnailMotif.SPECTRUM_MOUNTAIN, densityHint = 5),
         description = "Rolling depth-sorted spectrum valleys receding into a luminous horizon mist.",
         renderTech = VisualizationRenderTech.OPENGL_ES_GEOMETRY,
         supportedParameters = setOf(
@@ -193,12 +238,14 @@ object SpectrumVisualizations {
             VisualizationParameterId.SCALE,
             VisualizationParameterId.DEPTH_PERSPECTIVE,
             VisualizationParameterId.GLOW,
+            VisualizationParameterId.TRAIL_DECAY,
             VisualizationParameterId.COLOR_CYCLE_SPEED
         ),
         defaultConfig = VisualizationConfig(
             palette = AuralisColorPalette.AURORA,
             depthPerspective = 1.15f,
-            speed = 1.0f
+            speed = 1.0f,
+            trailDecay = 0.25f
         )
     )
 
@@ -206,6 +253,12 @@ object SpectrumVisualizations {
         id = "spec_frequency_columns",
         name = "Frequency Columns",
         category = VisualizationCategory.B_SPECTRUM,
+        primaryCategory = VisualizationMainCategory.SPECTRUM_FREQUENCY,
+        secondaryCategories = setOf(VisualizationMainCategory.RETRO_VINTAGE, VisualizationMainCategory.AUDIO_INSTRUMENTS),
+        searchTags = listOf("columns", "led", "cells", "studio", "segmented"),
+        audioRequirements = setOf(VisualizationAudioRequirement.SPECTRUM_FFT),
+        perfTier = VisualizationPerfTier.LIGHT,
+        thumbnailSpec = VisualizationThumbnailSpec(VisualizationThumbnailMotif.SPECTRUM_COLUMNS, densityHint = 5),
         description = "Crisp segmented studio analyzer columns with discrete harmonic cells and peak caps.",
         renderTech = VisualizationRenderTech.OPENGL_ES_GEOMETRY,
         supportedParameters = setOf(
@@ -227,6 +280,12 @@ object SpectrumVisualizations {
         id = "spec_floating_particles",
         name = "Floating Frequency Particles",
         category = VisualizationCategory.B_SPECTRUM,
+        primaryCategory = VisualizationMainCategory.PARTICLES,
+        secondaryCategories = setOf(VisualizationMainCategory.SPECTRUM_FREQUENCY, VisualizationMainCategory.LIGHT_ENERGY),
+        searchTags = listOf("particles", "floating", "bubbles", "frequency", "emitter"),
+        audioRequirements = setOf(VisualizationAudioRequirement.SPECTRUM_FFT, VisualizationAudioRequirement.BEAT_ONSET),
+        perfTier = VisualizationPerfTier.STANDARD,
+        thumbnailSpec = VisualizationThumbnailSpec(VisualizationThumbnailMotif.PARTICLE_SWARM, densityHint = 5),
         description = "Buoyant frequency-mapped particle emitters floating upward from energetic bands.",
         renderTech = VisualizationRenderTech.OPENGL_ES_GEOMETRY,
         supportedParameters = setOf(
@@ -249,6 +308,12 @@ object SpectrumVisualizations {
         id = "spec_landscape_3d",
         name = "3D-Style Spectrum Landscape",
         category = VisualizationCategory.B_SPECTRUM,
+        primaryCategory = VisualizationMainCategory.WORLDS_3D_TUNNELS,
+        secondaryCategories = setOf(VisualizationMainCategory.SPECTRUM_FREQUENCY, VisualizationMainCategory.CYBERPUNK),
+        searchTags = listOf("3d", "waterfall", "spectrogram", "terrain", "wireframe"),
+        audioRequirements = setOf(VisualizationAudioRequirement.SPECTRUM_FFT),
+        perfTier = VisualizationPerfTier.HEAVY,
+        thumbnailSpec = VisualizationThumbnailSpec(VisualizationThumbnailMotif.RETRO_GRID, densityHint = 5),
         description = "Perspective 3D spectrogram terrain waterfall projecting historical FFT ridges toward the viewer.",
         renderTech = VisualizationRenderTech.OPENGL_ES_GEOMETRY,
         supportedParameters = setOf(
@@ -260,12 +325,14 @@ object SpectrumVisualizations {
             VisualizationParameterId.DEPTH_PERSPECTIVE,
             VisualizationParameterId.THICKNESS,
             VisualizationParameterId.GLOW,
+            VisualizationParameterId.TRAIL_DECAY,
             VisualizationParameterId.COLOR_CYCLE_SPEED
         ),
         defaultConfig = VisualizationConfig(
             palette = AuralisColorPalette.ICE_BLUE,
             depthPerspective = 1.25f,
-            speed = 1.1f
+            speed = 1.1f,
+            trailDecay = 0.30f
         )
     )
 }
@@ -627,23 +694,18 @@ private class SmoothSpectrumCurveVisualization(descriptor: VisualizationDescript
     }
 }
 
-private class FilledSpectrumLandscapeVisualization(descriptor: VisualizationDescriptor) : BaseAuralisVisualization(descriptor) {
+internal class FilledSpectrumLandscapeVisualization(descriptor: VisualizationDescriptor) : BaseAuralisVisualization(descriptor) {
     companion object {
         private const val ROWS = 10
         private const val COLS = 48
     }
 
-    private val history = Array(ROWS) { FloatArray(COLS) }
+    internal val history = Array(ROWS) { FloatArray(COLS) }
     private var pushAccum = 0f
 
-    override fun render(
-        toolkit: GlRenderToolkit,
-        audio: AuralisAudioAnalysisSnapshot,
-        config: VisualizationConfig,
-        globalBrightness: Float
-    ) {
-        pushAccum += 0.35f * config.speed
-        if (pushAccum >= 1f) {
+    internal fun stepHistory(dtSec: Float, audio: AuralisAudioAnalysisSnapshot, config: VisualizationConfig) {
+        pushAccum += (dtSec * config.speed * 21f).coerceIn(0f, 3f)
+        while (pushAccum >= 1f) {
             pushAccum -= 1f
             for (r in ROWS - 1 downTo 1) {
                 history[r - 1].copyInto(history[r])
@@ -653,6 +715,15 @@ private class FilledSpectrumLandscapeVisualization(descriptor: VisualizationDesc
                 history[0][c] = (audio.logBands[band] * config.sensitivity).coerceIn(0f, 1.3f)
             }
         }
+    }
+
+    override fun render(
+        toolkit: GlRenderToolkit,
+        audio: AuralisAudioAnalysisSnapshot,
+        config: VisualizationConfig,
+        globalBrightness: Float
+    ) {
+        stepHistory(frameDtSec, audio, config)
 
         val geom = toolkit.geometry
         geom.resetBatch()
@@ -690,10 +761,9 @@ private class FilledSpectrumLandscapeVisualization(descriptor: VisualizationDesc
             }
         }
 
-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
-        GLES30.glViewport(0, 0, toolkit.surfaceWidth, toolkit.surfaceHeight)
-        toolkit.clearBackground(config)
+        toolkit.beginTrailPass(decay = (config.trailDecay * 0.28f).coerceIn(0f, 0.38f))
         geom.flushTriangles(additiveBlend = false)
+        toolkit.endTrailAndComposite(config, globalBrightness)
     }
 }
 
@@ -763,6 +833,24 @@ private class FloatingFrequencyParticlesVisualization(descriptor: VisualizationD
     private val bandMap = IntArray(MAX_P) { (it * 127) / MAX_P }
     private val sizeBias = FloatArray(MAX_P) { 6f + (it % 11) * 1.4f }
 
+    internal fun stepParticles(
+        activeCount: Int,
+        dt: Float,
+        timeSec: Float,
+        audio: AuralisAudioAnalysisSnapshot,
+        config: VisualizationConfig
+    ) {
+        for (i in 0 until activeCount) {
+            val energy = (audio.logBands[bandMap[i]] * config.sensitivity).coerceIn(0f, 1.4f)
+            py[i] += (vy[i] + energy * 1.4f) * dt
+            px[i] += sin(timeSec * 1.7f + i * 0.37f) * 0.24f * dt * (0.5f + audio.treble)
+            if (py[i] > 1.05f) {
+                py[i] = -0.95f
+                px[i] = -0.92f + (bandMap[i].toFloat() / 127f) * 1.84f
+            }
+        }
+    }
+
     override fun render(
         toolkit: GlRenderToolkit,
         audio: AuralisAudioAnalysisSnapshot,
@@ -773,15 +861,10 @@ private class FloatingFrequencyParticlesVisualization(descriptor: VisualizationD
         val geom = toolkit.geometry
         geom.resetBatch()
 
-        val dt = 0.016f * config.speed
+        val dt = scaledDt(config)
+        stepParticles(activeCount, dt, animTimeSec, audio, config)
         for (i in 0 until activeCount) {
             val energy = (audio.logBands[bandMap[i]] * config.sensitivity).coerceIn(0f, 1.4f)
-            py[i] += (vy[i] + energy * 1.4f) * dt
-            px[i] += sin(animTimeSec * 1.7f + i * 0.37f) * 0.004f * (0.5f + audio.treble)
-            if (py[i] > 1.05f) {
-                py[i] = -0.95f
-                px[i] = -0.92f + (bandMap[i].toFloat() / 127f) * 1.84f
-            }
             val u = bandMap[i].toFloat() / 127f
             sampleColor(u, config)
             val sz = (sizeBias[i] + energy * 24f) * (1f + audio.beatPulse * 0.25f)
@@ -804,14 +887,9 @@ private class SpectrumLandscape3DVisualization(descriptor: VisualizationDescript
     private val slices = Array(SLICES) { FloatArray(BINS) }
     private var stepAccum = 0f
 
-    override fun render(
-        toolkit: GlRenderToolkit,
-        audio: AuralisAudioAnalysisSnapshot,
-        config: VisualizationConfig,
-        globalBrightness: Float
-    ) {
-        stepAccum += 0.45f * config.speed
-        if (stepAccum >= 1f) {
+    internal fun stepSlices(dtSec: Float, audio: AuralisAudioAnalysisSnapshot, config: VisualizationConfig) {
+        stepAccum += (dtSec * config.speed * 27f).coerceIn(0f, 3f)
+        while (stepAccum >= 1f) {
             stepAccum -= 1f
             for (s in SLICES - 1 downTo 1) {
                 slices[s - 1].copyInto(slices[s])
@@ -821,6 +899,15 @@ private class SpectrumLandscape3DVisualization(descriptor: VisualizationDescript
                 slices[0][b] = (audio.logBands[band] * config.sensitivity).coerceIn(0f, 1.35f)
             }
         }
+    }
+
+    override fun render(
+        toolkit: GlRenderToolkit,
+        audio: AuralisAudioAnalysisSnapshot,
+        config: VisualizationConfig,
+        globalBrightness: Float
+    ) {
+        stepSlices(frameDtSec, audio, config)
 
         val geom = toolkit.geometry
         geom.resetBatch()
@@ -828,6 +915,7 @@ private class SpectrumLandscape3DVisualization(descriptor: VisualizationDescript
         val fov = 1.6f * config.depthPerspective.coerceIn(0.4f, 1.6f)
         val camHeight = 0.78f
         val aspect = toolkit.aspectRatio()
+        val baseHalfThick = 0.0048f * config.thickness
 
         fun projectX(wx: Float, wz: Float): Float = (wx / (wz + fov)) * fov / aspect.coerceAtLeast(0.6f)
         fun projectY(wy: Float, wz: Float): Float = ((wy - camHeight) / (wz + fov)) * fov + 0.15f
@@ -835,6 +923,7 @@ private class SpectrumLandscape3DVisualization(descriptor: VisualizationDescript
         for (s in SLICES - 1 downTo 0) {
             val z = 0.25f + s * 0.16f
             val rowFade = (1f - s.toFloat() / SLICES.toFloat()).coerceIn(0.15f, 1f)
+            val segHalfThick = baseHalfThick * (0.45f + rowFade * 0.55f)
             var prevX = 0f
             var prevY = 0f
 
@@ -851,23 +940,32 @@ private class SpectrumLandscape3DVisualization(descriptor: VisualizationDescript
                 val bl = rgbTmp[2] * rowFade
 
                 if (b > 0) {
-                    geom.addLine(prevX, prevY, sx, sy, r, g, bl, 0.95f)
+                    geom.addCapsuleSegment(
+                        prevX, prevY, sx, sy,
+                        halfThicknessNdcY = segHalfThick,
+                        aspect = aspect,
+                        r0 = r, g0 = g, b0 = bl, a0 = 0.95f
+                    )
                 }
                 if (s > 0) {
                     val zNear = 0.25f + (s - 1) * 0.16f
                     val wyNear = slices[s - 1][b] * 0.68f * config.scale
                     val sxNear = projectX(wx, zNear)
                     val syNear = projectY(wyNear, zNear)
-                    geom.addLine(sx, sy, sxNear, syNear, r * 0.7f, g * 0.7f, bl * 0.7f, 0.65f)
+                    geom.addCapsuleSegment(
+                        sx, sy, sxNear, syNear,
+                        halfThicknessNdcY = segHalfThick * 0.72f,
+                        aspect = aspect,
+                        r0 = r * 0.7f, g0 = g * 0.7f, b0 = bl * 0.7f, a0 = 0.65f
+                    )
                 }
                 prevX = sx
                 prevY = sy
             }
         }
 
-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
-        GLES30.glViewport(0, 0, toolkit.surfaceWidth, toolkit.surfaceHeight)
-        toolkit.clearBackground(config)
-        geom.flushLines(lineWidthPx = 2.2f * config.thickness, additiveBlend = true)
+        toolkit.beginTrailPass(decay = (config.trailDecay * 0.32f).coerceIn(0f, 0.42f))
+        geom.flushTriangles(additiveBlend = true)
+        toolkit.endTrailAndComposite(config, globalBrightness)
     }
 }

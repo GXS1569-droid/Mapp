@@ -1,12 +1,16 @@
 package com.auralis.audio.visualization.visualizations
 
-import android.opengl.GLES30
 import com.auralis.audio.domain.model.AuralisColorPalette
+import com.auralis.audio.domain.model.VisualizationAudioRequirement
 import com.auralis.audio.domain.model.VisualizationCategory
 import com.auralis.audio.domain.model.VisualizationConfig
 import com.auralis.audio.domain.model.VisualizationDescriptor
+import com.auralis.audio.domain.model.VisualizationMainCategory
 import com.auralis.audio.domain.model.VisualizationParameterId
+import com.auralis.audio.domain.model.VisualizationPerfTier
 import com.auralis.audio.domain.model.VisualizationRenderTech
+import com.auralis.audio.domain.model.VisualizationThumbnailMotif
+import com.auralis.audio.domain.model.VisualizationThumbnailSpec
 import com.auralis.audio.visualization.analysis.AuralisAudioAnalysisSnapshot
 import com.auralis.audio.visualization.engine.BaseAuralisVisualization
 import com.auralis.audio.visualization.gl.GlRenderToolkit
@@ -34,6 +38,12 @@ object RetroDigitalVisualizations {
         id = "retro_eq_display",
         name = "Retro Equalizer Display",
         category = VisualizationCategory.G_RETRO_DIGITAL,
+        primaryCategory = VisualizationMainCategory.RETRO_VINTAGE,
+        secondaryCategories = setOf(VisualizationMainCategory.SPECTRUM_FREQUENCY, VisualizationMainCategory.AUDIO_INSTRUMENTS),
+        searchTags = listOf("retro", "led", "rack", "eq", "vintage", "bars"),
+        audioRequirements = setOf(VisualizationAudioRequirement.SPECTRUM_FFT),
+        perfTier = VisualizationPerfTier.LIGHT,
+        thumbnailSpec = VisualizationThumbnailSpec(VisualizationThumbnailMotif.SPECTRUM_COLUMNS, densityHint = 5),
         description = "Vintage LED studio rack analyzer with stepped peak-hold indicators and warm phosphor falloff.",
         renderTech = VisualizationRenderTech.OPENGL_ES_GEOMETRY,
         supportedParameters = setOf(
@@ -48,6 +58,12 @@ object RetroDigitalVisualizations {
         id = "retro_digital_waveform",
         name = "Digital Waveform Display",
         category = VisualizationCategory.G_RETRO_DIGITAL,
+        primaryCategory = VisualizationMainCategory.RETRO_VINTAGE,
+        secondaryCategories = setOf(VisualizationMainCategory.WAVEFORMS, VisualizationMainCategory.GLITCH_DIGITAL),
+        searchTags = listOf("crt", "digital", "quantized", "oscilloscope", "grid", "stairstep"),
+        audioRequirements = setOf(VisualizationAudioRequirement.TIME_DOMAIN_WAVEFORM),
+        perfTier = VisualizationPerfTier.LIGHT,
+        thumbnailSpec = VisualizationThumbnailSpec(VisualizationThumbnailMotif.WAVEFORM_RIBBON, densityHint = 4),
         description = "Sample-and-hold quantized stairstep CRT digital oscilloscope trace with calibration grid.",
         renderTech = VisualizationRenderTech.OPENGL_ES_GEOMETRY,
         supportedParameters = setOf(
@@ -62,6 +78,12 @@ object RetroDigitalVisualizations {
         id = "retro_matrix_field",
         name = "Matrix-Inspired Audio Field",
         category = VisualizationCategory.G_RETRO_DIGITAL,
+        primaryCategory = VisualizationMainCategory.GLITCH_DIGITAL,
+        secondaryCategories = setOf(VisualizationMainCategory.MOTION_TYPOGRAPHY, VisualizationMainCategory.CYBERPUNK),
+        searchTags = listOf("matrix", "glyph", "cascade", "digital", "rain"),
+        audioRequirements = setOf(VisualizationAudioRequirement.SPECTRUM_FFT),
+        perfTier = VisualizationPerfTier.STANDARD,
+        thumbnailSpec = VisualizationThumbnailSpec(VisualizationThumbnailMotif.RETRO_MATRIX, densityHint = 6),
         description = "Cascading digital glyphs & vertical pulse streams whose luminance follows FFT energy.",
         renderTech = VisualizationRenderTech.OPENGL_ES_GEOMETRY,
         supportedParameters = setOf(
@@ -76,20 +98,32 @@ object RetroDigitalVisualizations {
         id = "retro_neon_grid",
         name = "Neon Grid",
         category = VisualizationCategory.G_RETRO_DIGITAL,
+        primaryCategory = VisualizationMainCategory.CYBERPUNK,
+        secondaryCategories = setOf(VisualizationMainCategory.WORLDS_3D_TUNNELS, VisualizationMainCategory.RETRO_VINTAGE),
+        searchTags = listOf("synthwave", "outrun", "sunset", "grid", "neon", "horizon"),
+        audioRequirements = setOf(VisualizationAudioRequirement.SPECTRUM_FFT),
+        perfTier = VisualizationPerfTier.STANDARD,
+        thumbnailSpec = VisualizationThumbnailSpec(VisualizationThumbnailMotif.RETRO_GRID, densityHint = 5),
         description = "Synthwave receding 3D perspective horizon grid & segmented sunset reacting to sub-bass.",
         renderTech = VisualizationRenderTech.OPENGL_ES_GEOMETRY,
         supportedParameters = setOf(
             VisualizationParameterId.SPEED, VisualizationParameterId.SENSITIVITY, VisualizationParameterId.DENSITY,
             VisualizationParameterId.INTENSITY, VisualizationParameterId.DEPTH_PERSPECTIVE, VisualizationParameterId.THICKNESS,
-            VisualizationParameterId.GLOW, VisualizationParameterId.COLOR_CYCLE_SPEED
+            VisualizationParameterId.GLOW, VisualizationParameterId.TRAIL_DECAY, VisualizationParameterId.COLOR_CYCLE_SPEED
         ),
-        defaultConfig = VisualizationConfig(palette = AuralisColorPalette.CYBERPUNK, depthPerspective = 1.2f)
+        defaultConfig = VisualizationConfig(palette = AuralisColorPalette.CYBERPUNK, depthPerspective = 1.2f, trailDecay = 0.35f)
     )
 
     val DIGITAL_SPECTRUM_DESC = VisualizationDescriptor(
         id = "retro_digital_spectrum",
         name = "Digital Spectrum Analyzer",
         category = VisualizationCategory.G_RETRO_DIGITAL,
+        primaryCategory = VisualizationMainCategory.GLITCH_DIGITAL,
+        secondaryCategories = setOf(VisualizationMainCategory.SPECTRUM_FREQUENCY, VisualizationMainCategory.AUDIO_INSTRUMENTS),
+        searchTags = listOf("digital", "fft", "studio", "calibration", "analyzer"),
+        audioRequirements = setOf(VisualizationAudioRequirement.SPECTRUM_FFT),
+        perfTier = VisualizationPerfTier.LIGHT,
+        thumbnailSpec = VisualizationThumbnailSpec(VisualizationThumbnailMotif.SPECTRUM_BARS, densityHint = 6),
         description = "High-precision pixel-cell FFT analyzer grid with digital tick markers and dual peak trails.",
         renderTech = VisualizationRenderTech.OPENGL_ES_GEOMETRY,
         supportedParameters = setOf(
@@ -104,6 +138,12 @@ object RetroDigitalVisualizations {
         id = "retro_vector_display",
         name = "Retro Vector Display",
         category = VisualizationCategory.G_RETRO_DIGITAL,
+        primaryCategory = VisualizationMainCategory.RETRO_VINTAGE,
+        secondaryCategories = setOf(VisualizationMainCategory.AUDIO_INSTRUMENTS, VisualizationMainCategory.CYBERPUNK),
+        searchTags = listOf("arcade", "vector", "radar", "scanner", "1980s"),
+        audioRequirements = setOf(VisualizationAudioRequirement.SPECTRUM_FFT),
+        perfTier = VisualizationPerfTier.LIGHT,
+        thumbnailSpec = VisualizationThumbnailSpec(VisualizationThumbnailMotif.RETRO_VECTOR, densityHint = 5, circular = true),
         description = "1980s monochrome/neon arcade vector graphics radar & polyhedral scanner.",
         renderTech = VisualizationRenderTech.OPENGL_ES_GEOMETRY,
         supportedParameters = setOf(
@@ -118,20 +158,33 @@ object RetroDigitalVisualizations {
         id = "retro_wireframe_grid",
         name = "Audio-Reactive Wireframe Grid",
         category = VisualizationCategory.G_RETRO_DIGITAL,
+        primaryCategory = VisualizationMainCategory.CYBERPUNK,
+        secondaryCategories = setOf(VisualizationMainCategory.WORLDS_3D_TUNNELS, VisualizationMainCategory.ARCHITECTURE),
+        searchTags = listOf("wireframe", "mesh", "3d", "cyber", "grid", "ripple"),
+        audioRequirements = setOf(VisualizationAudioRequirement.SPECTRUM_FFT),
+        perfTier = VisualizationPerfTier.STANDARD,
+        thumbnailSpec = VisualizationThumbnailSpec(VisualizationThumbnailMotif.RETRO_GRID, densityHint = 5),
         description = "Perspective 3D wireframe mesh surface dynamically rippled by real-time spectrum bins.",
         renderTech = VisualizationRenderTech.OPENGL_ES_GEOMETRY,
         supportedParameters = setOf(
             VisualizationParameterId.SPEED, VisualizationParameterId.SENSITIVITY, VisualizationParameterId.DENSITY,
             VisualizationParameterId.INTENSITY, VisualizationParameterId.SCALE, VisualizationParameterId.DEPTH_PERSPECTIVE,
-            VisualizationParameterId.THICKNESS, VisualizationParameterId.GLOW, VisualizationParameterId.COLOR_CYCLE_SPEED
+            VisualizationParameterId.THICKNESS, VisualizationParameterId.GLOW, VisualizationParameterId.TRAIL_DECAY,
+            VisualizationParameterId.COLOR_CYCLE_SPEED
         ),
-        defaultConfig = VisualizationConfig(palette = AuralisColorPalette.NEON, depthPerspective = 1.15f)
+        defaultConfig = VisualizationConfig(palette = AuralisColorPalette.NEON, depthPerspective = 1.15f, trailDecay = 0.30f)
     )
 
     val DIGITAL_PULSE_DESC = VisualizationDescriptor(
         id = "retro_digital_pulse",
         name = "Digital Pulse Patterns",
         category = VisualizationCategory.G_RETRO_DIGITAL,
+        primaryCategory = VisualizationMainCategory.MOTION_TYPOGRAPHY,
+        secondaryCategories = setOf(VisualizationMainCategory.GLITCH_DIGITAL, VisualizationMainCategory.GEOMETRIC_WORLDS),
+        searchTags = listOf("pulse", "matrix", "rings", "led", "beat", "quantized"),
+        audioRequirements = setOf(VisualizationAudioRequirement.SPECTRUM_FFT, VisualizationAudioRequirement.BEAT_ONSET),
+        perfTier = VisualizationPerfTier.LIGHT,
+        thumbnailSpec = VisualizationThumbnailSpec(VisualizationThumbnailMotif.GEOMETRIC_RINGS, densityHint = 5, circular = true),
         description = "Quantized concentric LED matrix rings illuminating rhythmically on beats and spectral peaks.",
         renderTech = VisualizationRenderTech.OPENGL_ES_GEOMETRY,
         supportedParameters = setOf(
@@ -229,17 +282,27 @@ private class DigitalWaveformDisplayVisualization(descriptor: VisualizationDescr
     }
 }
 
-private class MatrixAudioFieldVisualization(descriptor: VisualizationDescriptor) : BaseAuralisVisualization(descriptor) {
+internal class MatrixAudioFieldVisualization(descriptor: VisualizationDescriptor) : BaseAuralisVisualization(descriptor) {
     companion object { private const val COLS = 44 }
-    private val headY = FloatArray(COLS) { 1f - ((it * 0.37f) % 2f) }
+    internal val headY = FloatArray(COLS) { 1f - ((it * 0.37f) % 2f) }
     private val speedMul = FloatArray(COLS) { 0.65f + (it % 5) * 0.18f }
+
+    internal fun stepMatrix(cols: Int, dtSec: Float, audio: AuralisAudioAnalysisSnapshot, config: VisualizationConfig) {
+        val dt = (dtSec * config.speed).coerceIn(0.0005f, 0.25f)
+        for (c in 0 until cols) {
+            val band = ((c.toFloat() / cols) * 127f).toInt().coerceIn(0, 127)
+            val e = (audio.logBands[band] * config.sensitivity).coerceIn(0f, 1.3f)
+            headY[c] -= dt * speedMul[c] * (0.55f + e * 1.6f)
+            if (headY[c] < -1.15f) headY[c] = 1.08f
+        }
+    }
 
     override fun render(toolkit: GlRenderToolkit, audio: AuralisAudioAnalysisSnapshot, config: VisualizationConfig, globalBrightness: Float) {
         val cols = (32 * config.density).roundToInt().coerceIn(16, COLS)
         val geom = toolkit.geometry
         geom.resetBatch()
 
-        val dt = 0.016f * config.speed
+        stepMatrix(cols, frameDtSec, audio, config)
         val colStep = 1.92f / cols
         val cellW = colStep * 0.58f
         val cellH = 0.042f
@@ -247,9 +310,6 @@ private class MatrixAudioFieldVisualization(descriptor: VisualizationDescriptor)
         for (c in 0 until cols) {
             val band = ((c.toFloat() / cols) * 127f).toInt().coerceIn(0, 127)
             val e = (audio.logBands[band] * config.sensitivity).coerceIn(0f, 1.3f)
-            headY[c] -= dt * speedMul[c] * (0.55f + e * 1.6f)
-            if (headY[c] < -1.15f) headY[c] = 1.08f
-
             val x0 = -0.96f + c * colStep + (colStep - cellW) * 0.5f
             val x1 = x0 + cellW
             val trailCells = 9
@@ -275,6 +335,7 @@ private class NeonGridVisualization(descriptor: VisualizationDescriptor) : BaseA
     override fun render(toolkit: GlRenderToolkit, audio: AuralisAudioAnalysisSnapshot, config: VisualizationConfig, globalBrightness: Float) {
         val geom = toolkit.geometry
         geom.resetBatch()
+        val aspect = toolkit.aspectRatio()
 
         val horizonY = 0.08f
         // Segmented retro sun above horizon
@@ -285,31 +346,37 @@ private class NeonGridVisualization(descriptor: VisualizationDescriptor) : BaseA
             val y0 = horizonY + 0.04f + u * sunR * 1.45f
             val y1 = y0 + (sunR * 1.45f / sunSlices) * (0.55f + 0.35f * (1f - u))
             val dy = (y0 - (horizonY + sunR * 0.5f)) / (sunR * 0.9f)
-            val halfW = kotlin.math.sqrt((1f - dy * dy).coerceIn(0.01f, 1f)) * sunR / toolkit.aspectRatio().coerceAtLeast(0.7f)
+            val halfW = kotlin.math.sqrt((1f - dy * dy).coerceIn(0.01f, 1f)) * sunR / aspect.coerceAtLeast(0.7f)
             sampleColor(u * 0.7f, config)
             geom.addQuadGradientY(-halfW, halfW, y0, y1, rgbTmp[0], rgbTmp[1], rgbTmp[2], 0.92f, rgbTmp[0], rgbTmp[1], rgbTmp[2], 0.92f)
         }
-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
-        GLES30.glViewport(0, 0, toolkit.surfaceWidth, toolkit.surfaceHeight)
-        toolkit.clearBackground(config)
+
+        // Single FBO beginTrailPass, flushing sun first then additive perspective grid capsules before single composite
+        toolkit.beginTrailPass(decay = (config.trailDecay * 0.35f).coerceIn(0f, 0.45f))
         geom.flushTriangles(additiveBlend = false)
 
-        // Perspective synthwave ground grid lines
+        // Perspective synthwave ground grid capsules
         geom.resetBatch()
         sampleColor(0.55f, config)
         val r = rgbTmp[0]; val g = rgbTmp[1]; val b = rgbTmp[2]
+        val lineThick = 0.0052f * config.thickness
 
         // Horizon bar
-        geom.addLine(-1f, horizonY, 1f, horizonY, r, g, b, 1f)
+        geom.addCapsuleSegment(-1f, horizonY, 1f, horizonY, lineThick * 1.2f, aspect, r, g, b, 1f)
 
-        val scroll = (animTimeSec * config.speed * (0.65f + audio.bass * 0.9f)) % 1f
+        val scroll = (animTimeSec * (0.65f + audio.bass * 0.9f)) % 1f
         val hLines = (12 * config.density).roundToInt().coerceIn(6, 20)
         for (i in 0 until hLines) {
             val t = ((i.toFloat() / hLines) + scroll / hLines) % 1f
             val persp = t * t // quadratic crowding toward horizon
             val y = horizonY - (persp * 1.08f * config.depthPerspective.coerceIn(0.6f, 1.4f))
             if (y >= -1f) {
-                geom.addLine(-1f, y, 1f, y, r, g, b, (0.35f + persp * 0.65f).coerceIn(0.2f, 1f))
+                geom.addCapsuleSegment(
+                    -1f, y, 1f, y,
+                    halfThicknessNdcY = lineThick * (0.45f + persp * 0.65f),
+                    aspect = aspect,
+                    r0 = r, g0 = g, b0 = b, a0 = (0.35f + persp * 0.65f).coerceIn(0.2f, 1f)
+                )
             }
         }
 
@@ -317,10 +384,11 @@ private class NeonGridVisualization(descriptor: VisualizationDescriptor) : BaseA
         for (i in -vLines / 2..vLines / 2) {
             val xTop = i * (0.14f / (vLines / 12f))
             val xBot = xTop * 6.5f
-            geom.addLine(xTop, horizonY, xBot, -1f, r, g, b, 0.85f)
+            geom.addCapsuleSegment(xTop, horizonY, xBot, -1f, lineThick * 0.85f, aspect, r, g, b, 0.85f)
         }
 
-        geom.flushLines(lineWidthPx = 2.4f * config.thickness, additiveBlend = true)
+        geom.flushTriangles(additiveBlend = true)
+        toolkit.endTrailAndComposite(config, globalBrightness)
     }
 }
 
@@ -423,6 +491,7 @@ private class ReactiveWireframeGridVisualization(descriptor: VisualizationDescri
 
         val fov = 1.9f * config.depthPerspective.coerceIn(0.6f, 1.6f)
         val aspect = toolkit.aspectRatio()
+        val baseHalfThick = 0.0046f * config.thickness
 
         fun px(wx: Float, wz: Float): Float = (wx / wz) * fov / aspect.coerceAtLeast(0.6f)
         fun py(wy: Float, wz: Float): Float = ((wy - 0.55f) / wz) * fov + 0.16f
@@ -430,6 +499,7 @@ private class ReactiveWireframeGridVisualization(descriptor: VisualizationDescri
         for (r in 0 until rows) {
             val zr = 1.1f + r * 0.22f
             val depthFade = (1f - r.toFloat() / rows).coerceIn(0.15f, 1f)
+            val segHalfThick = baseHalfThick * (0.45f + depthFade * 0.55f)
             for (c in 0 until cols) {
                 val u = c.toFloat() / (cols - 1)
                 val wx = (u - 0.5f) * 3.4f * config.scale
@@ -445,21 +515,20 @@ private class ReactiveWireframeGridVisualization(descriptor: VisualizationDescri
                     val wxN = (uN - 0.5f) * 3.4f * config.scale
                     val bN = ((uN * 127f).toInt() + r * 5) % 128
                     val hN = audio.logBands[bN] * config.sensitivity * 0.45f * sin(uN * PI.toFloat() + animTimeSec * 2f + r * 0.4f)
-                    geom.addLine(sx, sy, px(wxN, zr), py(hN, zr), cr, cg, cb, 0.92f)
+                    geom.addCapsuleSegment(sx, sy, px(wxN, zr), py(hN, zr), segHalfThick, aspect, cr, cg, cb, 0.92f)
                 }
                 if (r + 1 < rows) {
                     val zrN = 1.1f + (r + 1) * 0.22f
                     val bR = ((u * 127f).toInt() + (r + 1) * 5) % 128
                     val hR = audio.logBands[bR] * config.sensitivity * 0.45f * sin(u * PI.toFloat() + animTimeSec * 2f + (r + 1) * 0.4f)
-                    geom.addLine(sx, sy, px(wx, zrN), py(hR, zrN), cr, cg, cb, 0.72f)
+                    geom.addCapsuleSegment(sx, sy, px(wx, zrN), py(hR, zrN), segHalfThick * 0.78f, aspect, cr, cg, cb, 0.72f)
                 }
             }
         }
 
-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
-        GLES30.glViewport(0, 0, toolkit.surfaceWidth, toolkit.surfaceHeight)
-        toolkit.clearBackground(config)
-        geom.flushLines(lineWidthPx = 2.0f * config.thickness, additiveBlend = true)
+        toolkit.beginTrailPass(decay = (config.trailDecay * 0.30f).coerceIn(0f, 0.40f))
+        geom.flushTriangles(additiveBlend = true)
+        toolkit.endTrailAndComposite(config, globalBrightness)
     }
 }
 

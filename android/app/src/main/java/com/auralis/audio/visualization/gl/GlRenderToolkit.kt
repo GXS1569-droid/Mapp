@@ -104,6 +104,10 @@ class GlRenderToolkit {
     var surfaceHeight: Int = 1
         private set
 
+    var frameDtSec: Float = 1f / 60f
+    var activeBackgroundConfig: VisualizationConfig = VisualizationConfig()
+    var qualityTier: Int = 2
+
     fun initialize(width: Int, height: Int, qualityScale: Float): String? {
         surfaceWidth = width.coerceAtLeast(1)
         surfaceHeight = height.coerceAtLeast(1)
@@ -151,6 +155,7 @@ class GlRenderToolkit {
         if (!framebufferPool.isReady) {
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
             GLES30.glViewport(0, 0, surfaceWidth, surfaceHeight)
+            clearBackground(activeBackgroundConfig)
             return
         }
         val prevTex = framebufferPool.readTextureId()
@@ -160,13 +165,18 @@ class GlRenderToolkit {
             GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
             return
         }
+        // Normalize persistence and zoom across 30/60/90/120 FPS (reference = 60 FPS)
+        val dtScale60 = (frameDtSec * 60f).coerceIn(0.25f, 4.5f)
+        val dtDecay = Math.pow(decay.coerceIn(0.01f, 0.975f).toDouble(), dtScale60.toDouble()).toFloat()
+        val dtZoom = 1f + (zoom.coerceIn(0.95f, 1.05f) - 1f) * dtScale60
+
         GLES30.glDisable(GLES30.GL_BLEND)
         decayProgram.use()
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, prevTex)
         decayProgram.setInt("uPrevTex", 0)
-        decayProgram.setFloat("uDecay", decay.coerceIn(0f, 0.975f))
-        decayProgram.setFloat("uZoom", zoom.coerceIn(0.95f, 1.05f))
+        decayProgram.setFloat("uDecay", dtDecay.coerceIn(0f, 0.985f))
+        decayProgram.setFloat("uZoom", dtZoom.coerceIn(0.94f, 1.06f))
         drawFullScreenQuad()
     }
 
@@ -221,7 +231,8 @@ class GlRenderToolkit {
         globalBrightness: Float,
         touchX: Float,
         touchY: Float,
-        touchActive: Boolean
+        touchActive: Boolean,
+        touchStrength: Float = if (touchActive) 1f else 0f
     ) {
         program.use()
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
@@ -237,7 +248,8 @@ class GlRenderToolkit {
         program.setVec4("uAudio", audio.bass, audio.mid, audio.treble, audio.rmsMono)
         program.setVec4("uAudioAtt", audio.subBass, audio.bassAtt, audio.midAtt, audio.trebleAtt)
         program.setVec4("uPulse", audio.beatPulse, audio.onsetPulse, audio.stereoWidth, audio.spectralCentroid)
-        program.setVec4("uTouch", touchX, touchY, if (touchActive) 1f else 0f, audio.stereoCorrelation)
+        program.setVec4("uTouch", touchX.coerceIn(0f, 1f), touchY.coerceIn(0f, 1f), touchStrength.coerceIn(0f, 1f), audio.stereoCorrelation)
+        program.setVec4("uTouchParams", if (touchActive) 1f else 0f, touchStrength.coerceIn(0f, 1f), aspectRatio(), qualityTier.toFloat())
 
         val p = config.effectivePrimaryArgb()
         val s = config.effectiveSecondaryArgb()

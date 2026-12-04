@@ -365,11 +365,13 @@ class AuralisAudioAnalyzer(
         val rawTreb = compress((trebleSum / max(1, trebleN)) * 22.0f * gain)
         val rawPres = compress((presenceSum / max(1, presenceN)) * 26.0f * gain)
 
-        // Attack/release asymmetric smoothing (fast attack, smooth release)
+        // Attack/release asymmetric smoothing (fast attack, smooth release), frame-rate independent (exact at 60 FPS)
+        val dtFrames60 = (dt * 60f).coerceIn(0.25f, 4.5f)
         fun envelope(prev: Float, raw: Float): Float {
             val attack = 0.68f - smoothAlpha * 0.30f
             val release = 0.25f - smoothAlpha * 0.16f
-            val factor = if (raw > prev) attack.coerceIn(0.15f, 0.85f) else release.coerceIn(0.05f, 0.60f)
+            val baseFactor = if (raw > prev) attack.coerceIn(0.15f, 0.85f) else release.coerceIn(0.05f, 0.60f)
+            val factor = 1f - (1f - baseFactor).pow(dtFrames60)
             return prev + (raw - prev) * factor
         }
 
@@ -381,9 +383,11 @@ class AuralisAudioAnalyzer(
         sTreble = envelope(sTreble, rawTreb)
         sPresence = envelope(sPresence, rawPres)
 
-        attBass = attBass * 0.94f + sBass * 0.06f
-        attMid = attMid * 0.94f + sMid * 0.06f
-        attTreble = attTreble * 0.94f + sTreble * 0.06f
+        val slowKeep = 0.94f.pow(dtFrames60)
+        val slowTake = 1f - slowKeep
+        attBass = attBass * slowKeep + sBass * slowTake
+        attMid = attMid * slowKeep + sMid * slowTake
+        attTreble = attTreble * slowKeep + sTreble * slowTake
 
         out.subBass = sSubBass
         out.bass = sBass
@@ -452,15 +456,18 @@ class AuralisAudioAnalyzer(
         } else {
             0.25f
         }
-        sCentroid = sCentroid * 0.85f + rawCentroid * 0.15f
+        val centroidKeep = 0.85f.pow(dtFrames60)
+        sCentroid = sCentroid * centroidKeep + rawCentroid * (1f - centroidKeep)
         out.spectralCentroid = sCentroid
 
         // Beat / onset / transient detection
         val normFlux = (fluxAccum / AuralisAudioAnalysisSnapshot.LOG_BAND_COUNT.toFloat() * 3.5f).coerceIn(0f, 1.5f)
         val normBassFlux = (bassFluxAccum / 32f * 3.2f).coerceIn(0f, 1.8f)
 
-        avgSpectralFlux = avgSpectralFlux * 0.92f + normFlux * 0.08f
-        avgBassFlux = avgBassFlux * 0.90f + normBassFlux * 0.10f
+        val fluxKeep = 0.92f.pow(dtFrames60)
+        val bassFluxKeep = 0.90f.pow(dtFrames60)
+        avgSpectralFlux = avgSpectralFlux * fluxKeep + normFlux * (1f - fluxKeep)
+        avgBassFlux = avgBassFlux * bassFluxKeep + normBassFlux * (1f - bassFluxKeep)
 
         val bassThreshold = (0.045f + avgBassFlux * (1.75f / beatGain)).coerceIn(0.03f, 0.95f)
         val transientThreshold = (0.055f + avgSpectralFlux * (1.80f / beatGain)).coerceIn(0.04f, 0.95f)
@@ -489,13 +496,13 @@ class AuralisAudioAnalyzer(
             lastBeatTimeMs = nowMs
             beatPulseEnv = 1.0f
         } else {
-            beatPulseEnv *= (1f - 5.5f * dt).coerceIn(0.60f, 0.96f)
+            beatPulseEnv *= kotlin.math.exp((-5.5f * dt).toDouble()).toFloat()
         }
 
         if (transientTriggered) {
             onsetPulseEnv = max(onsetPulseEnv, (normFlux * 1.1f).coerceIn(0.35f, 1.0f))
         } else {
-            onsetPulseEnv *= (1f - 7.0f * dt).coerceIn(0.55f, 0.94f)
+            onsetPulseEnv *= kotlin.math.exp((-7.0f * dt).toDouble()).toFloat()
         }
 
         out.isBeat = beatTriggered
@@ -506,7 +513,9 @@ class AuralisAudioAnalyzer(
     }
 
     private fun decayToSilence(out: AuralisAudioAnalysisSnapshot, dt: Float) {
-        val decay = (1f - 6.5f * dt).coerceIn(0.65f, 0.92f)
+        val dtFrames60 = (dt * 60f).coerceIn(0.25f, 4.5f)
+        val decay = kotlin.math.exp((-6.5f * dt).toDouble()).toFloat().coerceIn(0.55f, 0.96f)
+        val slowDecay = 0.94f.pow(dtFrames60)
         val peakDecay = 0.45f * dt
 
         out.isAudioActive = false
@@ -521,9 +530,9 @@ class AuralisAudioAnalyzer(
         sHighMid *= decay
         sTreble *= decay
         sPresence *= decay
-        attBass *= 0.94f
-        attMid *= 0.94f
-        attTreble *= 0.94f
+        attBass *= slowDecay
+        attMid *= slowDecay
+        attTreble *= slowDecay
         beatPulseEnv *= decay
         onsetPulseEnv *= decay
 

@@ -48,15 +48,17 @@ class AuralisVisualizationManager(
 
     fun selectVisualization(id: String): VisualizationDescriptor {
         val resolvedId = resolveValidRenderableId(id)
+        val desc = VisualizationRegistry.findDescriptor(resolvedId)
         synchronized(configLock) {
             desiredVisualizationId = resolvedId
-            activeConfigSnapshot = configsById.getOrPut(resolvedId) { defaultConfigFor(resolvedId) }.sanitized()
+            activeConfigSnapshot = configsById.getOrPut(resolvedId) { defaultConfigFor(resolvedId) }.sanitizedFor(desc)
         }
         return activeDescriptor()
     }
 
     fun updateActiveConfig(config: VisualizationConfig): VisualizationConfig {
-        val sanitized = config.sanitized()
+        val desc = VisualizationRegistry.findDescriptor(desiredVisualizationId)
+        val sanitized = config.sanitizedFor(desc)
         synchronized(configLock) {
             configsById[desiredVisualizationId] = sanitized
             activeConfigSnapshot = sanitized
@@ -65,7 +67,8 @@ class AuralisVisualizationManager(
     }
 
     fun updateConfigFor(visualizationId: String, config: VisualizationConfig): VisualizationConfig {
-        val sanitized = config.sanitized()
+        val desc = VisualizationRegistry.findDescriptor(visualizationId)
+        val sanitized = config.sanitizedFor(desc)
         synchronized(configLock) {
             configsById[visualizationId] = sanitized
             if (visualizationId == desiredVisualizationId) {
@@ -78,13 +81,15 @@ class AuralisVisualizationManager(
     fun restoreConfigs(savedConfigs: Map<String, VisualizationConfig>, activeId: String) {
         synchronized(configLock) {
             for ((k, v) in savedConfigs) {
-                if (VisualizationRegistry.isKnownId(k)) {
-                    configsById[k] = v.sanitized()
+                val desc = VisualizationRegistry.findDescriptor(k)
+                if (desc != null) {
+                    configsById[k] = v.sanitizedFor(desc)
                 }
             }
             val resolved = resolveValidRenderableId(activeId)
+            val activeDesc = VisualizationRegistry.findDescriptor(resolved)
             desiredVisualizationId = resolved
-            activeConfigSnapshot = configsById.getOrPut(resolved) { defaultConfigFor(resolved) }.sanitized()
+            activeConfigSnapshot = configsById.getOrPut(resolved) { defaultConfigFor(resolved) }.sanitizedFor(activeDesc)
         }
     }
 
@@ -196,6 +201,8 @@ class AuralisVisualizationManager(
         }
     }
 
-    private fun defaultConfigFor(id: String): VisualizationConfig =
-        VisualizationRegistry.findDescriptor(id)?.defaultConfig?.sanitized() ?: VisualizationConfig()
+    private fun defaultConfigFor(id: String): VisualizationConfig {
+        val desc = VisualizationRegistry.findDescriptor(id)
+        return desc?.defaultConfig?.sanitizedFor(desc) ?: VisualizationConfig()
+    }
 }

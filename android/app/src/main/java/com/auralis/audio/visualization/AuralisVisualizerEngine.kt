@@ -52,10 +52,12 @@ class AuralisVisualizerEngine : VisualizerEngine {
             activeVisualizationId = defaultDescriptor.id,
             activeVisualizationName = defaultDescriptor.name,
             activeVisualizationCategory = defaultDescriptor.category,
+            activeMainCategory = defaultDescriptor.primaryCategory,
             activeVisualizationDescription = defaultDescriptor.description,
             activeRenderTech = defaultDescriptor.renderTech,
             activeConfig = defaultDescriptor.defaultConfig,
             supportedParameters = defaultDescriptor.supportedParameters,
+            customParameterDefs = defaultDescriptor.customParameterDefs,
             availableVisualizations = VisualizationRegistry.allDescriptors()
         )
     )
@@ -110,10 +112,12 @@ class AuralisVisualizerEngine : VisualizerEngine {
                     activeVisualizationId = currentDesc.id,
                     activeVisualizationName = currentDesc.name,
                     activeVisualizationCategory = currentDesc.category,
+                    activeMainCategory = currentDesc.primaryCategory,
                     activeVisualizationDescription = currentDesc.description,
                     activeRenderTech = currentDesc.renderTech,
                     activeConfig = visualizationManager.currentConfigSnapshot(),
                     supportedParameters = currentDesc.supportedParameters,
+                    customParameterDefs = currentDesc.customParameterDefs,
                     fallbackNotice = notice
                 )
             }
@@ -154,10 +158,12 @@ class AuralisVisualizerEngine : VisualizerEngine {
                 activeVisualizationId = desc.id,
                 activeVisualizationName = desc.name,
                 activeVisualizationCategory = desc.category,
+                activeMainCategory = desc.primaryCategory,
                 activeVisualizationDescription = desc.description,
                 activeRenderTech = desc.renderTech,
                 activeConfig = config,
                 supportedParameters = desc.supportedParameters,
+                customParameterDefs = desc.customParameterDefs,
                 activePresetId = null,
                 activePresetName = null,
                 fallbackNotice = null
@@ -213,10 +219,12 @@ class AuralisVisualizerEngine : VisualizerEngine {
                 activeVisualizationId = desc.id,
                 activeVisualizationName = desc.name,
                 activeVisualizationCategory = desc.category,
+                activeMainCategory = desc.primaryCategory,
                 activeVisualizationDescription = desc.description,
                 activeRenderTech = desc.renderTech,
-                activeConfig = preset.config.sanitized(),
+                activeConfig = preset.config.sanitizedFor(desc),
                 supportedParameters = desc.supportedParameters,
+                customParameterDefs = desc.customParameterDefs,
                 activePresetId = preset.id,
                 activePresetName = preset.name,
                 fallbackNotice = null
@@ -263,10 +271,12 @@ class AuralisVisualizerEngine : VisualizerEngine {
                 activeVisualizationId = desc.id,
                 activeVisualizationName = desc.name,
                 activeVisualizationCategory = desc.category,
+                activeMainCategory = desc.primaryCategory,
                 activeVisualizationDescription = desc.description,
                 activeRenderTech = desc.renderTech,
                 activeConfig = activeCfg,
                 supportedParameters = desc.supportedParameters,
+                customParameterDefs = desc.customParameterDefs,
                 favoriteVisualizationIds = favoriteIds
             )
             errorCoordinator.applyModeTransition(updated, targetMode)
@@ -498,10 +508,12 @@ class AuralisVisualizerEngine : VisualizerEngine {
                 activeVisualizationId = desc.id,
                 activeVisualizationName = desc.name,
                 activeVisualizationCategory = desc.category,
+                activeMainCategory = desc.primaryCategory,
                 activeVisualizationDescription = desc.description,
                 activeRenderTech = desc.renderTech,
                 activeConfig = activeCfg,
                 supportedParameters = desc.supportedParameters,
+                customParameterDefs = desc.customParameterDefs,
                 oscilloscopeSettings = oscilloscopeSettingsOverride ?: state.oscilloscopeSettings
             )
             errorCoordinator.applyModeTransition(withMode, mode)

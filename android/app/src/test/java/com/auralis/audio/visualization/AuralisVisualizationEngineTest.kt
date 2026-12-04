@@ -4,10 +4,15 @@ import com.auralis.audio.domain.model.AuralisColorPalette
 import com.auralis.audio.domain.model.VisualPreset
 import com.auralis.audio.domain.model.VisualPresetJsonCodec
 import com.auralis.audio.domain.model.VisualPresetValidationResult
+import com.auralis.audio.domain.model.VisualizationAudioRequirement
 import com.auralis.audio.domain.model.VisualizationCategory
 import com.auralis.audio.domain.model.VisualizationConfig
+import com.auralis.audio.domain.model.VisualizationDescriptor
 import com.auralis.audio.domain.model.VisualizationEngineMode
+import com.auralis.audio.domain.model.VisualizationMainCategory
 import com.auralis.audio.domain.model.VisualizationParameterId
+import com.auralis.audio.domain.model.VisualizationRenderTech
+import com.auralis.audio.domain.model.VisualizationSpecificParamDef
 import com.auralis.audio.domain.model.VisualizerQuality
 import com.auralis.audio.visualization.engine.AuralisVisualizationManager
 import com.auralis.audio.visualization.engine.VisualizationRegistry
@@ -183,5 +188,116 @@ class AuralisVisualizationEngineTest {
         engine.updateQuality(VisualizerQuality.ULTRA)
         assertEquals(2048, engine.visualizerState.value.quality.fftSize)
         assertFalse(engine.visualizerState.value.isFullScreen)
+    }
+
+    @Test
+    fun taxonomyDefinesAll24CategoriesAndEnrichesAll58Descriptors() {
+        val categories = VisualizationMainCategory.entries
+        assertEquals(24, categories.size)
+        assertEquals((1..24).toList(), categories.map { it.sortOrder }.sorted())
+
+        for (cat in categories) {
+            assertTrue(cat.displayName.isNotBlank())
+            assertTrue(cat.shortName.isNotBlank())
+            assertTrue(cat.description.isNotBlank())
+            assertTrue(cat.iconKey.isNotBlank())
+            assertEquals(cat, VisualizationMainCategory.fromIdOrName(cat.name))
+            assertEquals(cat, VisualizationMainCategory.fromIdOrName(cat.displayName))
+        }
+        for (legacy in VisualizationCategory.entries) {
+            assertNotNull(VisualizationMainCategory.fromLegacyCategory(legacy))
+        }
+
+        val all = VisualizationRegistry.allDescriptors()
+        assertEquals(58, all.size)
+        for (desc in all) {
+            assertTrue("Missing searchTags for ${desc.id}", desc.searchTags.isNotEmpty())
+            assertTrue("Missing audioRequirements for ${desc.id}", desc.audioRequirements.isNotEmpty())
+            assertTrue("Descriptor must belong to its primaryCategory for ${desc.id}", desc.belongsToMainCategory(desc.primaryCategory))
+            assertTrue("Descriptor must appear in registry byMainCategory for ${desc.id}", desc in VisualizationRegistry.byMainCategory(desc.primaryCategory))
+        }
+
+        // Tag & alias search reaches secondary and tag-indexed visuals cleanly
+        val mountains = VisualizationRegistry.search("mountain")
+        assertTrue(mountains.any { it.id == "spec_mountain" })
+        val underwater = VisualizationRegistry.byMainCategory(VisualizationMainCategory.UNDERWATER, includeSecondary = true)
+        assertTrue(underwater.isNotEmpty())
+
+        // Engine sync reflects activeMainCategory
+        runBlocking {
+            val engine = FoundationVisualizerEngine()
+            engine.selectVisualization("spec_mountain")
+            assertEquals(VisualizationMainCategory.NATURE_ELEMENTS, engine.visualizerState.value.activeMainCategory)
+        }
+    }
+
+    @Test
+    fun presetCodecV2AndSanitizedForSupportExtraParametersAndBackwardCompatibility() {
+        val customDefs = listOf(
+            VisualizationSpecificParamDef(
+                key = "branch_angle",
+                label = "Branch Angle",
+                min = 10f,
+                max = 90f,
+                defaultValue = 35f,
+                unitSuffix = "deg"
+            ),
+            VisualizationSpecificParamDef(
+                key = "recursion_depth",
+                label = "Recursion Depth",
+                min = 1f,
+                max = 8f,
+                defaultValue = 5f
+            )
+        )
+        val syntheticDescriptor = VisualizationDescriptor(
+            id = "geom_layered_tunnels",
+            name = "Layered Geometry Tunnels",
+            category = VisualizationCategory.E_GEOMETRIC,
+            description = "Test descriptor with custom defs",
+            renderTech = VisualizationRenderTech.OPENGL_ES_GEOMETRY,
+            supportedParameters = setOf(VisualizationParameterId.SPEED, VisualizationParameterId.GLOW),
+            defaultConfig = VisualizationConfig(speed = 1.0f, glow = 0.9f, rotation = 0.35f),
+            audioRequirements = setOf(VisualizationAudioRequirement.SPECTRUM_FFT),
+            customParameterDefs = customDefs
+        )
+
+        val dirtyCfg = VisualizationConfig(
+            speed = 1.6f,
+            rotation = -1.2f, // unsupported on syntheticDescriptor -> should revert to default 0.35f
+            extraParameters = mapOf(
+                "branch_angle" to 140f, // out of max 90f -> clamped to 90f
+                "unknown_key" to 42f    // not in descriptor -> dropped
+            )
+        )
+        val sanitized = dirtyCfg.sanitizedFor(syntheticDescriptor)
+        assertEquals(1.6f, sanitized.speed, 1e-5f)
+        assertEquals(0.35f, sanitized.rotation, 1e-5f)
+        assertEquals(90f, sanitized.getExtraParameter(customDefs[0]), 1e-5f)
+        assertEquals(5f, sanitized.getExtraParameter(customDefs[1]), 1e-5f)
+        assertFalse(sanitized.extraParameters.containsKey("unknown_key"))
+
+        val presetV2 = VisualPreset(
+            id = "vp_v2_test",
+            name = "Fractal Test Look",
+            visualizationId = syntheticDescriptor.id,
+            config = sanitized
+        )
+        val jsonV2 = VisualPresetJsonCodec.toJson(presetV2)
+        assertTrue(jsonV2.contains("\"schemaVersion\": 2"))
+        assertTrue(jsonV2.contains("\"extraParameters\""))
+
+        val parsedV2 = VisualPresetJsonCodec.fromJson(jsonV2) { id ->
+            if (id == syntheticDescriptor.id) syntheticDescriptor else null
+        }
+        assertTrue(parsedV2 is VisualPresetValidationResult.Valid)
+        val restoredCfg = (parsedV2 as VisualPresetValidationResult.Valid).preset.config
+        assertEquals(90f, restoredCfg.getExtraParameter(customDefs[0]), 1e-3f)
+        assertEquals(5f, restoredCfg.getExtraParameter(customDefs[1]), 1e-3f)
+        assertFalse(restoredCfg.extraParameters.containsKey("unknown_key"))
+
+        // Compact serialization preserves extraParameters cleanly
+        val compactRestored = VisualizationConfig.deserializeCompact(sanitized.serializeCompact())
+        assertEquals(90f, compactRestored!!.extraParameters["branch_angle"] ?: 0f, 1e-3f)
     }
 }

@@ -65,7 +65,7 @@ class GlDynamicGeometry {
     companion object {
         // Vertex layout for TRIANGLES & LINES: x, y, r, g, b, a (6 floats)
         const val FLOATS_PER_COLOR_VERT = 6
-        const val MAX_COLOR_VERTICES = 24_576
+        const val MAX_COLOR_VERTICES = 32_768
 
         // Vertex layout for POINTS: x, y, sizePx, r, g, b, a (7 floats)
         const val FLOATS_PER_POINT_VERT = 7
@@ -236,6 +236,51 @@ class GlDynamicGeometry {
         addVertex(x0 - nx, y0 - ny, r0, g0, b0, a0)
         addVertex(x1 + nx, y1 + ny, r1, g1, b1, a1)
         addVertex(x1 - nx, y1 - ny, r1, g1, b1, a1)
+    }
+
+    /**
+     * Adds an aspect-corrected beveled capsule segment (quad body + tapered end caps) so lines
+     * stay clean, thick, and gap-free across all mobile GPU drivers without relying on `GL_LINES`.
+     */
+    fun addCapsuleSegment(
+        x0: Float, y0: Float, x1: Float, y1: Float,
+        halfThicknessNdcY: Float,
+        aspect: Float,
+        r0: Float, g0: Float, b0: Float, a0: Float,
+        r1: Float = r0, g1: Float = g0, b1: Float = b0, a1: Float = a0
+    ) {
+        if (colorVertexCount + 12 > MAX_COLOR_VERTICES) {
+            addThickSegment(x0, y0, x1, y1, halfThicknessNdcY, aspect, r0, g0, b0, a0, r1, g1, b1, a1)
+            return
+        }
+        val safeAspect = aspect.coerceAtLeast(0.25f)
+        val dx = (x1 - x0) * safeAspect
+        val dy = y1 - y0
+        val len = hypot(dx, dy)
+        if (len < 1e-6f || !len.isFinite()) return
+
+        val ux = (dx / len) * (halfThicknessNdcY / safeAspect)
+        val uy = (dy / len) * halfThicknessNdcY
+        val nx = (-dy / len) * (halfThicknessNdcY / safeAspect)
+        val ny = (dx / len) * halfThicknessNdcY
+
+        // Core quad
+        addVertex(x0 - nx, y0 - ny, r0, g0, b0, a0)
+        addVertex(x0 + nx, y0 + ny, r0, g0, b0, a0)
+        addVertex(x1 + nx, y1 + ny, r1, g1, b1, a1)
+
+        addVertex(x0 - nx, y0 - ny, r0, g0, b0, a0)
+        addVertex(x1 + nx, y1 + ny, r1, g1, b1, a1)
+        addVertex(x1 - nx, y1 - ny, r1, g1, b1, a1)
+
+        // Beveled end caps
+        addVertex(x0 - nx, y0 - ny, r0, g0, b0, a0)
+        addVertex(x0 - ux, y0 - uy, r0, g0, b0, a0 * 0.85f)
+        addVertex(x0 + nx, y0 + ny, r0, g0, b0, a0)
+
+        addVertex(x1 - nx, y1 - ny, r1, g1, b1, a1)
+        addVertex(x1 + nx, y1 + ny, r1, g1, b1, a1)
+        addVertex(x1 + ux, y1 + uy, r1, g1, b1, a1 * 0.85f)
     }
 
     /**
