@@ -69,8 +69,17 @@ class AuralisVisualizationEngineTest {
         val expansionIds = registeredIds - original58Ids.toSet()
         assertEquals("Expected 242 expansion visualizations alongside 58 legacy IDs", 242, expansionIds.size)
 
-        // Permanent oscilloscopes remain strictly 2 in A_OSCILLOSCOPE
-        assertEquals(2, VisualizationRegistry.byCategory(VisualizationCategory.A_OSCILLOSCOPE).size)
+        // Permanent oscilloscopes remain strictly 2 alongside 6 expansion A_OSCILLOSCOPE visualizations (8 total)
+        val oscilloscopeCategory = VisualizationRegistry.byCategory(VisualizationCategory.A_OSCILLOSCOPE)
+        assertEquals(8, oscilloscopeCategory.size)
+        val builtInOscilloscopes = oscilloscopeCategory.filter { it.isBuiltInOscilloscope }
+        assertEquals(2, builtInOscilloscopes.size)
+        assertEquals(
+            setOf(VisualizationRegistry.OSC_CLASSIC_ID, VisualizationRegistry.OSC_STEREO_XY_ID),
+            builtInOscilloscopes.map { it.id }.toSet()
+        )
+        val expansionOscilloscopes = oscilloscopeCategory.filterNot { it.isBuiltInOscilloscope }
+        assertEquals(6, expansionOscilloscopes.size)
         assertTrue(VisualizationRegistry.byCategory(VisualizationCategory.B_SPECTRUM).size >= 10)
         assertTrue(VisualizationRegistry.byCategory(VisualizationCategory.C_WAVEFORM).size >= 8)
         assertTrue(VisualizationRegistry.byCategory(VisualizationCategory.D_PARTICLE).size >= 7)
