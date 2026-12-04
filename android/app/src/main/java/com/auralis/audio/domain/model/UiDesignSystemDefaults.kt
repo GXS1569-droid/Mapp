@@ -110,6 +110,7 @@ object UiDesignSystemDefaults {
                 ),
                 navigation = UiNavigationConfig(
                     bottomTabOrder = defaultBottomTabs(),
+                    hiddenBottomTabs = setOf(NavTabId.STUDIO),
                     showNavLabels = true,
                     navBarStyle = UiNavBarStyle.GLASS_FLOAT,
                     navBarPosition = UiNavBarPosition.FLOATING
@@ -181,6 +182,7 @@ object UiDesignSystemDefaults {
                 ),
                 navigation = UiNavigationConfig(
                     bottomTabOrder = defaultBottomTabs(),
+                    hiddenBottomTabs = setOf(NavTabId.STUDIO),
                     showNavLabels = true,
                     navBarStyle = UiNavBarStyle.MINIMAL_HAIRLINE,
                     navBarPosition = UiNavBarPosition.BOTTOM
@@ -252,6 +254,7 @@ object UiDesignSystemDefaults {
                 ),
                 navigation = UiNavigationConfig(
                     bottomTabOrder = defaultBottomTabs(),
+                    hiddenBottomTabs = setOf(NavTabId.STUDIO),
                     showNavLabels = true,
                     navBarStyle = UiNavBarStyle.NEON_EDGE,
                     navBarPosition = UiNavBarPosition.BOTTOM
@@ -323,6 +326,7 @@ object UiDesignSystemDefaults {
                 ),
                 navigation = UiNavigationConfig(
                     bottomTabOrder = defaultBottomTabs(),
+                    hiddenBottomTabs = setOf(NavTabId.STUDIO),
                     showNavLabels = true,
                     navBarStyle = UiNavBarStyle.LIQUID_CAPSULE,
                     navBarPosition = UiNavBarPosition.FLOATING

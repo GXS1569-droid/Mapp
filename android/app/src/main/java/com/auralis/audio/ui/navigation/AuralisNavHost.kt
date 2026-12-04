@@ -328,10 +328,10 @@ fun AuralisRootScaffold(
                             if (navAtTop) {
                                 AuralisAdaptiveNavBar(
                                     uiConfig = uiConfig,
-                                    activeTab = currentDestination.primaryTab(),
-                                    onSelectTab = { tab ->
-                                        if (tab == AuralisPrimaryTab.PLAYER) openPlayer()
-                                        else navigateTo(tab.destination)
+                                    currentDestination = currentDestination,
+                                    onSelectDestination = { dest ->
+                                        if (dest == AuralisDestination.PLAYER) openPlayer()
+                                        else navigateTo(dest)
                                     }
                                 )
                             }
@@ -409,10 +409,10 @@ fun AuralisRootScaffold(
                             if (navAtBottom) {
                                 AuralisAdaptiveNavBar(
                                     uiConfig = uiConfig,
-                                    activeTab = currentDestination.primaryTab(),
-                                    onSelectTab = { tab ->
-                                        if (tab == AuralisPrimaryTab.PLAYER) openPlayer()
-                                        else navigateTo(tab.destination)
+                                    currentDestination = currentDestination,
+                                    onSelectDestination = { dest ->
+                                        if (dest == AuralisDestination.PLAYER) openPlayer()
+                                        else navigateTo(dest)
                                     }
                                 )
                             }
@@ -800,8 +800,8 @@ private fun AuralisHostBackdrop(
 @Composable
 private fun AuralisAdaptiveNavBar(
     uiConfig: UiConfig,
-    activeTab: AuralisPrimaryTab?,
-    onSelectTab: (AuralisPrimaryTab) -> Unit
+    currentDestination: AuralisDestination,
+    onSelectDestination: (AuralisDestination) -> Unit
 ) {
     val nav = uiConfig.navigation
     val visibleTabIds = nav.visibleBottomTabs()
@@ -858,8 +858,13 @@ private fun AuralisAdaptiveNavBar(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 visibleTabIds.forEach { tabId ->
-                    val tab = AuralisPrimaryTab.fromNavTabId(tabId)
-                    val selected = tab == activeTab
+                    val primaryTab = AuralisPrimaryTab.fromNavTabId(tabId)
+                    val targetDestination = tabId.resolveDestination()
+                    val selected = if (primaryTab != null) {
+                        primaryTab == currentDestination.primaryTab()
+                    } else {
+                        currentDestination == targetDestination
+                    }
                     val pillCorner = if (style == UiNavBarStyle.LIQUID_CAPSULE) 20.dp else 10.dp
                     Column(
                         modifier = Modifier
@@ -874,13 +879,13 @@ private fun AuralisAdaptiveNavBar(
                                     Color.Transparent
                                 }
                             )
-                            .clickable { onSelectTab(tab) }
+                            .clickable { onSelectDestination(targetDestination) }
                             .padding(vertical = if (nav.showNavLabels) 6.dp else 9.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Icon(
-                            imageVector = tab.icon,
+                            imageVector = tabId.resolveIcon(),
                             contentDescription = nav.labelFor(tabId),
                             tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(21.dp)

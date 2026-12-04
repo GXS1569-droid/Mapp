@@ -40,19 +40,24 @@ enum class AuralisPrimaryTab(
     LIBRARY(NavTabId.LIBRARY, "Library", Icons.Outlined.LibraryMusic, AuralisDestination.SONGS),
     PLAYER(NavTabId.PLAYER, "Player", Icons.Outlined.PlayCircle, AuralisDestination.PLAYER),
     EQUALIZER(NavTabId.EQUALIZER, "EQ", Icons.Outlined.Equalizer, AuralisDestination.EQUALIZER),
-    VISUALS(NavTabId.VISUALS, "Visuals", Icons.Outlined.AutoGraph, AuralisDestination.VISUALIZER),
-    STUDIO(NavTabId.STUDIO, "Studio", Icons.Outlined.Palette, AuralisDestination.UI_STUDIO);
+    VISUALS(NavTabId.VISUALS, "Visuals", Icons.Outlined.AutoGraph, AuralisDestination.VISUALIZER);
 
     companion object {
-        fun fromNavTabId(id: NavTabId): AuralisPrimaryTab = when (id) {
+        fun fromNavTabId(id: NavTabId): AuralisPrimaryTab? = when (id) {
             NavTabId.LIBRARY -> LIBRARY
             NavTabId.PLAYER -> PLAYER
             NavTabId.EQUALIZER -> EQUALIZER
             NavTabId.VISUALS -> VISUALS
-            NavTabId.STUDIO -> STUDIO
+            NavTabId.STUDIO -> null
         }
     }
 }
+
+fun NavTabId.resolveIcon(): ImageVector =
+    AuralisPrimaryTab.fromNavTabId(this)?.icon ?: Icons.Outlined.Palette
+
+fun NavTabId.resolveDestination(): AuralisDestination =
+    AuralisPrimaryTab.fromNavTabId(this)?.destination ?: AuralisDestination.UI_STUDIO
 
 enum class AuralisDrawerSection(val title: String) {
     LIBRARY("LIBRARY"),
@@ -111,7 +116,7 @@ enum class AuralisDestination(
         EFFECTS -> AuralisPrimaryTab.EQUALIZER
         VISUALIZER,
         VISUALIZER_BROWSER -> AuralisPrimaryTab.VISUALS
-        UI_STUDIO -> AuralisPrimaryTab.STUDIO
+        UI_STUDIO,
         SETTINGS,
         ABOUT -> null
     }

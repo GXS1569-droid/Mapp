@@ -507,7 +507,7 @@ data class UiNavigationConfig(
         NavTabId.EQUALIZER,
         NavTabId.VISUALS
     ),
-    val hiddenBottomTabs: Set<NavTabId> = emptySet(),
+    val hiddenBottomTabs: Set<NavTabId> = setOf(NavTabId.STUDIO),
     val showNavLabels: Boolean = true,
     val navBarStyle: UiNavBarStyle = UiNavBarStyle.GLASS_FLOAT,
     val navBarPosition: UiNavBarPosition = UiNavBarPosition.BOTTOM,

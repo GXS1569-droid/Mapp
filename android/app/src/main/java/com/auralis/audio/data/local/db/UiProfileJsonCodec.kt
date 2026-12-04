@@ -190,10 +190,14 @@ object UiProfileJsonCodec {
             val tabOrder = (navMap["bottomTabOrder"] as? List<*>)
                 ?.mapNotNull { NavTabId.fromName(it as? String) }
                 .orEmpty()
-            val hiddenTabs = (navMap["hiddenBottomTabs"] as? List<*>)
-                ?.mapNotNull { NavTabId.fromName(it as? String) }
-                ?.toSet()
-                .orEmpty()
+            val hiddenTabs = if (navMap.containsKey("hiddenBottomTabs")) {
+                (navMap["hiddenBottomTabs"] as? List<*>)
+                    ?.mapNotNull { NavTabId.fromName(it as? String) }
+                    ?.toSet()
+                    .orEmpty()
+            } else {
+                setOf(NavTabId.STUDIO)
+            }
             val labelsMap = (navMap["customTabLabels"] as? Map<*, *>)
                 ?.entries
                 ?.mapNotNull { (k, v) ->
