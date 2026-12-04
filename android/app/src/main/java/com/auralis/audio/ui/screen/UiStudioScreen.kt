@@ -796,15 +796,18 @@ private fun UiStudioLiveScreenPreviewCard(
     onSelectScreen: (CustomizableScreenId) -> Unit
 ) {
     val activeTrack = uiState.playback.currentTrack
-    val artBitmap = if (activeTrack != null) {
+    val resolvedArt = if (activeTrack != null) {
         rememberTrackArtwork(
             track = activeTrack,
             artworkManager = artworkManager,
             artworkRevision = uiState.library.artworkRevision,
             maxDimensionPx = 220
-        )?.asImageBitmap()
+        )
     } else {
         null
+    }
+    val artBitmap = remember(resolvedArt?.bitmap) {
+        resolvedArt?.bitmap?.takeIf { !it.isRecycled }?.asImageBitmap()
     }
 
     val accent = Color(draft.colors.accentArgb)

@@ -76,6 +76,7 @@ fun PowerampHardwarePanel(
     borderColor: Color = MaterialTheme.colorScheme.outline.copy(alpha = 0.55f),
     cornerRadius: Dp = 12.dp,
     contentPadding: Dp = 12.dp,
+    highlighted: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val uiConfig = LocalAuralisUiConfig.current
@@ -84,17 +85,23 @@ fun PowerampHardwarePanel(
     if (containerColor == MaterialTheme.colorScheme.surface) {
         AuralisStyledSurface(
             modifier = modifier,
+            highlighted = highlighted,
             cornerRadiusOverride = resolvedRadius,
             contentPadding = resolvedPadding,
             content = content
         )
     } else {
         val bw = uiConfig.componentStyle.borderWidthDp.coerceAtLeast(0f).dp
+        val resolvedBorderColor = if (highlighted) {
+            MaterialTheme.colorScheme.primary.copy(alpha = 0.68f)
+        } else {
+            borderColor
+        }
         Surface(
             modifier = modifier.fillMaxWidth(),
             shape = RoundedCornerShape(resolvedRadius),
             color = containerColor.copy(alpha = uiConfig.colors.surfaceAlpha),
-            border = if (bw > 0.dp) BorderStroke(bw, borderColor) else null
+            border = if (bw > 0.dp) BorderStroke(bw, resolvedBorderColor) else null
         ) {
             Column(modifier = Modifier.padding(resolvedPadding), content = content)
         }

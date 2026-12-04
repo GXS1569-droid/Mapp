@@ -49,6 +49,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -764,15 +765,18 @@ private fun AuralisHostBackdrop(
     viewModel: AuralisMainViewModel
 ) {
     val activeTrack = uiState.playback.currentTrack
-    val artBitmap = if (activeTrack != null) {
+    val resolvedArt = if (activeTrack != null) {
         rememberTrackArtwork(
             track = activeTrack,
             artworkManager = viewModel.artworkManager,
             artworkRevision = uiState.library.artworkRevision,
             maxDimensionPx = 420
-        )?.asImageBitmap()
+        )
     } else {
         null
+    }
+    val artBitmap = remember(resolvedArt?.bitmap) {
+        resolvedArt?.bitmap?.takeIf { !it.isRecycled }?.asImageBitmap()
     }
 
     val spectrumEnergy = if (uiConfig.background.audioReactiveTint &&
