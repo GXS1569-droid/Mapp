@@ -287,7 +287,7 @@ class AuralisVisualizationEngineTest {
         assertTrue(jsonV2.contains("\"schemaVersion\": 2"))
         assertTrue(jsonV2.contains("\"extraParameters\""))
 
-        val parsedV2 = VisualPresetJsonCodec.fromJson(jsonV2) { id ->
+        val parsedV2 = VisualPresetJsonCodec.fromJsonWithDescriptorLookup(jsonV2) { id ->
             if (id == syntheticDescriptor.id) syntheticDescriptor else null
         }
         assertTrue(parsedV2 is VisualPresetValidationResult.Valid)

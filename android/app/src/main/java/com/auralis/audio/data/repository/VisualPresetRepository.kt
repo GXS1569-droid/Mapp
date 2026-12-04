@@ -127,7 +127,7 @@ class VisualPresetRepository(
 
     suspend fun importPresetJson(rawJson: String): Result<VisualPreset> {
         return when (
-            val parsed = VisualPresetJsonCodec.fromJson(
+            val parsed = VisualPresetJsonCodec.fromJsonWithDescriptorLookup(
                 rawJson = rawJson,
                 descriptorLookup = { VisualizationRegistry.findDescriptor(it) }
             )

@@ -903,7 +903,7 @@ object VisualPresetJsonCodec {
         descriptorLookup = null
     )
 
-    fun fromJson(
+    fun fromJsonWithDescriptorLookup(
         rawJson: String,
         descriptorLookup: (String) -> VisualizationDescriptor?
     ): VisualPresetValidationResult = fromJsonInternal(
