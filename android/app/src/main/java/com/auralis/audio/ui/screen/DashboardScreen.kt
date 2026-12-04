@@ -469,8 +469,8 @@ fun DashboardScreen(
                                 Text("Visualizer", style = MaterialTheme.typography.titleSmall)
                                 Text(
                                     text = when (uiState.visualizer.visualizationMode) {
-                                        VisualizationEngineMode.SHADER_ENGINE -> uiState.visualizer.activeShaderName
-                                        VisualizationEngineMode.ISF_ENGINE -> "${uiState.visualizer.activeShaderName} (ISF)"
+                                        VisualizationEngineMode.AURALIS_VISUAL_ENGINE ->
+                                            uiState.visualizer.activeVisualizationName
                                         VisualizationEngineMode.CLASSIC_OSCILLOSCOPE -> "Oscilloscope X-T"
                                         VisualizationEngineMode.STEREO_XY_OSCILLOSCOPE -> "Stereo XY"
                                     },

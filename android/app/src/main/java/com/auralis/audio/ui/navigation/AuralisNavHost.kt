@@ -51,12 +51,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavGraph.Companion.findStartDestination
-import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import androidx.navigation.navArgument
 import com.auralis.audio.R
 import com.auralis.audio.domain.model.RepeatMode
 import com.auralis.audio.ui.components.AlbumArtworkCover
@@ -70,8 +68,7 @@ import com.auralis.audio.ui.screen.LibraryBrowseSection
 import com.auralis.audio.ui.screen.LibraryScreen
 import com.auralis.audio.ui.screen.PlayerScreen
 import com.auralis.audio.ui.screen.SettingsScreen
-import com.auralis.audio.ui.screen.ShaderDetailsScreen
-import com.auralis.audio.ui.screen.ShaderLibraryScreen
+import com.auralis.audio.ui.screen.VisualizerBrowserScreen
 import com.auralis.audio.ui.screen.VisualizerScreen
 import com.auralis.audio.ui.viewmodel.AuralisMainViewModel
 import com.auralis.audio.ui.viewmodel.AuralisUiState
@@ -160,9 +157,7 @@ fun AuralisRootScaffold(
                 if (!isFullScreenVisualizer) {
                     TopAppBar(
                         navigationIcon = {
-                            if (currentDestination == AuralisDestination.PLAYER ||
-                                currentDestination == AuralisDestination.SHADER_DETAILS
-                            ) {
+                            if (currentDestination == AuralisDestination.PLAYER) {
                                 IconButton(onClick = { navController.popBackStack() }) {
                                     Icon(
                                         imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
@@ -375,21 +370,21 @@ fun AuralisRootScaffold(
                         onToggleVisualizer = viewModel::setVisualizerEnabled,
                         onSetFullScreen = viewModel::setVisualizerFullScreen,
                         onSelectVisualizationMode = viewModel::setVisualizationMode,
-                        onSelectShader = viewModel::selectShader,
-                        onUpdateIsfInputValue = viewModel::updateIsfInputValue,
-                        onSelectIsfImageUri = viewModel::selectIsfImageUri,
-                        onTriggerIsfEvent = viewModel::triggerIsfEvent,
-                        onResetIsfInputs = viewModel::resetIsfInputsToDefaults,
-                        onImportIsfFromUri = viewModel::importIsfFromUri,
-                        onImportShaderFromUri = viewModel::importShaderFromUri,
-                        onDeleteLocalShader = viewModel::deleteLocalShader,
-                        onClearIsfImportStatus = viewModel::clearIsfImportStatus,
-                        onOpenShaderLibrary = { navigateTo(AuralisDestination.SHADER_LIBRARY) },
-                        onOpenShaderDetails = { shaderId ->
-                            navController.navigate(AuralisDestination.shaderDetailsRoute(shaderId)) {
-                                launchSingleTop = true
-                            }
-                        },
+                        onSelectVisualization = viewModel::selectVisualization,
+                        onNextVisualization = viewModel::nextVisualization,
+                        onPreviousVisualization = viewModel::previousVisualization,
+                        onUpdateVisualizationConfig = viewModel::updateVisualizationConfig,
+                        onResetVisualizationConfig = viewModel::resetActiveVisualizationConfig,
+                        onToggleFavoriteVisualization = viewModel::toggleFavoriteVisualization,
+                        onApplyVisualPreset = viewModel::applyVisualPreset,
+                        onSaveVisualPreset = viewModel::saveCurrentAsVisualPreset,
+                        onDuplicateVisualPreset = viewModel::duplicateVisualPreset,
+                        onRenameVisualPreset = viewModel::renameVisualPreset,
+                        onDeleteVisualPreset = viewModel::deleteVisualPreset,
+                        onExportVisualPreset = viewModel::exportVisualPresetJson,
+                        onImportVisualPresetJson = viewModel::importVisualPresetJson,
+                        onClearVisualPresetStatus = viewModel::clearVisualPresetStatus,
+                        onOpenBrowser = { navigateTo(AuralisDestination.VISUALIZER_BROWSER) },
                         onUpdateOscilloscopeSettings = viewModel::updateOscilloscopeSettings,
                         onResetOscilloscopeSettings = viewModel::resetOscilloscopeSettings,
                         onUpdateSensitivity = viewModel::updateVisualizerSensitivity,
@@ -398,64 +393,24 @@ fun AuralisRootScaffold(
                         onUpdateQuality = viewModel::updateVisualizerQuality,
                         onTouchInput = viewModel::onVisualizerTouchInput,
                         onTogglePlayPause = viewModel::togglePlayPause,
+                        onSkipNext = viewModel::skipToNext,
+                        onSkipPrevious = viewModel::skipToPrevious,
                         onSurfaceActiveChanged = viewModel::setVisualizerSurfaceActive
                     )
                 }
 
-                composable(AuralisDestination.SHADER_LIBRARY.route) {
-                    ShaderLibraryScreen(
+                composable(AuralisDestination.VISUALIZER_BROWSER.route) {
+                    VisualizerBrowserScreen(
                         uiState = uiState,
-                        onSelectCollection = viewModel::setShaderLibraryCollection,
-                        onUpdateSearchQuery = viewModel::setShaderLibrarySearchQuery,
-                        onSelectSortOrder = viewModel::setShaderLibrarySortOrder,
-                        onUpdateFilter = viewModel::updateShaderLibraryFilter,
-                        onResetFilters = viewModel::resetShaderLibraryFilters,
-                        onImportShaderFromUri = viewModel::importShaderFromUri,
-                        onActivateShader = { shaderId ->
-                            viewModel.selectShader(shaderId)
+                        onSelectVisualization = { visualizationId ->
+                            viewModel.selectVisualization(visualizationId)
                             navigateTo(AuralisDestination.VISUALIZER)
                         },
-                        onOpenShaderDetails = { shaderId ->
-                            navController.navigate(AuralisDestination.shaderDetailsRoute(shaderId)) {
-                                launchSingleTop = true
-                            }
-                        },
-                        onToggleFavorite = viewModel::toggleShaderFavorite,
-                        onDeleteImportedShader = viewModel::deleteLocalShader,
-                        onRestoreBuiltIns = viewModel::restoreBuiltInShaders,
-                        onClearStatusMessage = viewModel::clearShaderLibraryStatus,
-                        onRequestThumbnail = { entry -> viewModel.requestShaderThumbnail(entry) },
-                        getCachedThumbnail = viewModel::getCachedShaderThumbnail,
-                        isThumbnailFailed = viewModel::isShaderThumbnailFailed
-                    )
-                }
-
-                composable(
-                    route = AuralisDestination.SHADER_DETAILS.route,
-                    arguments = listOf(
-                        navArgument("shaderId") { type = NavType.StringType }
-                    )
-                ) { backStackEntry ->
-                    val shaderId = backStackEntry.arguments?.getString("shaderId").orEmpty()
-                    ShaderDetailsScreen(
-                        shaderId = shaderId,
-                        uiState = uiState,
-                        onOpenInVisualizer = { id ->
-                            viewModel.selectShader(id)
+                        onToggleFavorite = viewModel::toggleFavoriteVisualization,
+                        onApplyPreset = { preset ->
+                            viewModel.applyVisualPreset(preset)
                             navigateTo(AuralisDestination.VISUALIZER)
-                        },
-                        onToggleFavorite = viewModel::toggleShaderFavorite,
-                        onAddTag = viewModel::addShaderTag,
-                        onRemoveTag = viewModel::removeShaderTag,
-                        onSetCategory = viewModel::setShaderCategory,
-                        onSetBuiltInAvailable = viewModel::setBuiltInShaderAvailable,
-                        onDeleteImportedShader = viewModel::deleteLocalShader,
-                        onRequestThumbnail = { entry, force ->
-                            viewModel.requestShaderThumbnail(entry, force)
-                        },
-                        getCachedThumbnail = viewModel::getCachedShaderThumbnail,
-                        isThumbnailFailed = viewModel::isShaderThumbnailFailed,
-                        onNavigateBack = { navController.popBackStack() }
+                        }
                     )
                 }
 

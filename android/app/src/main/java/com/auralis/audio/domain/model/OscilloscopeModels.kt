@@ -5,15 +5,10 @@ enum class VisualizationEngineMode(
     val shortLabel: String,
     val subtitle: String
 ) {
-    SHADER_ENGINE(
-        displayName = "Shadertoy Shader Engine",
-        shortLabel = "Shadertoy",
-        subtitle = "OpenGL ES 3.0 Shadertoy GLSL Engine"
-    ),
-    ISF_ENGINE(
-        displayName = "ISF Shader Engine",
-        shortLabel = "ISF",
-        subtitle = "OpenGL ES 3.0 Interactive Shader Format (ISF v2)"
+    AURALIS_VISUAL_ENGINE(
+        displayName = "Auralis Visual Engine",
+        shortLabel = "Visuals",
+        subtitle = "OpenGL ES 3.0 Native Auralis Visualization Engine"
     ),
     CLASSIC_OSCILLOSCOPE(
         displayName = "Classic Oscilloscope (X-T)",
@@ -29,12 +24,12 @@ enum class VisualizationEngineMode(
     companion object {
         /**
          * Resolves persisted visualization mode strings safely across app upgrades.
-         * Legacy values such as "MILKDROP" or unknown strings map cleanly to [SHADER_ENGINE].
+         * Legacy or unknown mode names map cleanly to [AURALIS_VISUAL_ENGINE].
          */
         fun fromPersistedName(raw: String?): VisualizationEngineMode {
-            if (raw.isNullOrBlank()) return SHADER_ENGINE
+            if (raw.isNullOrBlank()) return AURALIS_VISUAL_ENGINE
             return entries.firstOrNull { it.name.equals(raw.trim(), ignoreCase = true) }
-                ?: SHADER_ENGINE
+                ?: AURALIS_VISUAL_ENGINE
         }
     }
 }

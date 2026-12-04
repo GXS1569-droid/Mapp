@@ -1,6 +1,5 @@
 package com.auralis.audio.data.repository
 
-import android.net.Uri
 import android.opengl.GLSurfaceView
 import android.util.Log
 import com.auralis.audio.data.local.preferences.PersistedPlaybackSession
@@ -12,21 +11,15 @@ import com.auralis.audio.domain.model.EffectPreset
 import com.auralis.audio.domain.model.EqChannelAssignment
 import com.auralis.audio.domain.model.EqualizerState
 import com.auralis.audio.domain.model.EqualizerTopology
-import com.auralis.audio.domain.model.IsfCompatibilityStatus
-import com.auralis.audio.domain.model.IsfInputDefinition
-import com.auralis.audio.domain.model.IsfInputType
-import com.auralis.audio.domain.model.IsfInputValue
 import com.auralis.audio.domain.model.OscilloscopeSettings
 import com.auralis.audio.domain.model.ParametricEqBand
 import com.auralis.audio.domain.model.ParametricFilterType
 import com.auralis.audio.domain.model.PlaybackState
 import com.auralis.audio.domain.model.RepeatMode
 import com.auralis.audio.domain.model.ReverbPreset
-import com.auralis.audio.domain.model.ShaderDefinition
-import com.auralis.audio.domain.model.ShaderFormat
-import com.auralis.audio.domain.model.ShaderImportOutcome
-import com.auralis.audio.domain.model.ShaderLibraryEntry
-import com.auralis.audio.domain.model.ShaderOrigin
+import com.auralis.audio.domain.model.VisualPreset
+import com.auralis.audio.domain.model.VisualizationCategory
+import com.auralis.audio.domain.model.VisualizationConfig
 import com.auralis.audio.domain.model.VisualizationEngineMode
 import com.auralis.audio.domain.model.VisualizerQuality
 import com.auralis.audio.domain.model.VisualizerState
@@ -36,9 +29,7 @@ import com.auralis.audio.dsp.DspEngine
 import com.auralis.audio.playback.PlaybackController
 import com.auralis.audio.visualization.AuralisVisualizerEngine
 import com.auralis.audio.visualization.VisualizerEngine
-import com.auralis.audio.visualization.shader.BuiltInIsfShaders
-import com.auralis.audio.visualization.shader.BuiltInTestShaders
-import com.auralis.audio.visualization.shader.UserImageTextureLoader
+import com.auralis.audio.visualization.engine.VisualizationRegistry
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -61,7 +52,7 @@ class AudioSessionRepository(
     private val visualizerEngine: VisualizerEngine,
     private val presetRepository: PresetRepository,
     private val settingsRepository: SettingsRepository,
-    private val shaderLibraryRepository: ShaderLibraryRepository = ShaderLibraryRepository()
+    private val visualPresetRepository: VisualPresetRepository = VisualPresetRepository()
 ) {
     companion object {
         private const val TAG = "AudioSessionRepository"
@@ -80,10 +71,6 @@ class AudioSessionRepository(
     private var eqPersistJob: Job? = null
     private var effectsPersistJob: Job? = null
     private var visualizerPersistJob: Job? = null
-    private var isfInputPersistJob: Job? = null
-
-    private val userImageTextureLoader: UserImageTextureLoader?
-        get() = (visualizerEngine as? AuralisVisualizerEngine)?.userImageTextureLoader
 
     private val surfaceLock = Any()
     private val activeVisualizerSurfaces = mutableSetOf<String>()
@@ -97,6 +84,7 @@ class AudioSessionRepository(
     val equalizerState: StateFlow<EqualizerState> = dspEngine.equalizerState
     val effectsState: StateFlow<AudioEffectsState> = dspEngine.effectsState
     val visualizerState: StateFlow<VisualizerState> = visualizerEngine.visualizerState
+    val visualPresets: Flow<List<VisualPreset>> = visualPresetRepository.presets
 
     val compositeVisualizerRenderer: GLSurfaceView.Renderer?
         get() = (visualizerEngine as? AuralisVisualizerEngine)?.compositeRenderer
@@ -108,8 +96,6 @@ class AudioSessionRepository(
     val effectsDiagnostics: AuralisEffectsAudioProcessor.EffectsDiagnostics
         get() = dspEngine.effectsAudioProcessor.getDiagnostics()
 
-    val shaderLibraryEntries: Flow<List<ShaderLibraryEntry>> = shaderLibraryRepository.libraryEntries
-
     private data class PlaybackSessionStructure(
         val queueIds: List<String>,
         val currentTrackId: String?,
@@ -120,16 +106,6 @@ class AudioSessionRepository(
 
     init {
         syncVisualizerTapState()
-        repoScope.launch {
-            shaderLibraryRepository.libraryEntries
-                .catch { err -> safeLogW("Failed observing shader library", err) }
-                .collect { entries ->
-                    val availableMeta = entries
-                        .filter { it.origin != ShaderOrigin.BUILT_IN || it.isAvailable }
-                        .map { it.toShaderMetadata() }
-                    visualizerEngine.updateAvailableShaders(availableMeta)
-                }
-        }
         repoScope.launch {
             var lastSavedStructure: PlaybackSessionStructure? = null
             var lastPositionSavedAtMs = 0L
@@ -187,10 +163,6 @@ class AudioSessionRepository(
     }
 
     suspend fun restorePersistedVisualizer() {
-        val allMetadata = shaderLibraryRepository.getAllMetadataOnce()
-        if (allMetadata.isNotEmpty()) {
-            visualizerEngine.updateAvailableShaders(allMetadata)
-        }
         val persisted = settingsRepository.loadVisualizerSettings()
         if (persisted != null) {
             visualizerEngine.restoreVisualizerSettings(
@@ -201,34 +173,21 @@ class AudioSessionRepository(
                 audioSensitivity = persisted.audioSensitivity,
                 beatSensitivity = persisted.beatSensitivity
             )
-            val shadertoyDef = shaderLibraryRepository.resolveShaderById(persisted.activeShaderId)
-                ?.takeIf { it.metadata.format == ShaderFormat.SHADERTOY_GLSL }
-                ?: BuiltInTestShaders.defaultTestShader()
-            val isfDef = shaderLibraryRepository.resolveShaderById(persisted.activeIsfShaderId)
-                ?.takeIf { it.metadata.format == ShaderFormat.ISF_GLSL }
-                ?: BuiltInIsfShaders.pulseGridIsfShader()
-
-            visualizerEngine.restoreModeShaders(shadertoyDef, isfDef)
-            visualizerEngine.restoreOscilloscopeState(
-                mode = persisted.visualizationMode,
-                settings = persisted.oscilloscopeSettings
+            visualizerEngine.restoreVisualConfigs(
+                configs = persisted.perVisualizationConfigs,
+                activeId = persisted.activeVisualizationId,
+                favoriteIds = persisted.favoriteVisualizationIds
             )
-            applyPersistedIsfInputs(isfDef)
-        } else {
-            applyPersistedIsfInputs(BuiltInIsfShaders.pulseGridIsfShader())
-        }
-        syncVisualizerTapState()
-    }
-
-    private suspend fun applyPersistedIsfInputs(isfDef: ShaderDefinition) {
-        val values = shaderLibraryRepository.loadInputValues(isfDef)
-        values.values.filterIsInstance<IsfInputValue.ImageValue>().forEach { imageVal ->
-            val uri = imageVal.uriString
-            if (!uri.isNullOrBlank()) {
-                userImageTextureLoader?.preloadUri(uri)
+            if (persisted.visualizationMode != VisualizationEngineMode.AURALIS_VISUAL_ENGINE) {
+                visualizerEngine.restoreOscilloscopeState(
+                    mode = persisted.visualizationMode,
+                    settings = persisted.oscilloscopeSettings
+                )
+            } else {
+                visualizerEngine.updateOscilloscopeSettings(persisted.oscilloscopeSettings)
             }
         }
-        visualizerEngine.setIsfInputValues(values)
+        syncVisualizerTapState()
     }
 
     suspend fun restorePersistedPlaybackParameters() {
@@ -275,20 +234,24 @@ class AudioSessionRepository(
         sessionPersistenceArmed = true
         playbackController.loadTrack(track)
     }
+
     suspend fun loadQueue(tracks: List<AudioTrack>, startIndex: Int = 0, autoPlay: Boolean = true) {
         sessionPersistenceArmed = true
         playbackController.loadQueue(tracks, startIndex, autoPlay)
     }
+
     suspend fun addToQueue(track: AudioTrack) {
         sessionPersistenceArmed = true
         playbackController.addToQueue(track)
     }
+
     suspend fun removeFromQueue(index: Int) = playbackController.removeFromQueue(index)
     suspend fun moveQueueItem(fromIndex: Int, toIndex: Int) = playbackController.moveQueueItem(fromIndex, toIndex)
     suspend fun clearQueue() {
         sessionPersistenceArmed = true
         playbackController.clearQueue()
     }
+
     suspend fun playTrackAt(index: Int) = playbackController.playTrackAt(index)
     suspend fun play() = playbackController.play()
     suspend fun pause() = playbackController.pause()
@@ -689,7 +652,10 @@ class AudioSessionRepository(
         }
     }
 
-    // Visualization actions (Shader Engine & Dual-Mode Oscilloscopes)
+    // -------------------------------------------------------------------------
+    // Native Auralis Visualization Engine & Dual-Mode Oscilloscope Actions
+    // -------------------------------------------------------------------------
+
     fun setVisualizerSurfaceActive(surfaceToken: String, active: Boolean) {
         val changed = synchronized(surfaceLock) {
             if (active) activeVisualizerSurfaces.add(surfaceToken)
@@ -715,198 +681,108 @@ class AudioSessionRepository(
         visualizerEngine.setFullScreen(fullScreen)
     }
 
-    suspend fun setActiveShader(definition: ShaderDefinition) {
-        val targetMode = if (definition.metadata.format == ShaderFormat.ISF_GLSL) {
-            VisualizationEngineMode.ISF_ENGINE
-        } else {
-            VisualizationEngineMode.SHADER_ENGINE
-        }
-        if (visualizerEngine.visualizerState.value.visualizationMode != targetMode) {
-            visualizerEngine.setVisualizationMode(targetMode)
-        }
-        visualizerEngine.setActiveShader(definition)
-        if (definition.metadata.format == ShaderFormat.ISF_GLSL) {
-            applyPersistedIsfInputs(definition)
-        }
-        runCatching { shaderLibraryRepository.recordShaderUsed(definition.metadata.id) }
-            .onFailure { safeLogW("Failed recording last-used timestamp for ${definition.metadata.id}", it) }
+    suspend fun selectVisualization(visualizationId: String) {
+        visualizerEngine.selectVisualization(visualizationId)
         syncVisualizerTapState()
         persistVisualizerState(immediate = true)
     }
 
-    suspend fun selectBuiltInShader(shaderId: String) {
-        selectShader(shaderId)
+    suspend fun nextVisualization(categoryFilter: VisualizationCategory? = null) {
+        visualizerEngine.nextVisualization(categoryFilter)
+        syncVisualizerTapState()
+        persistVisualizerState(immediate = true)
     }
 
-    suspend fun selectShader(shaderId: String): Boolean {
-        val entry = shaderLibraryRepository.resolveEntryById(shaderId)
-        if (entry != null) {
-            if (!entry.canActivateInVisualizer) {
-                visualizerEngine.setImportStatusMessage(
-                    "'${entry.name}' cannot be activated because its local source is missing or corrupted."
-                )
-                return false
-            }
-            setActiveShader(entry.definition)
-            return true
-        }
-        val fallback = BuiltInTestShaders.findById(shaderId)
-        setActiveShader(fallback)
-        return true
+    suspend fun previousVisualization(categoryFilter: VisualizationCategory? = null) {
+        visualizerEngine.previousVisualization(categoryFilter)
+        syncVisualizerTapState()
+        persistVisualizerState(immediate = true)
     }
 
-    suspend fun updateIsfInputValue(inputName: String, value: IsfInputValue) {
+    suspend fun updateVisualizationConfig(config: VisualizationConfig) {
+        visualizerEngine.updateVisualizationConfig(config)
+        persistVisualizerState(immediate = false)
+    }
+
+    suspend fun resetActiveVisualizationConfig() {
+        val activeId = visualizerEngine.visualizerState.value.activeVisualizationId
+        val defaultCfg = VisualizationRegistry.findDescriptor(activeId)?.defaultConfig ?: VisualizationConfig()
+        visualizerEngine.updateVisualizationConfig(defaultCfg)
+        persistVisualizerState(immediate = true)
+    }
+
+    suspend fun toggleFavoriteVisualization(visualizationId: String) {
+        val current = visualizerEngine.visualizerState.value.favoriteVisualizationIds
+        val updated = if (visualizationId in current) current - visualizationId else current + visualizationId
+        visualizerEngine.updateFavoriteVisualizations(updated)
+        persistVisualizerState(immediate = true)
+    }
+
+    suspend fun applyVisualPreset(preset: VisualPreset) {
+        visualizerEngine.applyVisualPreset(preset)
+        visualizerEngine.setPresetStatusMessage("Applied preset '${preset.name}'.")
+        syncVisualizerTapState()
+        persistVisualizerState(immediate = true)
+    }
+
+    suspend fun saveCurrentAsVisualPreset(name: String): VisualPreset {
         val state = visualizerEngine.visualizerState.value
-        val inputDef = state.activeIsfInputs.firstOrNull { it.name == inputName }
-        val sanitized = sanitizeIsfInputValue(inputDef, value)
-        if (sanitized is IsfInputValue.ImageValue && !sanitized.uriString.isNullOrBlank()) {
-            val uriStr = sanitized.uriString
-            if (uriStr != IsfInputValue.AUDIO_TEXTURE_URI && uriStr != IsfInputValue.NOISE_TEXTURE_URI) {
-                runCatching { shaderLibraryRepository.tryTakePersistableReadPermission(Uri.parse(uriStr)) }
-            }
-            userImageTextureLoader?.preloadUri(uriStr)
-        }
-        val updated = state.isfInputValues.toMutableMap().apply { put(inputName, sanitized) }
-        visualizerEngine.setIsfInputValues(updated)
-        scheduleIsfInputPersist(state.activeIsfShaderId, updated)
-    }
-
-    suspend fun selectIsfImageUri(inputName: String, uri: Uri) {
-        shaderLibraryRepository.tryTakePersistableReadPermission(uri)
-        val displayName = shaderLibraryRepository.resolveImageDisplayName(uri) ?: "Image"
-        val uriString = uri.toString()
-        userImageTextureLoader?.preloadUri(uriString)
-        updateIsfInputValue(
-            inputName,
-            IsfInputValue.ImageValue(uriString = uriString, displayName = displayName)
+        val saved = visualPresetRepository.saveCustomPreset(
+            name = name,
+            visualizationId = state.activeVisualizationId,
+            config = state.activeConfig
         )
+        visualizerEngine.applyVisualPreset(saved)
+        visualizerEngine.setPresetStatusMessage("Saved preset '${saved.name}'.")
+        persistVisualizerState(immediate = true)
+        return saved
     }
 
-    suspend fun triggerIsfEvent(inputName: String) {
-        val state = visualizerEngine.visualizerState.value
-        val prev = (state.isfInputValues[inputName] as? IsfInputValue.EventValue)?.triggerCount ?: 0L
-        val updated = state.isfInputValues.toMutableMap().apply {
-            put(inputName, IsfInputValue.EventValue(triggerCount = prev + 1L))
+    suspend fun duplicateVisualPreset(presetId: String): VisualPreset? {
+        val copy = visualPresetRepository.duplicatePreset(presetId) ?: return null
+        visualizerEngine.applyVisualPreset(copy)
+        visualizerEngine.setPresetStatusMessage("Duplicated as '${copy.name}'.")
+        persistVisualizerState(immediate = true)
+        return copy
+    }
+
+    suspend fun renameVisualPreset(presetId: String, newName: String) {
+        if (visualPresetRepository.renameCustomPreset(presetId, newName)) {
+            if (visualizerEngine.visualizerState.value.activePresetId == presetId) {
+                visualizerEngine.setPresetStatusMessage("Renamed preset to '$newName'.")
+            }
         }
-        visualizerEngine.setIsfInputValues(updated)
     }
 
-    suspend fun resetIsfInputsToDefaults() {
-        val state = visualizerEngine.visualizerState.value
-        val isfDef = shaderLibraryRepository.resolveShaderById(state.activeIsfShaderId)
-            ?: BuiltInIsfShaders.findById(state.activeIsfShaderId)
-        val defaults = isfDef.resolvedIsfDocument()?.metadata?.defaultInputValues().orEmpty()
-        visualizerEngine.setIsfInputValues(defaults)
-        isfInputPersistJob?.cancel()
-        shaderLibraryRepository.saveInputValues(isfDef.metadata.id, defaults)
+    suspend fun deleteVisualPreset(presetId: String) {
+        if (visualPresetRepository.deleteCustomPreset(presetId)) {
+            if (visualizerEngine.visualizerState.value.activePresetId == presetId) {
+                visualizerEngine.clearActivePresetMarker()
+            }
+            visualizerEngine.setPresetStatusMessage("Deleted custom preset.")
+        }
     }
 
-    suspend fun importShaderFromUri(uri: Uri): String {
-        return shaderLibraryRepository.importShaderFromUri(uri).fold(
-            onSuccess = { outcome ->
-                val allMeta = shaderLibraryRepository.getAllMetadataOnce()
-                if (allMeta.isNotEmpty()) {
-                    visualizerEngine.updateAvailableShaders(allMeta)
-                }
-                val msg = when (outcome) {
-                    is ShaderImportOutcome.Duplicate -> {
-                        val existing = outcome.existingEntry
-                        if (existing.compatibilityStatus != IsfCompatibilityStatus.UNSUPPORTED &&
-                            existing.canActivateInVisualizer
-                        ) {
-                            setActiveShader(existing.definition)
-                        }
-                        "Already in library: '${existing.name}' (${existing.format.shortLabel})."
-                    }
-                    is ShaderImportOutcome.Imported -> {
-                        val entry = outcome.entry
-                        if (entry.compatibilityStatus == IsfCompatibilityStatus.UNSUPPORTED) {
-                            "Imported '${entry.name}' (${entry.format.shortLabel}) with GLES 3.0 compatibility errors — review diagnostics in Details."
-                        } else {
-                            setActiveShader(entry.definition)
-                            if (entry.compatibilityStatus == IsfCompatibilityStatus.COMPATIBLE_WITH_WARNINGS) {
-                                "Imported '${entry.name}' (${entry.format.shortLabel}) with warnings."
-                            } else {
-                                "Imported '${entry.name}' (${entry.format.shortLabel})."
-                            }
-                        }
-                    }
-                }
-                visualizerEngine.setImportStatusMessage(msg)
-                msg
+    suspend fun exportVisualPresetJson(presetId: String): String? =
+        visualPresetRepository.exportPresetJson(presetId)
+
+    suspend fun importVisualPresetJson(rawJson: String): Result<VisualPreset> {
+        val result = visualPresetRepository.importPresetJson(rawJson)
+        result.fold(
+            onSuccess = { preset ->
+                visualizerEngine.applyVisualPreset(preset)
+                visualizerEngine.setPresetStatusMessage("Imported preset '${preset.name}'.")
+                persistVisualizerState(immediate = true)
             },
             onFailure = { err ->
-                val errMsg = "Shader import failed: ${err.message ?: "Malformed or unsupported shader file"}"
-                visualizerEngine.setImportStatusMessage(errMsg)
-                errMsg
+                visualizerEngine.setPresetStatusMessage("Import failed: ${err.message ?: "Invalid preset JSON"}")
             }
         )
+        return result
     }
 
-    suspend fun importIsfFromUri(uri: Uri) {
-        importShaderFromUri(uri)
-    }
-
-    suspend fun deleteLocalShader(shaderId: String): Boolean {
-        val wasActiveIsf = visualizerEngine.visualizerState.value.activeIsfShaderId == shaderId
-        val wasActiveShadertoy = visualizerEngine.activeShadertoyId() == shaderId
-        val wasCurrentActive = visualizerEngine.visualizerState.value.activeShaderId == shaderId
-
-        val deleted = shaderLibraryRepository.deleteImportedShader(shaderId).getOrDefault(false)
-        if (!deleted) return false
-
-        val allMeta = shaderLibraryRepository.getAllMetadataOnce()
-        if (allMeta.isNotEmpty()) {
-            visualizerEngine.updateAvailableShaders(allMeta)
-        }
-        if (wasActiveIsf) {
-            val fallbackIsf = BuiltInIsfShaders.pulseGridIsfShader()
-            if (wasCurrentActive) {
-                setActiveShader(fallbackIsf)
-            } else {
-                visualizerEngine.restoreModeShaders(
-                    shadertoyDefinition = shaderLibraryRepository.resolveShaderById(visualizerEngine.activeShadertoyId())
-                        ?: BuiltInTestShaders.defaultTestShader(),
-                    isfDefinition = fallbackIsf
-                )
-                persistVisualizerState(immediate = true)
-            }
-        } else if (wasActiveShadertoy) {
-            val fallbackSt = BuiltInTestShaders.defaultTestShader()
-            if (wasCurrentActive) {
-                setActiveShader(fallbackSt)
-            } else {
-                visualizerEngine.restoreModeShaders(
-                    shadertoyDefinition = fallbackSt,
-                    isfDefinition = shaderLibraryRepository.resolveShaderById(visualizerEngine.visualizerState.value.activeIsfShaderId)
-                        ?: BuiltInIsfShaders.pulseGridIsfShader()
-                )
-                persistVisualizerState(immediate = true)
-            }
-        }
-        return true
-    }
-
-    suspend fun toggleShaderFavorite(shaderId: String): Boolean =
-        shaderLibraryRepository.toggleFavorite(shaderId)
-
-    suspend fun addShaderTag(shaderId: String, tag: String) =
-        shaderLibraryRepository.addUserTag(shaderId, tag)
-
-    suspend fun removeShaderTag(shaderId: String, tag: String) =
-        shaderLibraryRepository.removeUserTag(shaderId, tag)
-
-    suspend fun setShaderCategory(shaderId: String, category: String?) =
-        shaderLibraryRepository.setUserCategory(shaderId, category)
-
-    suspend fun setBuiltInShaderAvailable(shaderId: String, available: Boolean) =
-        shaderLibraryRepository.setBuiltInAvailable(shaderId, available)
-
-    suspend fun restoreBuiltInShaders(): Int =
-        shaderLibraryRepository.restoreBuiltInShaders()
-
-    suspend fun clearIsfImportStatus() {
-        visualizerEngine.setImportStatusMessage(null)
+    suspend fun clearVisualPresetStatus() {
+        visualizerEngine.setPresetStatusMessage(null)
     }
 
     suspend fun updateVisualizerSensitivity(audio: Float, beat: Float) {
@@ -931,12 +807,6 @@ class AudioSessionRepository(
 
     suspend fun setVisualizationMode(mode: VisualizationEngineMode) {
         visualizerEngine.setVisualizationMode(mode)
-        if (mode == VisualizationEngineMode.ISF_ENGINE) {
-            val activeIsfId = visualizerEngine.visualizerState.value.activeIsfShaderId
-            val isfDef = shaderLibraryRepository.resolveShaderById(activeIsfId)
-                ?: BuiltInIsfShaders.findById(activeIsfId)
-            applyPersistedIsfInputs(isfDef)
-        }
         syncVisualizerTapState()
         persistVisualizerState(immediate = true)
     }
@@ -955,50 +825,15 @@ class AudioSessionRepository(
         visualizerEngine.onTouchInput(nx, ny, isPressed)
     }
 
-    private fun scheduleIsfInputPersist(shaderId: String, values: Map<String, IsfInputValue>) {
-        isfInputPersistJob?.cancel()
-        isfInputPersistJob = repoScope.launch {
-            delay(PERSIST_DEBOUNCE_MS)
-            shaderLibraryRepository.saveInputValues(shaderId, values)
-        }
-    }
-
-    private fun sanitizeIsfInputValue(
-        def: IsfInputDefinition?,
-        value: IsfInputValue
-    ): IsfInputValue {
-        if (def == null) return value
-        return when {
-            def.type == IsfInputType.FLOAT && value is IsfInputValue.FloatValue ->
-                IsfInputValue.FloatValue(value.value.coerceIn(def.minFloat, def.maxFloat))
-            def.type == IsfInputType.LONG && value is IsfInputValue.LongValue -> {
-                val coerced = if (def.values.isNotEmpty()) {
-                    if (value.value in def.values) value.value else def.values.first()
-                } else {
-                    value.value.coerceIn(def.minLong, def.maxLong)
-                }
-                IsfInputValue.LongValue(coerced)
-            }
-            def.type == IsfInputType.POINT_2D && value is IsfInputValue.Point2DValue ->
-                IsfInputValue.Point2DValue(
-                    x = value.x.coerceIn(def.minPointX, def.maxPointX),
-                    y = value.y.coerceIn(def.minPointY, def.maxPointY)
-                )
-            def.type == IsfInputType.COLOR && value is IsfInputValue.ColorValue ->
-                IsfInputValue.ColorValue(
-                    r = value.r.coerceIn(0f, 1f),
-                    g = value.g.coerceIn(0f, 1f),
-                    b = value.b.coerceIn(0f, 1f),
-                    a = value.a.coerceIn(0f, 1f)
-                )
-            else -> value
-        }
-    }
-
     private fun persistVisualizerState(immediate: Boolean = false) {
         visualizerPersistJob?.cancel()
         val writeSnapshot: suspend () -> Unit = {
             val v = visualizerEngine.visualizerState.value
+            val configMap = if (v.visualizationMode == VisualizationEngineMode.AURALIS_VISUAL_ENGINE) {
+                mapOf(v.activeVisualizationId to v.activeConfig)
+            } else {
+                emptyMap()
+            }
             settingsRepository.saveVisualizerSettings(
                 PersistedVisualizerSettings(
                     enabled = v.enabled,
@@ -1009,8 +844,9 @@ class AudioSessionRepository(
                     beatSensitivity = v.beatDetectionSensitivity,
                     visualizationMode = v.visualizationMode,
                     oscilloscopeSettings = v.oscilloscopeSettings,
-                    activeShaderId = visualizerEngine.activeShadertoyId(),
-                    activeIsfShaderId = v.activeIsfShaderId
+                    activeVisualizationId = v.activeVisualizationId,
+                    perVisualizationConfigs = configMap,
+                    favoriteVisualizationIds = v.favoriteVisualizationIds
                 )
             )
         }

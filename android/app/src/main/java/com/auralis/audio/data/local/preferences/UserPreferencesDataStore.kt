@@ -17,8 +17,10 @@ import com.auralis.audio.domain.model.ControlMode
 import com.auralis.audio.domain.model.OscilloscopeSettings
 import com.auralis.audio.domain.model.RepeatMode
 import com.auralis.audio.domain.model.ThemePreference
+import com.auralis.audio.domain.model.VisualizationConfig
 import com.auralis.audio.domain.model.VisualizationEngineMode
 import com.auralis.audio.domain.model.VisualizerQuality
+import com.auralis.audio.visualization.engine.VisualizationRegistry
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -33,10 +35,11 @@ data class PersistedVisualizerSettings(
     val brightness: Float = 1.0f,
     val audioSensitivity: Float = 1.0f,
     val beatSensitivity: Float = 1.0f,
-    val visualizationMode: VisualizationEngineMode = VisualizationEngineMode.SHADER_ENGINE,
+    val visualizationMode: VisualizationEngineMode = VisualizationEngineMode.AURALIS_VISUAL_ENGINE,
     val oscilloscopeSettings: OscilloscopeSettings = OscilloscopeSettings(),
-    val activeShaderId: String = "auralis_shader_spectral_horizon",
-    val activeIsfShaderId: String = "auralis_isf_pulse_grid"
+    val activeVisualizationId: String = VisualizationRegistry.DEFAULT_VISUALIZATION_ID,
+    val perVisualizationConfigs: Map<String, VisualizationConfig> = emptyMap(),
+    val favoriteVisualizationIds: Set<String> = emptySet()
 )
 
 data class PersistedPlaybackSession(
@@ -63,7 +66,7 @@ class UserPreferencesDataStore(private val context: Context) {
         val EQUALIZER_SNAPSHOT = stringPreferencesKey("equalizer_snapshot")
         val EFFECTS_SNAPSHOT = stringPreferencesKey("effects_snapshot")
 
-        // Visualizer keys
+        // Native Auralis Visualizer keys
         val VIS_ENABLED = booleanPreferencesKey("vis_enabled")
         val VIS_TARGET_FPS = intPreferencesKey("vis_target_fps")
         val VIS_QUALITY = stringPreferencesKey("vis_quality")
@@ -72,14 +75,18 @@ class UserPreferencesDataStore(private val context: Context) {
         val VIS_BEAT_SENS = floatPreferencesKey("vis_beat_sensitivity")
         val VIS_MODE = stringPreferencesKey("vis_mode")
         val OSCILLOSCOPE_SETTINGS = stringPreferencesKey("oscilloscope_settings")
-        val VIS_ACTIVE_SHADER_ID = stringPreferencesKey("vis_active_shader_id")
-        val VIS_ACTIVE_ISF_SHADER_ID = stringPreferencesKey("vis_active_isf_shader_id")
+        val VIS_ACTIVE_ID = stringPreferencesKey("vis_active_id")
+        val VIS_CONFIGS_SERIALIZED = stringPreferencesKey("vis_configs_serialized")
+        val VIS_FAVORITES = stringSetPreferencesKey("vis_favorites")
 
-        // Legacy keys cleaned on write during upgrade from earlier app versions
+        // Legacy keys cleaned on write
+        val LEGACY_VIS_ACTIVE_SHADER_ID = stringPreferencesKey("vis_active_shader_id")
+        val LEGACY_VIS_ACTIVE_ISF_SHADER_ID = stringPreferencesKey("vis_active_isf_shader_id")
         val LEGACY_VIS_TRANSITION_SEC = floatPreferencesKey("vis_transition_sec")
         val LEGACY_VIS_AUTO_SWITCH = booleanPreferencesKey("vis_auto_switch")
         val LEGACY_VIS_AUTO_SWITCH_INTERVAL = intPreferencesKey("vis_auto_switch_interval")
         val LEGACY_VIS_ACTIVE_PRESET_ID = stringPreferencesKey("vis_active_preset_id")
+
         val SAF_TRACK_URIS = stringSetPreferencesKey("saf_track_uris")
         val RECENTLY_PLAYED_IDS = stringPreferencesKey("recently_played_ids")
         val PLAYBACK_SPEED = floatPreferencesKey("playback_speed")
@@ -136,6 +143,12 @@ class UserPreferencesDataStore(private val context: Context) {
 
     val visualizerSettingsFlow: Flow<PersistedVisualizerSettings> =
         context.auralisPreferencesDataStore.data.map { prefs ->
+            val rawActiveId = prefs[Keys.VIS_ACTIVE_ID]
+            val activeId = if (VisualizationRegistry.isKnownId(rawActiveId)) {
+                rawActiveId!!
+            } else {
+                VisualizationRegistry.DEFAULT_VISUALIZATION_ID
+            }
             PersistedVisualizerSettings(
                 enabled = prefs[Keys.VIS_ENABLED] ?: true,
                 targetFps = (prefs[Keys.VIS_TARGET_FPS] ?: 60).coerceIn(30, 120),
@@ -148,12 +161,11 @@ class UserPreferencesDataStore(private val context: Context) {
                 visualizationMode = VisualizationEngineMode.fromPersistedName(prefs[Keys.VIS_MODE]),
                 oscilloscopeSettings = OscilloscopeSettings.deserialize(prefs[Keys.OSCILLOSCOPE_SETTINGS])
                     ?: OscilloscopeSettings(),
-                activeShaderId = prefs[Keys.VIS_ACTIVE_SHADER_ID]
-                    ?.takeIf { it.isNotBlank() }
-                    ?: "auralis_shader_spectral_horizon",
-                activeIsfShaderId = prefs[Keys.VIS_ACTIVE_ISF_SHADER_ID]
-                    ?.takeIf { it.isNotBlank() }
-                    ?: "auralis_isf_pulse_grid"
+                activeVisualizationId = activeId,
+                perVisualizationConfigs = deserializeConfigMap(prefs[Keys.VIS_CONFIGS_SERIALIZED]),
+                favoriteVisualizationIds = (prefs[Keys.VIS_FAVORITES] ?: emptySet())
+                    .filter { VisualizationRegistry.isKnownId(it) }
+                    .toSet()
             )
         }
 
@@ -181,79 +193,53 @@ class UserPreferencesDataStore(private val context: Context) {
     }
 
     suspend fun setThemePreference(theme: ThemePreference) {
-        context.auralisPreferencesDataStore.edit { prefs ->
-            prefs[Keys.THEME_PREFERENCE] = theme.name
-        }
+        context.auralisPreferencesDataStore.edit { it[Keys.THEME_PREFERENCE] = theme.name }
     }
 
     suspend fun setControlMode(mode: ControlMode) {
-        context.auralisPreferencesDataStore.edit { prefs ->
-            prefs[Keys.CONTROL_MODE] = mode.name
-        }
+        context.auralisPreferencesDataStore.edit { it[Keys.CONTROL_MODE] = mode.name }
     }
 
     suspend fun setGaplessPlayback(enabled: Boolean) {
-        context.auralisPreferencesDataStore.edit { prefs ->
-            prefs[Keys.GAPLESS_PLAYBACK] = enabled
-        }
+        context.auralisPreferencesDataStore.edit { it[Keys.GAPLESS_PLAYBACK] = enabled }
     }
 
     suspend fun setReplayGainEnabled(enabled: Boolean) {
-        context.auralisPreferencesDataStore.edit { prefs ->
-            prefs[Keys.REPLAY_GAIN_ENABLED] = enabled
-        }
+        context.auralisPreferencesDataStore.edit { it[Keys.REPLAY_GAIN_ENABLED] = enabled }
     }
 
     suspend fun setKeepScreenOnVisualizer(enabled: Boolean) {
-        context.auralisPreferencesDataStore.edit { prefs ->
-            prefs[Keys.KEEP_SCREEN_ON_VISUALIZER] = enabled
-        }
+        context.auralisPreferencesDataStore.edit { it[Keys.KEEP_SCREEN_ON_VISUALIZER] = enabled }
     }
 
     suspend fun setBlurredNowPlayingBackground(enabled: Boolean) {
-        context.auralisPreferencesDataStore.edit { prefs ->
-            prefs[Keys.BLURRED_NOW_PLAYING_BG] = enabled
-        }
+        context.auralisPreferencesDataStore.edit { it[Keys.BLURRED_NOW_PLAYING_BG] = enabled }
     }
 
     suspend fun setDynamicAccentEnabled(enabled: Boolean) {
-        context.auralisPreferencesDataStore.edit { prefs ->
-            prefs[Keys.DYNAMIC_ACCENT_ENABLED] = enabled
-        }
+        context.auralisPreferencesDataStore.edit { it[Keys.DYNAMIC_ACCENT_ENABLED] = enabled }
     }
 
     suspend fun setManualAccentPreset(preset: AccentColorPreset) {
-        context.auralisPreferencesDataStore.edit { prefs ->
-            prefs[Keys.MANUAL_ACCENT_PRESET] = preset.name
-        }
+        context.auralisPreferencesDataStore.edit { it[Keys.MANUAL_ACCENT_PRESET] = preset.name }
     }
 
     suspend fun setOutputRouting(routing: AudioOutputRouting) {
-        context.auralisPreferencesDataStore.edit { prefs ->
-            prefs[Keys.OUTPUT_ROUTING] = routing.name
-        }
+        context.auralisPreferencesDataStore.edit { it[Keys.OUTPUT_ROUTING] = routing.name }
     }
 
     suspend fun setActivePresetId(presetId: String?) {
         context.auralisPreferencesDataStore.edit { prefs ->
-            if (presetId == null) {
-                prefs.remove(Keys.ACTIVE_PRESET_ID)
-            } else {
-                prefs[Keys.ACTIVE_PRESET_ID] = presetId
-            }
+            if (presetId == null) prefs.remove(Keys.ACTIVE_PRESET_ID) else prefs[Keys.ACTIVE_PRESET_ID] = presetId
         }
     }
 
     suspend fun saveEqualizerSnapshot(serializedSnapshot: String) {
-        context.auralisPreferencesDataStore.edit { prefs ->
-            prefs[Keys.EQUALIZER_SNAPSHOT] = serializedSnapshot
-        }
+        context.auralisPreferencesDataStore.edit { it[Keys.EQUALIZER_SNAPSHOT] = serializedSnapshot }
     }
 
     suspend fun saveEffectsSnapshot(serializedSnapshot: String) {
-        context.auralisPreferencesDataStore.edit { prefs ->
-            prefs[Keys.EFFECTS_SNAPSHOT] = serializedSnapshot
-        }
+        context.auralisPreferencesDataStore.edit { it[Keys.EFFECTS_SNAPSHOT] = serializedSnapshot }
     }
 
     suspend fun saveVisualizerSettings(settings: PersistedVisualizerSettings) {
@@ -266,8 +252,14 @@ class UserPreferencesDataStore(private val context: Context) {
             prefs[Keys.VIS_BEAT_SENS] = settings.beatSensitivity
             prefs[Keys.VIS_MODE] = settings.visualizationMode.name
             prefs[Keys.OSCILLOSCOPE_SETTINGS] = settings.oscilloscopeSettings.serialize()
-            prefs[Keys.VIS_ACTIVE_SHADER_ID] = settings.activeShaderId
-            prefs[Keys.VIS_ACTIVE_ISF_SHADER_ID] = settings.activeIsfShaderId
+            prefs[Keys.VIS_ACTIVE_ID] = settings.activeVisualizationId
+            val existingConfigs = deserializeConfigMap(prefs[Keys.VIS_CONFIGS_SERIALIZED]).toMutableMap()
+            existingConfigs.putAll(settings.perVisualizationConfigs)
+            prefs[Keys.VIS_CONFIGS_SERIALIZED] = serializeConfigMap(existingConfigs)
+            prefs[Keys.VIS_FAVORITES] = settings.favoriteVisualizationIds
+
+            prefs.remove(Keys.LEGACY_VIS_ACTIVE_SHADER_ID)
+            prefs.remove(Keys.LEGACY_VIS_ACTIVE_ISF_SHADER_ID)
             prefs.remove(Keys.LEGACY_VIS_TRANSITION_SEC)
             prefs.remove(Keys.LEGACY_VIS_AUTO_SWITCH)
             prefs.remove(Keys.LEGACY_VIS_AUTO_SWITCH_INTERVAL)
@@ -285,22 +277,15 @@ class UserPreferencesDataStore(private val context: Context) {
 
     suspend fun setSafTrackUris(uris: Set<String>) {
         context.auralisPreferencesDataStore.edit { prefs ->
-            if (uris.isEmpty()) {
-                prefs.remove(Keys.SAF_TRACK_URIS)
-            } else {
-                prefs[Keys.SAF_TRACK_URIS] = uris
-            }
+            if (uris.isEmpty()) prefs.remove(Keys.SAF_TRACK_URIS) else prefs[Keys.SAF_TRACK_URIS] = uris
         }
     }
 
     suspend fun saveRecentlyPlayedIds(trackIds: List<String>) {
         context.auralisPreferencesDataStore.edit { prefs ->
             val trimmed = trackIds.filter { it.isNotBlank() }.distinct().take(50)
-            if (trimmed.isEmpty()) {
-                prefs.remove(Keys.RECENTLY_PLAYED_IDS)
-            } else {
-                prefs[Keys.RECENTLY_PLAYED_IDS] = trimmed.joinToString("|")
-            }
+            if (trimmed.isEmpty()) prefs.remove(Keys.RECENTLY_PLAYED_IDS)
+            else prefs[Keys.RECENTLY_PLAYED_IDS] = trimmed.joinToString("|")
         }
     }
 
@@ -321,15 +306,35 @@ class UserPreferencesDataStore(private val context: Context) {
             } else {
                 prefs[Keys.LAST_QUEUE_TRACK_IDS] = trimmedIds.joinToString("|")
                 val trackId = session.currentTrackId?.takeIf { it.isNotBlank() }
-                if (trackId != null) {
-                    prefs[Keys.LAST_CURRENT_TRACK_ID] = trackId
-                } else {
-                    prefs.remove(Keys.LAST_CURRENT_TRACK_ID)
-                }
+                if (trackId != null) prefs[Keys.LAST_CURRENT_TRACK_ID] = trackId
+                else prefs.remove(Keys.LAST_CURRENT_TRACK_ID)
                 prefs[Keys.LAST_POSITION_MS] = session.positionMs.coerceAtLeast(0L).toString()
             }
             prefs[Keys.LAST_REPEAT_MODE] = session.repeatMode.name
             prefs[Keys.LAST_SHUFFLE_ENABLED] = session.shuffleEnabled
+        }
+    }
+
+    companion object {
+        private fun serializeConfigMap(map: Map<String, VisualizationConfig>): String {
+            if (map.isEmpty()) return ""
+            return map.entries.joinToString("\n") { (id, cfg) ->
+                "$id|${cfg.sanitized().serializeCompact()}"
+            }
+        }
+
+        private fun deserializeConfigMap(raw: String?): Map<String, VisualizationConfig> {
+            if (raw.isNullOrBlank()) return emptyMap()
+            val out = LinkedHashMap<String, VisualizationConfig>()
+            for (line in raw.split('\n')) {
+                val bar = line.indexOf('|')
+                if (bar <= 0 || bar >= line.lastIndex) continue
+                val id = line.substring(0, bar).trim()
+                if (!VisualizationRegistry.isKnownId(id)) continue
+                val cfg = VisualizationConfig.deserializeCompact(line.substring(bar + 1)) ?: continue
+                out[id] = cfg
+            }
+            return out
         }
     }
 }

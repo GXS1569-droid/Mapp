@@ -1,9 +1,9 @@
 package com.auralis.audio.visualization
 
-import com.auralis.audio.domain.model.IsfInputValue
 import com.auralis.audio.domain.model.OscilloscopeSettings
-import com.auralis.audio.domain.model.ShaderDefinition
-import com.auralis.audio.domain.model.ShaderMetadata
+import com.auralis.audio.domain.model.VisualPreset
+import com.auralis.audio.domain.model.VisualizationCategory
+import com.auralis.audio.domain.model.VisualizationConfig
 import com.auralis.audio.domain.model.VisualizationEngineMode
 import com.auralis.audio.domain.model.VisualizerQuality
 import com.auralis.audio.domain.model.VisualizerState
@@ -51,8 +51,8 @@ interface AudioSpectrumSink {
 }
 
 /**
- * Contract for Auralis's OpenGL ES 3.0 visualization engine supporting Shadertoy-compatible
- * GLSL, Interactive Shader Format (ISF v2), and Dual-Mode Oscilloscopes (Classic X-T & Stereo XY).
+ * Contract for Auralis's native OpenGL ES 3.0 Visualization Engine and Dual-Mode Oscilloscopes
+ * (Classic X-T & Stereo XY). Completely independent from playback and DSP implementations.
  */
 interface VisualizerEngine : AudioSpectrumSink {
     val visualizerState: StateFlow<VisualizerState>
@@ -67,15 +67,23 @@ interface VisualizerEngine : AudioSpectrumSink {
 
     suspend fun setEnabled(enabled: Boolean)
     suspend fun setFullScreen(fullScreen: Boolean)
-    suspend fun setActiveShader(definition: ShaderDefinition) {}
-    suspend fun restoreModeShaders(
-        shadertoyDefinition: ShaderDefinition,
-        isfDefinition: ShaderDefinition
+
+    suspend fun selectVisualization(visualizationId: String) {}
+    suspend fun nextVisualization(categoryFilter: VisualizationCategory? = null): String =
+        visualizerState.value.activeVisualizationId
+    suspend fun previousVisualization(categoryFilter: VisualizationCategory? = null): String =
+        visualizerState.value.activeVisualizationId
+    suspend fun updateVisualizationConfig(config: VisualizationConfig) {}
+    suspend fun applyVisualPreset(preset: VisualPreset) {}
+    suspend fun clearActivePresetMarker() {}
+    suspend fun restoreVisualConfigs(
+        configs: Map<String, VisualizationConfig>,
+        activeId: String,
+        favoriteIds: Set<String>
     ) {}
-    fun activeShadertoyId(): String = visualizerState.value.activeShaderId
-    suspend fun setIsfInputValues(values: Map<String, IsfInputValue>) {}
-    suspend fun updateAvailableShaders(shaders: List<ShaderMetadata>) {}
-    suspend fun setImportStatusMessage(message: String?) {}
+    suspend fun updateFavoriteVisualizations(favoriteIds: Set<String>) {}
+    suspend fun setPresetStatusMessage(message: String?) {}
+
     suspend fun updateSensitivity(audioSensitivity: Float, beatSensitivity: Float)
     suspend fun updateBrightness(brightness: Float)
     suspend fun updateTargetFps(fps: Int)

@@ -76,7 +76,7 @@ fun AboutScreen(
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Precision Music Player, 64-bit DSP & Shader/Oscilloscope Visualizer",
+                    text = "Precision Music Player, 64-bit DSP & Native OpenGL ES 3.0 Visualizer",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -100,7 +100,7 @@ fun AboutScreen(
             AboutDivider()
             AboutInfoRow("Effects Stage", "Preamp, Tone Shelves, M/S Stereo, Crossfeed, Compressor, Reverb, Limiter")
             AboutDivider()
-            AboutInfoRow("Visualizer Engine", "OpenGL ES 3.0 Shadertoy GLSL & Dual-Mode Oscilloscopes")
+            AboutInfoRow("Visualizer Engine", "Native Auralis OpenGL ES 3.0 Engine (58 Visuals) & Dual-Mode Oscilloscopes")
         }
 
         SectionSurfaceCard {
@@ -116,9 +116,16 @@ fun AboutScreen(
             AboutDivider()
             AboutInfoRow("Playlists", "${uiState.library.playlists.size}")
             AboutDivider()
-            AboutInfoRow("EQ & Effect Presets", "${uiState.presets.size + uiState.effectPresets.size}")
+            AboutInfoRow("EQ, Effect & Visual Presets", "${uiState.presets.size + uiState.effectPresets.size + uiState.visualPresets.size}")
             AboutDivider()
-            AboutInfoRow("Active Visualizer", uiState.visualizer.visualizationMode.displayName)
+            AboutInfoRow(
+                "Active Visualizer",
+                if (uiState.visualizer.visualizationMode == com.auralis.audio.domain.model.VisualizationEngineMode.AURALIS_VISUAL_ENGINE) {
+                    "${uiState.visualizer.activeVisualizationName} (Cat ${uiState.visualizer.activeVisualizationCategory.code})"
+                } else {
+                    uiState.visualizer.visualizationMode.displayName
+                }
+            )
         }
     }
 }

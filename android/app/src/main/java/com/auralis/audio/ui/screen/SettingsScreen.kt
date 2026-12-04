@@ -257,7 +257,11 @@ fun SettingsScreen(
             SettingsNavigationRow(
                 icon = Icons.Outlined.AutoGraph,
                 title = "Open Visualizer & Oscilloscopes",
-                subtitle = "Active: ${vis.visualizationMode.displayName}",
+                subtitle = if (vis.visualizationMode == com.auralis.audio.domain.model.VisualizationEngineMode.AURALIS_VISUAL_ENGINE) {
+                    "Active: ${vis.activeVisualizationName}"
+                } else {
+                    "Active: ${vis.visualizationMode.displayName}"
+                },
                 onClick = onOpenVisualizer
             )
         }

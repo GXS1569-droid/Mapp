@@ -525,7 +525,7 @@ class OscilloscopeSystemTest {
     @Test
     fun engineSwitchesModesAndRestoresOscilloscopeStateWithoutError() = runBlocking {
         val engine = FoundationVisualizerEngine()
-        assertEquals(VisualizationEngineMode.SHADER_ENGINE, engine.visualizerState.value.visualizationMode)
+        assertEquals(VisualizationEngineMode.AURALIS_VISUAL_ENGINE, engine.visualizerState.value.visualizationMode)
 
         engine.setVisualizationMode(VisualizationEngineMode.CLASSIC_OSCILLOSCOPE)
         assertEquals(VisualizationEngineMode.CLASSIC_OSCILLOSCOPE, engine.visualizerState.value.visualizationMode)
@@ -907,21 +907,21 @@ class OscilloscopeSystemTest {
         var state = VisualizerState(
             enabled = true,
             engineStatus = VisualizerEngineStatus.READY,
-            engineName = AuralisVisualizerEngine.engineNameForMode(VisualizationEngineMode.SHADER_ENGINE),
-            visualizationMode = VisualizationEngineMode.SHADER_ENGINE
+            engineName = AuralisVisualizerEngine.engineNameForMode(VisualizationEngineMode.AURALIS_VISUAL_ENGINE),
+            visualizationMode = VisualizationEngineMode.AURALIS_VISUAL_ENGINE
         )
 
-        // Shader Engine fails first, then sequential oscilloscope surface init reports null (no error):
-        // Oscilloscope success must NOT clear Shader Engine's active error.
-        coordinator.onShaderEngineError("Shader compilation failed")
+        // Visual Engine fails first, then sequential oscilloscope surface init reports null (no error):
+        // Oscilloscope success must NOT clear Visual Engine's active error.
+        coordinator.onVisualEngineError("Visual renderer compilation failed")
         state = coordinator.applyTo(state)
         assertEquals(VisualizerEngineStatus.ERROR, state.engineStatus)
-        assertEquals("Shader compilation failed", state.lastErrorMessage)
+        assertEquals("Visual renderer compilation failed", state.lastErrorMessage)
 
         coordinator.onOscilloscopeError(null)
         state = coordinator.applyTo(state)
         assertEquals(VisualizerEngineStatus.ERROR, state.engineStatus)
-        assertEquals("Shader compilation failed", state.lastErrorMessage)
+        assertEquals("Visual renderer compilation failed", state.lastErrorMessage)
 
         // Switching to Classic or Stereo XY Oscilloscope uses Oscilloscope's healthy error slot
         oscilloscopeRenderer.mode = VisualizationEngineMode.CLASSIC_OSCILLOSCOPE
@@ -934,13 +934,13 @@ class OscilloscopeSystemTest {
         assertEquals(VisualizerEngineStatus.READY, state.engineStatus)
         assertNull(state.lastErrorMessage)
 
-        // Switching back to Shader Engine preserves its stored error until Shader Engine clears it
-        state = coordinator.applyModeTransition(state, VisualizationEngineMode.SHADER_ENGINE)
+        // Switching back to Visual Engine preserves its stored error until Visual Engine clears it
+        state = coordinator.applyModeTransition(state, VisualizationEngineMode.AURALIS_VISUAL_ENGINE)
         assertEquals(VisualizerEngineStatus.ERROR, state.engineStatus)
-        assertEquals("Shader compilation failed", state.lastErrorMessage)
+        assertEquals("Visual renderer compilation failed", state.lastErrorMessage)
 
-        // Shader Engine recovers while Oscilloscope enters an error state; each mode reflects only its own error
-        coordinator.onShaderEngineError(null)
+        // Visual Engine recovers while Oscilloscope enters an error state; each mode reflects only its own error
+        coordinator.onVisualEngineError(null)
         coordinator.onOscilloscopeError("Oscilloscope trace shader error")
         state = coordinator.applyTo(state)
         assertEquals(VisualizerEngineStatus.READY, state.engineStatus)

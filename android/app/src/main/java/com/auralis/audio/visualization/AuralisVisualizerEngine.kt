@@ -1,25 +1,17 @@
 package com.auralis.audio.visualization
 
-import android.content.Context
-import com.auralis.audio.domain.model.IsfCompatibilityStatus
-import com.auralis.audio.domain.model.IsfInputValue
 import com.auralis.audio.domain.model.OscilloscopeSettings
 import com.auralis.audio.domain.model.OscilloscopeTelemetry
-import com.auralis.audio.domain.model.ShaderDefinition
-import com.auralis.audio.domain.model.ShaderFormat
-import com.auralis.audio.domain.model.ShaderMetadata
-import com.auralis.audio.domain.model.ShaderPassGraphBuilder
+import com.auralis.audio.domain.model.VisualPreset
+import com.auralis.audio.domain.model.VisualizationCategory
+import com.auralis.audio.domain.model.VisualizationConfig
 import com.auralis.audio.domain.model.VisualizationEngineMode
 import com.auralis.audio.domain.model.VisualizerEngineStatus
 import com.auralis.audio.domain.model.VisualizerQuality
 import com.auralis.audio.domain.model.VisualizerState
-import com.auralis.audio.visualization.shader.AudioAnalysisSource
-import com.auralis.audio.visualization.shader.AudioTextureBridge
-import com.auralis.audio.visualization.shader.BuiltInIsfShaders
-import com.auralis.audio.visualization.shader.BuiltInTestShaders
-import com.auralis.audio.visualization.shader.ShaderProgramManager
-import com.auralis.audio.visualization.shader.ShaderSurfaceRenderer
-import com.auralis.audio.visualization.shader.UserImageTextureLoader
+import com.auralis.audio.visualization.engine.AuralisVisualSurfaceRenderer
+import com.auralis.audio.visualization.engine.AuralisVisualizationManager
+import com.auralis.audio.visualization.engine.VisualizationRegistry
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -27,34 +19,21 @@ import kotlinx.coroutines.flow.update
 import kotlin.math.max
 
 /**
- * Production visualization engine backed by [AudioSpectrumAnalyzer], [ShaderSurfaceRenderer]
- * (shared across Shadertoy GLSL and ISF v2), and [AuralisOscilloscopeGlRenderer] multiplexed via
- * [AuralisCompositeVisualizerRenderer].
- *
- * Audio decoding and DSP write lock-free stereo PCM snapshots via [submitPcmFrames] /
- * [submitPcmFloatFrames], completely independent from the OpenGL render thread.
+ * Production visualization engine backed by [AudioSpectrumAnalyzer], [AuralisVisualSurfaceRenderer]
+ * (Categories B-H across 56 original visualizations), and [AuralisOscilloscopeGlRenderer]
+ * (Category A Dual-Mode Oscilloscopes) multiplexed via [AuralisCompositeVisualizerRenderer].
  */
-class AuralisVisualizerEngine(
-    context: Context? = null
-) : VisualizerEngine {
+class AuralisVisualizerEngine : VisualizerEngine {
 
     val spectrumAnalyzer = AudioSpectrumAnalyzer()
-    val audioAnalysisSource = AudioAnalysisSource(spectrumAnalyzer)
-    val shaderProgramManager = ShaderProgramManager()
-    val audioTextureBridge = AudioTextureBridge()
-    val userImageTextureLoader = UserImageTextureLoader(context)
+    val visualizationManager = AuralisVisualizationManager(VisualizationRegistry.DEFAULT_VISUALIZATION_ID)
 
     override val isNativeLibraryLoaded: Boolean = true
 
-    private val defaultShader = BuiltInTestShaders.defaultTestShader()
-    private val defaultIsfShader = BuiltInIsfShaders.pulseGridIsfShader()
-    private val defaultPlan = ShaderPassGraphBuilder.build(defaultShader)
-
     @Volatile
-    private var activeShadertoyDefinition: ShaderDefinition = defaultShader
+    private var lastNonOscVisualId: String = VisualizationRegistry.DEFAULT_VISUALIZATION_ID
 
-    @Volatile
-    private var activeIsfDefinition: ShaderDefinition = defaultIsfShader
+    private val defaultDescriptor = VisualizationRegistry.findDescriptor(VisualizationRegistry.DEFAULT_VISUALIZATION_ID)!!
 
     private val _visualizerState = MutableStateFlow(
         VisualizerState(
@@ -65,23 +44,16 @@ class AuralisVisualizerEngine(
             audioSensitivity = 1.0f,
             beatDetectionSensitivity = 1.0f,
             engineStatus = VisualizerEngineStatus.READY,
-            engineName = engineNameForMode(VisualizationEngineMode.SHADER_ENGINE),
-            visualizationMode = VisualizationEngineMode.SHADER_ENGINE,
-            activeShaderId = defaultShader.metadata.id,
-            activeShaderName = defaultShader.metadata.name,
-            activeShaderAuthor = defaultShader.metadata.author,
-            activeShaderPassCount = defaultPlan.executionOrder.size.coerceAtLeast(1),
-            activeShaderUsesFeedback = defaultPlan.feedbackPasses.isNotEmpty(),
-            activeShaderFormat = defaultShader.metadata.format,
-            activeShaderDescription = defaultShader.metadata.description,
-            activeShaderLicense = defaultShader.metadata.license,
-            activeShaderCompatibility = defaultShader.metadata.compatibilityStatus,
-            activeShaderDiagnostics = defaultShader.metadata.diagnostics,
-            activeIsfShaderId = defaultIsfShader.metadata.id,
-            activeIsfInputs = defaultIsfShader.resolvedIsfDocument()?.metadata?.inputs.orEmpty(),
-            activeIsfPasses = defaultIsfShader.resolvedIsfDocument()?.metadata?.effectivePasses().orEmpty(),
-            isfInputValues = defaultIsfShader.resolvedIsfDocument()?.metadata?.defaultInputValues().orEmpty(),
-            availableShaders = BuiltInTestShaders.allBuiltInMetadata()
+            engineName = engineNameForMode(VisualizationEngineMode.AURALIS_VISUAL_ENGINE),
+            visualizationMode = VisualizationEngineMode.AURALIS_VISUAL_ENGINE,
+            activeVisualizationId = defaultDescriptor.id,
+            activeVisualizationName = defaultDescriptor.name,
+            activeVisualizationCategory = defaultDescriptor.category,
+            activeVisualizationDescription = defaultDescriptor.description,
+            activeRenderTech = defaultDescriptor.renderTech,
+            activeConfig = defaultDescriptor.defaultConfig,
+            supportedParameters = defaultDescriptor.supportedParameters,
+            availableVisualizations = VisualizationRegistry.allDescriptors()
         )
     )
     override val visualizerState: StateFlow<VisualizerState> = _visualizerState.asStateFlow()
@@ -95,6 +67,9 @@ class AuralisVisualizerEngine(
                 state.copy(
                     measuredFps = telemetry.measuredFps,
                     currentRmsLevel = max(telemetry.rmsLeft, telemetry.rmsRight),
+                    currentPeakLevel = max(telemetry.peakLeft, telemetry.peakRight),
+                    stereoCorrelation = telemetry.stereoCorrelation,
+                    isAudioActive = telemetry.isActiveSignal,
                     oscilloscopeTelemetry = telemetry
                 )
             }
@@ -105,11 +80,9 @@ class AuralisVisualizerEngine(
         }
     )
 
-    val shaderRenderer: ShaderSurfaceRenderer = ShaderSurfaceRenderer(
-        audioAnalysisSource = audioAnalysisSource,
-        programManager = shaderProgramManager,
-        audioTextureBridge = audioTextureBridge,
-        initialShader = defaultShader,
+    val visualSurfaceRenderer: AuralisVisualSurfaceRenderer = AuralisVisualSurfaceRenderer(
+        spectrumAnalyzer = spectrumAnalyzer,
+        visualizationManager = visualizationManager,
         onTelemetryUpdate = { telemetry ->
             _visualizerState.update { state ->
                 state.copy(
@@ -118,118 +91,191 @@ class AuralisVisualizerEngine(
                     currentMidLevel = telemetry.mid,
                     currentTrebleLevel = telemetry.treble,
                     currentRmsLevel = telemetry.rms,
-                    activeShaderPassCount = telemetry.passCount,
-                    activeShaderUsesFeedback = telemetry.usesFeedback,
-                    activeShaderBufferFormat = telemetry.bufferFormat
+                    currentPeakLevel = telemetry.peak,
+                    currentBeatPulse = telemetry.beatPulse,
+                    estimatedBpm = telemetry.estimatedBpm,
+                    stereoCorrelation = telemetry.stereoCorrelation,
+                    stereoWidth = telemetry.stereoWidth,
+                    isAudioActive = telemetry.isAudioActive
                 )
             }
         },
-        onCompilationStatusChanged = { status ->
+        onFallbackNotice = { notice ->
+            val currentDesc = visualizationManager.activeDescriptor()
             _visualizerState.update { state ->
-                state.copy(shaderCompilationStatus = status)
+                state.copy(
+                    activeVisualizationId = currentDesc.id,
+                    activeVisualizationName = currentDesc.name,
+                    activeVisualizationCategory = currentDesc.category,
+                    activeVisualizationDescription = currentDesc.description,
+                    activeRenderTech = currentDesc.renderTech,
+                    activeConfig = visualizationManager.currentConfigSnapshot(),
+                    supportedParameters = currentDesc.supportedParameters,
+                    fallbackNotice = notice
+                )
             }
         },
         onEngineError = { err ->
-            if (shaderRenderer.currentShader().metadata.format == ShaderFormat.ISF_GLSL) {
-                errorCoordinator.onIsfEngineError(err)
-            } else {
-                errorCoordinator.onShaderEngineError(err)
-            }
+            errorCoordinator.onVisualEngineError(err)
             _visualizerState.update { errorCoordinator.applyTo(it) }
-        },
-        userImageTextureLoader = userImageTextureLoader
+        }
     )
 
     val compositeRenderer: AuralisCompositeVisualizerRenderer = AuralisCompositeVisualizerRenderer(
-        shaderRenderer = shaderRenderer,
+        visualRenderer = visualSurfaceRenderer,
         oscilloscopeRenderer = oscilloscopeRenderer
     )
 
-    override fun activeShadertoyId(): String = activeShadertoyDefinition.metadata.id
+    override suspend fun selectVisualization(visualizationId: String) {
+        val desc = VisualizationRegistry.findDescriptor(visualizationId)
+            ?: VisualizationRegistry.findDescriptor(VisualizationRegistry.DEFAULT_VISUALIZATION_ID)!!
+        val targetMode = VisualizationRegistry.resolveEngineModeForVisualization(desc.id)
 
-    override suspend fun setActiveShader(definition: ShaderDefinition) {
-        if (definition.metadata.format == ShaderFormat.ISF_GLSL) {
-            activeIsfDefinition = definition
-            val isfDoc = definition.resolvedIsfDocument()
-            val defaults = isfDoc?.metadata?.defaultInputValues().orEmpty()
-            shaderRenderer.setIsfInputValues(defaults)
+        if (targetMode == VisualizationEngineMode.AURALIS_VISUAL_ENGINE) {
+            lastNonOscVisualId = desc.id
+            visualizationManager.selectVisualization(desc.id)
         } else {
-            activeShadertoyDefinition = definition
+            oscilloscopeRenderer.mode = targetMode
+            oscilloscopeRenderer.clearPersistence()
         }
-        shaderRenderer.setShader(definition)
-        applyActiveShaderMetadata(definition, resetIsfValuesToDefaults = definition.metadata.format == ShaderFormat.ISF_GLSL)
-    }
+        compositeRenderer.mode = targetMode
 
-    override suspend fun restoreModeShaders(
-        shadertoyDefinition: ShaderDefinition,
-        isfDefinition: ShaderDefinition
-    ) {
-        activeShadertoyDefinition = shadertoyDefinition
-        activeIsfDefinition = isfDefinition
-        val targetDef = if (_visualizerState.value.visualizationMode == VisualizationEngineMode.ISF_ENGINE) {
-            isfDefinition
+        val config = if (targetMode == VisualizationEngineMode.AURALIS_VISUAL_ENGINE) {
+            visualizationManager.currentConfigSnapshot()
         } else {
-            shadertoyDefinition
+            desc.defaultConfig
         }
-        shaderRenderer.setShader(targetDef)
-        applyActiveShaderMetadata(targetDef, resetIsfValuesToDefaults = targetDef.metadata.format == ShaderFormat.ISF_GLSL)
-    }
 
-    override suspend fun setIsfInputValues(values: Map<String, IsfInputValue>) {
-        shaderRenderer.setIsfInputValues(values)
-        _visualizerState.update { it.copy(isfInputValues = values) }
-    }
-
-    override suspend fun updateAvailableShaders(shaders: List<ShaderMetadata>) {
-        _visualizerState.update { it.copy(availableShaders = shaders) }
-    }
-
-    override suspend fun setImportStatusMessage(message: String?) {
-        _visualizerState.update { it.copy(isfImportStatusMessage = message) }
-    }
-
-    private fun applyActiveShaderMetadata(
-        definition: ShaderDefinition,
-        resetIsfValuesToDefaults: Boolean
-    ) {
-        val plan = ShaderPassGraphBuilder.build(definition)
-        val isfDoc = definition.resolvedIsfDocument()
-        val isIsf = definition.metadata.format == ShaderFormat.ISF_GLSL
         _visualizerState.update { state ->
-            val nextInputs = isfDoc?.metadata?.inputs
-                ?: if (isIsf) emptyList() else state.activeIsfInputs
-            val nextPasses = isfDoc?.metadata?.effectivePasses()
-                ?: if (isIsf) emptyList() else state.activeIsfPasses
-            val nextValues = when {
-                isIsf && resetIsfValuesToDefaults -> isfDoc?.metadata?.defaultInputValues().orEmpty()
-                else -> state.isfInputValues
-            }
-            val nextState = state.copy(
-                activeShaderId = definition.metadata.id,
-                activeShaderName = definition.metadata.name,
-                activeShaderAuthor = definition.metadata.author,
-                activeShaderPassCount = plan.executionOrder.size.coerceAtLeast(definition.effectivePasses().size),
-                activeShaderUsesFeedback = plan.feedbackPasses.isNotEmpty(),
-                activeShaderFormat = definition.metadata.format,
-                activeShaderDescription = definition.metadata.description,
-                activeShaderLicense = definition.metadata.license,
-                activeShaderCompatibility = if (isIsf) {
-                    definition.metadata.compatibilityStatus
-                } else {
-                    IsfCompatibilityStatus.COMPATIBLE
-                },
-                activeShaderDiagnostics = if (isIsf) {
-                    definition.metadata.diagnostics
-                } else {
-                    emptyList()
-                },
-                activeIsfShaderId = if (isIsf) definition.metadata.id else activeIsfDefinition.metadata.id,
-                activeIsfInputs = nextInputs,
-                activeIsfPasses = nextPasses,
-                isfInputValues = nextValues
+            val updated = state.copy(
+                activeVisualizationId = desc.id,
+                activeVisualizationName = desc.name,
+                activeVisualizationCategory = desc.category,
+                activeVisualizationDescription = desc.description,
+                activeRenderTech = desc.renderTech,
+                activeConfig = config,
+                supportedParameters = desc.supportedParameters,
+                activePresetId = null,
+                activePresetName = null,
+                fallbackNotice = null
             )
-            errorCoordinator.applyTo(nextState)
+            errorCoordinator.applyModeTransition(updated, targetMode)
         }
+    }
+
+    override suspend fun nextVisualization(categoryFilter: VisualizationCategory?): String {
+        val nextId = VisualizationRegistry.nextId(
+            currentId = _visualizerState.value.activeVisualizationId,
+            categoryFilter = categoryFilter
+        )
+        selectVisualization(nextId)
+        return nextId
+    }
+
+    override suspend fun previousVisualization(categoryFilter: VisualizationCategory?): String {
+        val prevId = VisualizationRegistry.previousId(
+            currentId = _visualizerState.value.activeVisualizationId,
+            categoryFilter = categoryFilter
+        )
+        selectVisualization(prevId)
+        return prevId
+    }
+
+    override suspend fun updateVisualizationConfig(config: VisualizationConfig) {
+        val sanitized = visualizationManager.updateActiveConfig(config)
+        _visualizerState.update {
+            it.copy(
+                activeConfig = sanitized,
+                activePresetId = null,
+                activePresetName = null
+            )
+        }
+    }
+
+    override suspend fun applyVisualPreset(preset: VisualPreset) {
+        val desc = VisualizationRegistry.findDescriptor(preset.visualizationId) ?: return
+        val targetMode = VisualizationRegistry.resolveEngineModeForVisualization(desc.id)
+        if (targetMode == VisualizationEngineMode.AURALIS_VISUAL_ENGINE) {
+            lastNonOscVisualId = desc.id
+            visualizationManager.selectVisualization(desc.id)
+            visualizationManager.updateConfigFor(desc.id, preset.config)
+        } else {
+            oscilloscopeRenderer.mode = targetMode
+            oscilloscopeRenderer.clearPersistence()
+        }
+        compositeRenderer.mode = targetMode
+
+        _visualizerState.update { state ->
+            val updated = state.copy(
+                activeVisualizationId = desc.id,
+                activeVisualizationName = desc.name,
+                activeVisualizationCategory = desc.category,
+                activeVisualizationDescription = desc.description,
+                activeRenderTech = desc.renderTech,
+                activeConfig = preset.config.sanitized(),
+                supportedParameters = desc.supportedParameters,
+                activePresetId = preset.id,
+                activePresetName = preset.name,
+                fallbackNotice = null
+            )
+            errorCoordinator.applyModeTransition(updated, targetMode)
+        }
+    }
+
+    override suspend fun clearActivePresetMarker() {
+        _visualizerState.update { it.copy(activePresetId = null, activePresetName = null) }
+    }
+
+    override suspend fun restoreVisualConfigs(
+        configs: Map<String, VisualizationConfig>,
+        activeId: String,
+        favoriteIds: Set<String>
+    ) {
+        val desc = VisualizationRegistry.findDescriptor(activeId)
+            ?: VisualizationRegistry.findDescriptor(VisualizationRegistry.DEFAULT_VISUALIZATION_ID)!!
+        val targetMode = VisualizationRegistry.resolveEngineModeForVisualization(desc.id)
+
+        val renderableActiveId = if (!desc.isBuiltInOscilloscope) {
+            lastNonOscVisualId = desc.id
+            desc.id
+        } else {
+            lastNonOscVisualId
+        }
+
+        visualizationManager.restoreConfigs(configs, renderableActiveId)
+        if (targetMode != VisualizationEngineMode.AURALIS_VISUAL_ENGINE) {
+            oscilloscopeRenderer.mode = targetMode
+            oscilloscopeRenderer.clearPersistence()
+        }
+        compositeRenderer.mode = targetMode
+
+        val activeCfg = if (targetMode == VisualizationEngineMode.AURALIS_VISUAL_ENGINE) {
+            visualizationManager.currentConfigSnapshot()
+        } else {
+            desc.defaultConfig
+        }
+
+        _visualizerState.update { state ->
+            val updated = state.copy(
+                activeVisualizationId = desc.id,
+                activeVisualizationName = desc.name,
+                activeVisualizationCategory = desc.category,
+                activeVisualizationDescription = desc.description,
+                activeRenderTech = desc.renderTech,
+                activeConfig = activeCfg,
+                supportedParameters = desc.supportedParameters,
+                favoriteVisualizationIds = favoriteIds
+            )
+            errorCoordinator.applyModeTransition(updated, targetMode)
+        }
+    }
+
+    override suspend fun updateFavoriteVisualizations(favoriteIds: Set<String>) {
+        _visualizerState.update { it.copy(favoriteVisualizationIds = favoriteIds) }
+    }
+
+    override suspend fun setPresetStatusMessage(message: String?) {
+        _visualizerState.update { it.copy(presetStatusMessage = message) }
     }
 
     override fun submitPcmFrames(interleavedSamples: ShortArray, sampleRateHz: Int, channelCount: Int) {
@@ -273,15 +319,16 @@ class AuralisVisualizerEngine(
     override fun onStreamDiscontinuity() {
         spectrumAnalyzer.onStreamDiscontinuity()
         oscilloscopeRenderer.clearPersistence()
+        visualSurfaceRenderer.resetAudioAnalysis()
     }
 
     override fun onSurfaceCreated(widthPx: Int, heightPx: Int) {
-        shaderRenderer.onSurfaceCreatedInternal(widthPx, heightPx)
+        visualSurfaceRenderer.onSurfaceCreatedInternal(widthPx, heightPx)
         oscilloscopeRenderer.onSurfaceCreatedInternal(widthPx, heightPx)
     }
 
     override fun onSurfaceChanged(widthPx: Int, heightPx: Int) {
-        shaderRenderer.onSurfaceChangedInternal(widthPx, heightPx)
+        visualSurfaceRenderer.onSurfaceChangedInternal(widthPx, heightPx)
         oscilloscopeRenderer.onSurfaceChangedInternal(widthPx, heightPx)
     }
 
@@ -294,20 +341,18 @@ class AuralisVisualizerEngine(
     }
 
     override fun onTouchInput(normalizedX: Float, normalizedY: Float, isPressed: Boolean) {
-        when (_visualizerState.value.visualizationMode) {
-            VisualizationEngineMode.SHADER_ENGINE,
-            VisualizationEngineMode.ISF_ENGINE -> shaderRenderer.setTouch(normalizedX, normalizedY, isPressed)
-            VisualizationEngineMode.CLASSIC_OSCILLOSCOPE,
-            VisualizationEngineMode.STEREO_XY_OSCILLOSCOPE -> Unit
+        if (_visualizerState.value.visualizationMode == VisualizationEngineMode.AURALIS_VISUAL_ENGINE) {
+            visualSurfaceRenderer.setTouch(normalizedX, normalizedY, isPressed)
         }
     }
 
     override suspend fun setEnabled(enabled: Boolean) {
         oscilloscopeRenderer.enabled = enabled
-        shaderRenderer.enabled = enabled
+        visualSurfaceRenderer.enabled = enabled
         if (!enabled) {
             spectrumAnalyzer.reset()
             oscilloscopeRenderer.clearPersistence()
+            visualSurfaceRenderer.resetAudioAnalysis()
         }
         _visualizerState.update {
             it.copy(
@@ -316,6 +361,9 @@ class AuralisVisualizerEngine(
                 currentMidLevel = if (enabled) it.currentMidLevel else 0f,
                 currentTrebleLevel = if (enabled) it.currentTrebleLevel else 0f,
                 currentRmsLevel = if (enabled) it.currentRmsLevel else 0f,
+                currentPeakLevel = if (enabled) it.currentPeakLevel else 0f,
+                currentBeatPulse = if (enabled) it.currentBeatPulse else 0f,
+                isAudioActive = if (enabled) it.isAudioActive else false,
                 oscilloscopeTelemetry = if (enabled) it.oscilloscopeTelemetry else OscilloscopeTelemetry()
             )
         }
@@ -328,8 +376,8 @@ class AuralisVisualizerEngine(
     override suspend fun updateSensitivity(audioSensitivity: Float, beatSensitivity: Float) {
         val clampedAudio = audioSensitivity.coerceIn(0.2f, 2.5f)
         val clampedBeat = beatSensitivity.coerceIn(0.2f, 2.5f)
-        shaderRenderer.audioSensitivity = clampedAudio
-        shaderRenderer.beatSensitivity = clampedBeat
+        visualSurfaceRenderer.audioSensitivity = clampedAudio
+        visualSurfaceRenderer.beatSensitivity = clampedBeat
         _visualizerState.update {
             it.copy(
                 audioSensitivity = clampedAudio,
@@ -340,19 +388,19 @@ class AuralisVisualizerEngine(
 
     override suspend fun updateBrightness(brightness: Float) {
         val clamped = brightness.coerceIn(0.4f, 1.6f)
-        shaderRenderer.brightness = clamped
+        visualSurfaceRenderer.brightness = clamped
         _visualizerState.update { it.copy(brightness = clamped) }
     }
 
     override suspend fun updateTargetFps(fps: Int) {
         val clamped = fps.coerceIn(30, 120)
         oscilloscopeRenderer.targetFps = clamped
-        shaderRenderer.targetFps = clamped
+        visualSurfaceRenderer.targetFps = clamped
         _visualizerState.update { it.copy(targetFps = clamped) }
     }
 
     override suspend fun updateQuality(quality: VisualizerQuality) {
-        shaderRenderer.quality = quality
+        visualSurfaceRenderer.quality = quality
         _visualizerState.update { it.copy(quality = quality) }
     }
 
@@ -370,13 +418,13 @@ class AuralisVisualizerEngine(
         val beat = beatSensitivity.coerceIn(0.2f, 2.5f)
 
         oscilloscopeRenderer.enabled = enabled
-        shaderRenderer.enabled = enabled
+        visualSurfaceRenderer.enabled = enabled
         oscilloscopeRenderer.targetFps = fps
-        shaderRenderer.targetFps = fps
-        shaderRenderer.quality = quality
-        shaderRenderer.brightness = bright
-        shaderRenderer.audioSensitivity = audio
-        shaderRenderer.beatSensitivity = beat
+        visualSurfaceRenderer.targetFps = fps
+        visualSurfaceRenderer.quality = quality
+        visualSurfaceRenderer.brightness = bright
+        visualSurfaceRenderer.audioSensitivity = audio
+        visualSurfaceRenderer.beatSensitivity = beat
 
         _visualizerState.update {
             it.copy(
@@ -422,42 +470,37 @@ class AuralisVisualizerEngine(
             oscilloscopeRenderer.clearPersistence()
         }
 
-        val targetShader = when (mode) {
-            VisualizationEngineMode.ISF_ENGINE -> activeIsfDefinition
-            VisualizationEngineMode.SHADER_ENGINE -> activeShadertoyDefinition
-            VisualizationEngineMode.CLASSIC_OSCILLOSCOPE,
-            VisualizationEngineMode.STEREO_XY_OSCILLOSCOPE -> null
+        val visId = VisualizationRegistry.visualizationIdForEngineMode(mode, lastNonOscVisualId)
+        val desc = VisualizationRegistry.findDescriptor(visId) ?: defaultDescriptor
+        if (!desc.isBuiltInOscilloscope) {
+            lastNonOscVisualId = desc.id
+            visualizationManager.selectVisualization(desc.id)
         }
 
-        if (targetShader != null) {
-            shaderRenderer.setShader(targetShader)
-            if (targetShader.metadata.format == ShaderFormat.ISF_GLSL) {
-                val defaults = targetShader.resolvedIsfDocument()?.metadata?.defaultInputValues().orEmpty()
-                val currentValues = _visualizerState.value.isfInputValues
-                val merged = if (currentValues.keys.containsAll(defaults.keys) && defaults.isNotEmpty()) {
-                    currentValues
-                } else {
-                    defaults
-                }
-                shaderRenderer.setIsfInputValues(merged)
-            }
-            applyActiveShaderMetadata(targetShader, resetIsfValuesToDefaults = false)
+        val activeCfg = if (mode == VisualizationEngineMode.AURALIS_VISUAL_ENGINE) {
+            visualizationManager.currentConfigSnapshot()
+        } else {
+            desc.defaultConfig
         }
 
         _visualizerState.update { state ->
-            val withOsc = if (oscilloscopeSettingsOverride != null) {
-                state.copy(oscilloscopeSettings = oscilloscopeSettingsOverride)
-            } else {
-                state
-            }
-            errorCoordinator.applyModeTransition(withOsc, mode)
+            val withMode = state.copy(
+                activeVisualizationId = desc.id,
+                activeVisualizationName = desc.name,
+                activeVisualizationCategory = desc.category,
+                activeVisualizationDescription = desc.description,
+                activeRenderTech = desc.renderTech,
+                activeConfig = activeCfg,
+                supportedParameters = desc.supportedParameters,
+                oscilloscopeSettings = oscilloscopeSettingsOverride ?: state.oscilloscopeSettings
+            )
+            errorCoordinator.applyModeTransition(withMode, mode)
         }
     }
 
     companion object {
         fun engineNameForMode(mode: VisualizationEngineMode): String = when (mode) {
-            VisualizationEngineMode.SHADER_ENGINE -> "Auralis OpenGL ES 3.0 Shadertoy Engine"
-            VisualizationEngineMode.ISF_ENGINE -> "Auralis OpenGL ES 3.0 ISF Engine"
+            VisualizationEngineMode.AURALIS_VISUAL_ENGINE -> "Auralis Visual Engine (OpenGL ES 3.0)"
             VisualizationEngineMode.CLASSIC_OSCILLOSCOPE -> "Auralis Classic Oscilloscope (X-T)"
             VisualizationEngineMode.STEREO_XY_OSCILLOSCOPE -> "Auralis Stereo XY Vectorscope"
         }
@@ -465,29 +508,21 @@ class AuralisVisualizerEngine(
 }
 
 /**
- * Pure-Kotlin coordinator owning independent Shadertoy, ISF, and Oscilloscope renderer error states.
- * Sequential surface initialization or failure of one engine cannot clear or leak into another mode's
+ * Pure-Kotlin coordinator owning independent Visual Engine and Oscilloscope renderer error states.
+ * Sequential surface initialization or failure of one renderer cannot leak into another mode's
  * active error state.
  */
 internal class VisualizerEngineErrorCoordinator {
     @Volatile
-    var shaderEngineError: String? = null
-        private set
-
-    @Volatile
-    var isfEngineError: String? = null
+    var visualEngineError: String? = null
         private set
 
     @Volatile
     var oscilloscopeError: String? = null
         private set
 
-    fun onShaderEngineError(err: String?) {
-        shaderEngineError = err
-    }
-
-    fun onIsfEngineError(err: String?) {
-        isfEngineError = err
+    fun onVisualEngineError(err: String?) {
+        visualEngineError = err
     }
 
     fun onOscilloscopeError(err: String?) {
@@ -506,8 +541,7 @@ internal class VisualizerEngineErrorCoordinator {
 
     fun applyTo(state: VisualizerState): VisualizerState {
         val activeError = when (state.visualizationMode) {
-            VisualizationEngineMode.SHADER_ENGINE -> shaderEngineError
-            VisualizationEngineMode.ISF_ENGINE -> isfEngineError
+            VisualizationEngineMode.AURALIS_VISUAL_ENGINE -> visualEngineError
             VisualizationEngineMode.CLASSIC_OSCILLOSCOPE,
             VisualizationEngineMode.STEREO_XY_OSCILLOSCOPE -> oscilloscopeError
         }

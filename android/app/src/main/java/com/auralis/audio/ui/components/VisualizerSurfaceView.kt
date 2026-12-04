@@ -27,7 +27,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import java.util.UUID
 
 /**
- * Lifecycle-aware Compose host for Auralis's OpenGL ES 3.0 visualizers (Shader Engine and
+ * Lifecycle-aware Compose host for Auralis's OpenGL ES 3.0 visualizers (Auralis Visual Engine and
  * Dual-Mode Oscilloscopes) using a single [GLSurfaceView]. Properly pauses/resumes GL rendering
  * with the Android lifecycle, respects `keepScreenOn`, and forwards touch coordinates.
  */

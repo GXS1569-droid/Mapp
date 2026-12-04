@@ -1,6 +1,5 @@
 package com.auralis.audio.ui.navigation
 
-import android.net.Uri
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Album
 import androidx.compose.material.icons.outlined.AutoGraph
@@ -41,21 +40,15 @@ enum class AuralisDestination(
     EQUALIZER("equalizer", "Equalizer", Icons.Outlined.Equalizer, AuralisDrawerSection.AUDIO),
     EFFECTS("effects", "Effects", Icons.Outlined.GraphicEq, AuralisDrawerSection.AUDIO),
     VISUALIZER("visualizer", "Visualizer", Icons.Outlined.AutoGraph, AuralisDrawerSection.AUDIO),
-    SHADER_LIBRARY("shader_library", "Shader Library", Icons.Outlined.GridView, AuralisDrawerSection.AUDIO),
+    VISUALIZER_BROWSER("visualizer_browser", "Visual Browser", Icons.Outlined.GridView, AuralisDrawerSection.AUDIO),
 
     SETTINGS("settings", "Settings", Icons.Outlined.Settings, AuralisDrawerSection.GENERAL),
     ABOUT("about", "About Auralis", Icons.Outlined.Info, AuralisDrawerSection.GENERAL),
 
-    PLAYER("player", "Now Playing", Icons.Outlined.PlayCircle, null),
-    SHADER_DETAILS("shader_details/{shaderId}", "Shader Details", Icons.Outlined.Info, null);
+    PLAYER("player", "Now Playing", Icons.Outlined.PlayCircle, null);
 
     companion object {
-        fun shaderDetailsRoute(shaderId: String): String = "shader_details/${Uri.encode(shaderId)}"
-
         fun fromRoute(route: String?): AuralisDestination {
-            if (route != null && route.startsWith("shader_details/")) {
-                return SHADER_DETAILS
-            }
             return entries.firstOrNull { it.route == route } ?: DASHBOARD
         }
     }
