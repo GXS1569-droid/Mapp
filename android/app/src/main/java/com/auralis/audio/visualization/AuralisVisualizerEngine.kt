@@ -33,6 +33,9 @@ class AuralisVisualizerEngine : VisualizerEngine {
     @Volatile
     private var lastNonOscVisualId: String = VisualizationRegistry.DEFAULT_VISUALIZATION_ID
 
+    @Volatile
+    var spectrumConsumerActive: Boolean = false
+
     private val defaultDescriptor = VisualizationRegistry.findDescriptor(VisualizationRegistry.DEFAULT_VISUALIZATION_ID)!!
 
     private val _visualizerState = MutableStateFlow(
@@ -288,7 +291,7 @@ class AuralisVisualizerEngine : VisualizerEngine {
         sampleRateHz: Int,
         channelCount: Int
     ) {
-        if (!_visualizerState.value.enabled) return
+        if (!_visualizerState.value.enabled && !spectrumConsumerActive) return
         spectrumAnalyzer.submitShortPcm(
             interleaved = interleavedSamples,
             length = length.coerceAtMost(interleavedSamples.size),
@@ -307,12 +310,19 @@ class AuralisVisualizerEngine : VisualizerEngine {
         sampleRateHz: Int,
         channelCount: Int
     ) {
-        if (!_visualizerState.value.enabled) return
+        if (!_visualizerState.value.enabled && !spectrumConsumerActive) return
         spectrumAnalyzer.submitFloatPcm(
             interleaved = interleavedSamples,
             length = length.coerceAtMost(interleavedSamples.size),
             sampleRateHz = sampleRateHz,
             channelCount = channelCount
+        )
+    }
+
+    override fun sampleLogSpectrumBars(outBands: FloatArray): Boolean {
+        return spectrumAnalyzer.readLogSpectrumBars(
+            outBands = outBands,
+            sensitivity = _visualizerState.value.audioSensitivity
         )
     }
 

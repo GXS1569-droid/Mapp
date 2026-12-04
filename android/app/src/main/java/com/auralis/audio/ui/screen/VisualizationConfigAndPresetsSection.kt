@@ -65,7 +65,8 @@ import com.auralis.audio.domain.model.AuralisColorPalette
 import com.auralis.audio.domain.model.VisualPreset
 import com.auralis.audio.domain.model.VisualizationConfig
 import com.auralis.audio.domain.model.VisualizationParameterId
-import com.auralis.audio.ui.components.SectionSurfaceCard
+import com.auralis.audio.ui.components.PowerampHardwarePanel
+import com.auralis.audio.ui.components.PowerampMetricBadge
 import com.auralis.audio.ui.viewmodel.AuralisUiState
 import kotlin.math.roundToInt
 
@@ -100,6 +101,7 @@ fun VisualizationConfigAndPresetsSection(
     var showAllPresets by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<VisualPreset?>(null) }
     var renameText by remember { mutableStateOf("") }
+    var deleteTarget by remember { mutableStateOf<VisualPreset?>(null) }
     var exportedJsonPayload by remember { mutableStateOf<String?>(null) }
     var exportedPresetTitle by remember { mutableStateOf("") }
     var showImportDialog by remember { mutableStateOf(false) }
@@ -153,14 +155,29 @@ fun VisualizationConfigAndPresetsSection(
                         }
                         renameTarget = null
                     }
-                ) {
-                    Text("Save")
-                }
+                ) { Text("Save") }
             },
             dismissButton = {
-                TextButton(onClick = { renameTarget = null }) {
-                    Text("Cancel")
-                }
+                TextButton(onClick = { renameTarget = null }) { Text("Cancel") }
+            }
+        )
+    }
+
+    deleteTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            title = { Text("Delete Visual Preset") },
+            text = { Text("Delete custom visual preset \"${target.name}\"? This cannot be undone.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeleteVisualPreset(target.id)
+                        deleteTarget = null
+                    }
+                ) { Text("Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteTarget = null }) { Text("Cancel") }
             }
         )
     }
@@ -185,14 +202,10 @@ fun VisualizationConfigAndPresetsSection(
                         clipboardManager.setText(AnnotatedString(payload))
                         exportedJsonPayload = null
                     }
-                ) {
-                    Text("Copy JSON")
-                }
+                ) { Text("Copy JSON") }
             },
             dismissButton = {
-                TextButton(onClick = { exportedJsonPayload = null }) {
-                    Text("Close")
-                }
+                TextButton(onClick = { exportedJsonPayload = null }) { Text("Close") }
             }
         )
     }
@@ -241,9 +254,7 @@ fun VisualizationConfigAndPresetsSection(
                             showImportDialog = false
                         }
                     }
-                ) {
-                    Text("Import & Apply")
-                }
+                ) { Text("Import & Apply") }
             },
             dismissButton = {
                 TextButton(
@@ -251,34 +262,28 @@ fun VisualizationConfigAndPresetsSection(
                         showImportDialog = false
                         localFileError = null
                     }
-                ) {
-                    Text("Cancel")
-                }
+                ) { Text("Cancel") }
             }
         )
     }
 
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // 1. Color Palette & Custom Colors Card
-        SectionSurfaceCard {
+        PowerampHardwarePanel(contentPadding = 12.dp) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Color Palette",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
+                    text = "COLOR PALETTE",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold
                 )
-                Text(
-                    text = config.palette.displayName,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary
-                )
+                PowerampMetricBadge(text = config.palette.displayName, highlighted = true)
             }
             Spacer(modifier = Modifier.height(8.dp))
             FlowRow(
@@ -319,27 +324,28 @@ fun VisualizationConfigAndPresetsSection(
             }
 
             if (config.palette == AuralisColorPalette.CUSTOM) {
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(10.dp))
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
-                        .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.background)
+                        .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                        .padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     CustomPaletteColorEditor(
                         title = "Primary Color",
                         argb = config.customPrimaryArgb,
                         onColorChanged = { newArgb -> onUpdateConfig(config.copy(customPrimaryArgb = newArgb)) }
                     )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
                     CustomPaletteColorEditor(
                         title = "Secondary Color",
                         argb = config.customSecondaryArgb,
                         onColorChanged = { newArgb -> onUpdateConfig(config.copy(customSecondaryArgb = newArgb)) }
                     )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
                     CustomPaletteColorEditor(
                         title = "Accent Highlight",
                         argb = config.customAccentArgb,
@@ -350,7 +356,7 @@ fun VisualizationConfigAndPresetsSection(
         }
 
         // 2. Dynamic Visualization Parameters Card
-        SectionSurfaceCard {
+        PowerampHardwarePanel(contentPadding = 12.dp) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -358,13 +364,13 @@ fun VisualizationConfigAndPresetsSection(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Visual Parameters",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
+                        text = "VISUAL PARAMETERS",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold
                     )
                     Text(
                         text = vis.activeRenderTech.label,
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -394,7 +400,7 @@ fun VisualizationConfigAndPresetsSection(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             } else {
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(8.dp))
                 supportedParams.forEach { param ->
                     val currentValue = config.getParameter(param)
                     Column(modifier = Modifier.fillMaxWidth()) {
@@ -426,7 +432,7 @@ fun VisualizationConfigAndPresetsSection(
         }
 
         // 3. Visual Presets Manager Card
-        SectionSurfaceCard {
+        PowerampHardwarePanel(contentPadding = 12.dp) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -434,9 +440,9 @@ fun VisualizationConfigAndPresetsSection(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Visual Presets",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
+                        text = "VISUAL PRESETS",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold
                     )
                     Text(
                         text = if (vis.activePresetName != null) {
@@ -459,20 +465,16 @@ fun VisualizationConfigAndPresetsSection(
                 Spacer(modifier = Modifier.height(8.dp))
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text(
-                            text = statusMsg,
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.weight(1f)
-                        )
+                        Text(text = statusMsg, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
                         IconButton(onClick = onClearPresetStatus, modifier = Modifier.size(28.dp)) {
                             Icon(Icons.Outlined.Close, contentDescription = "Dismiss", modifier = Modifier.size(16.dp))
                         }
@@ -587,7 +589,7 @@ fun VisualizationConfigAndPresetsSection(
                             Spacer(modifier = Modifier.width(4.dp))
                             Text("Rename")
                         }
-                        OutlinedButton(onClick = { onDeleteVisualPreset(selected.id) }) {
+                        OutlinedButton(onClick = { deleteTarget = selected }) {
                             Icon(
                                 Icons.Outlined.Delete,
                                 contentDescription = null,
@@ -655,8 +657,8 @@ private fun PaletteRgbRow(
     ) {
         Text(
             text = "$channel: $value",
-            style = MaterialTheme.typography.labelSmall,
-            modifier = Modifier.width(52.dp)
+            style = MaterialTheme.typography.labelMedium,
+            modifier = Modifier.width(56.dp)
         )
         Slider(
             value = value.toFloat(),

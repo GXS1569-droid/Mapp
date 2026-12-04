@@ -43,12 +43,17 @@ import com.auralis.audio.domain.model.VisualizerState
 import com.auralis.audio.dsp.AuralisEffectsAudioProcessor
 import com.auralis.audio.dsp.AuralisEqAudioProcessor
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 data class OnlineArtworkSearchUiState(
@@ -80,6 +85,11 @@ data class AuralisUiState(
     val presetTransferStatus: String? = null
 )
 
+data class SpectrumSnapshot(
+    val bands: List<Float> = List(32) { 0f },
+    val isActive: Boolean = false
+)
+
 /**
  * Shared ViewModel bridging the UI layer to [AudioSessionRepository], [MusicLibraryRepository],
  * [PresetRepository], and [SettingsRepository]. Switching Basic/Advanced/Expert modes or
@@ -109,6 +119,22 @@ class AuralisMainViewModel(
     private val _artworkSearch = MutableStateFlow(OnlineArtworkSearchUiState())
     private val _presetTransferStatus = MutableStateFlow<String?>(null)
     private val _playbackErrorOverride = MutableStateFlow<String?>(null)
+    private val _liveSpectrum = MutableStateFlow(SpectrumSnapshot())
+    val liveSpectrum: StateFlow<SpectrumSnapshot> = _liveSpectrum.asStateFlow()
+
+    private val activeSpectrumTokens = mutableSetOf<String>()
+    private var spectrumPollingJob: Job? = null
+    private val spectrumScratch = FloatArray(32)
+
+    init {
+        viewModelScope.launch {
+            audioSessionRepository.playbackState.collect { playback ->
+                if (playback.isPlaying && activeSpectrumTokens.isNotEmpty()) {
+                    ensureSpectrumPollingActive()
+                }
+            }
+        }
+    }
 
     private fun launchSafe(
         actionName: String,
@@ -231,6 +257,10 @@ class AuralisMainViewModel(
 
     fun setBlurredNowPlayingBackground(enabled: Boolean) {
         viewModelScope.launch { settingsRepository.setBlurredNowPlayingBackground(enabled) }
+    }
+
+    fun setPlayerInlineVisualizer(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.setPlayerInlineVisualizer(enabled) }
     }
 
     fun setOutputRouting(routing: AudioOutputRouting) {
@@ -798,6 +828,48 @@ class AuralisMainViewModel(
 
     fun setVisualizerSurfaceActive(surfaceToken: String, active: Boolean) {
         audioSessionRepository.setVisualizerSurfaceActive(surfaceToken, active)
+    }
+
+    fun setSpectrumConsumerActive(consumerToken: String, active: Boolean) {
+        if (active) activeSpectrumTokens.add(consumerToken) else activeSpectrumTokens.remove(consumerToken)
+        audioSessionRepository.setSpectrumConsumerActive(consumerToken, active)
+        if (activeSpectrumTokens.isEmpty()) {
+            spectrumPollingJob?.cancel()
+            spectrumPollingJob = null
+            if (_liveSpectrum.value.isActive) {
+                _liveSpectrum.value = SpectrumSnapshot()
+            }
+        } else {
+            ensureSpectrumPollingActive()
+        }
+    }
+
+    private fun ensureSpectrumPollingActive() {
+        if (spectrumPollingJob?.isActive == true) return
+        spectrumPollingJob = viewModelScope.launch(Dispatchers.Default) {
+            var idleCycles = 0
+            while (isActive && activeSpectrumTokens.isNotEmpty()) {
+                val hasEnergy = audioSessionRepository.sampleSpectrumBars(spectrumScratch)
+                val playing = audioSessionRepository.playbackState.value.isPlaying
+                if (hasEnergy || playing) {
+                    idleCycles = 0
+                    _liveSpectrum.value = SpectrumSnapshot(
+                        bands = spectrumScratch.toList(),
+                        isActive = hasEnergy
+                    )
+                } else {
+                    idleCycles++
+                    if (_liveSpectrum.value.isActive) {
+                        _liveSpectrum.value = SpectrumSnapshot()
+                    }
+                    if (idleCycles >= 6) {
+                        // Stop polling once paused and bars have decayed cleanly to silence
+                        break
+                    }
+                }
+                delay(35L) // ~28 Hz smooth UI update without taxing main thread
+            }
+        }
     }
 
     class Factory(private val container: AppContainer) : ViewModelProvider.Factory {

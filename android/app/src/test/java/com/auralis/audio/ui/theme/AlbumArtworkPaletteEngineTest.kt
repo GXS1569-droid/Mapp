@@ -70,4 +70,12 @@ class AlbumArtworkPaletteEngineTest {
         val cyanPalette = AlbumArtworkPaletteEngine.fromPreset(AccentColorPreset.CYAN)
         assertEquals(cyanPalette, defaultPalette)
     }
+
+    @Test
+    fun powerampNeonGreenPresetIsDefaultAndContrastSafe() {
+        assertEquals(AccentColorPreset.NEON_GREEN, AccentColorPreset.entries.first())
+        val neonPalette = AlbumArtworkPaletteEngine.fromPreset(AccentColorPreset.NEON_GREEN)
+        assertTrue(AlbumArtworkPaletteEngine.contrastRatio(neonPalette.darkPrimaryArgb, darkSurface) >= 4.5)
+        assertTrue(AlbumArtworkPaletteEngine.contrastRatio(neonPalette.lightPrimaryArgb, lightSurface) >= 4.5)
+    }
 }

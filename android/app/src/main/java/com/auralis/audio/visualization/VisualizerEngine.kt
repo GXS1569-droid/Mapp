@@ -65,6 +65,8 @@ interface VisualizerEngine : AudioSpectrumSink {
 
     fun onTouchInput(normalizedX: Float, normalizedY: Float, isPressed: Boolean)
 
+    fun sampleLogSpectrumBars(outBands: FloatArray): Boolean = false
+
     suspend fun setEnabled(enabled: Boolean)
     suspend fun setFullScreen(fullScreen: Boolean)
 

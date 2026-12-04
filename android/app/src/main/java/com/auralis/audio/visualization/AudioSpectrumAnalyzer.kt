@@ -8,6 +8,7 @@ import kotlin.math.hypot
 import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -79,6 +80,12 @@ class AudioSpectrumAnalyzer {
     private val fftReal = FloatArray(FFT_SIZE)
     private val fftImag = FloatArray(FFT_SIZE)
     private val spectrumMagnitudes = FloatArray(FFT_SIZE / 2)
+
+    // Separate UI-spectrum FFT workspace guarded by uiSpectrumLock so UI polling never races with GL rendering
+    private val uiSpectrumLock = Any()
+    private val uiFftReal = FloatArray(FFT_SIZE)
+    private val uiFftImag = FloatArray(FFT_SIZE)
+    private val uiBandSmoothed = FloatArray(64)
 
     private var smoothedBass = 0f
     private var smoothedMid = 0f
@@ -582,6 +589,117 @@ class AudioSpectrumAnalyzer {
             sampleRateHz = sr,
             isActiveSignal = rms > 0.0004f
         )
+    }
+
+    /**
+     * Thread-safe logarithmic spectrum analyzer readout for Jetpack Compose UI analyzers
+     * (Equalizer & Now Playing). Uses its own lock-guarded FFT workspace independent of the GL thread.
+     * Returns true while active audio or trailing decay energy remains non-zero.
+     */
+    fun readLogSpectrumBars(
+        outBands: FloatArray,
+        sensitivity: Float = 1.0f,
+        staleTimeoutMs: Long = 220L
+    ): Boolean = synchronized(uiSpectrumLock) {
+        val barCount = outBands.size.coerceIn(0, uiBandSmoothed.size)
+        if (barCount <= 0) return@synchronized false
+
+        val now = System.currentTimeMillis()
+        val lastSubmit = lastSubmittedTimeMs
+        val isRecent = lastSubmit > 0L && (now - lastSubmit) <= staleTimeoutMs
+
+        if (clearFftSmoothingPending || !isRecent) {
+            var anyActive = false
+            for (b in 0 until barCount) {
+                val decayed = uiBandSmoothed[b] * 0.72f
+                uiBandSmoothed[b] = if (decayed < 0.008f) 0f else decayed
+                outBands[b] = uiBandSmoothed[b]
+                if (outBands[b] > 0f) anyActive = true
+            }
+            return@synchronized anyActive
+        }
+
+        var sr = sampleRateHz
+        var captured = false
+        for (attempt in 0 until 4) {
+            val seq1 = writeSeq.get()
+            if ((seq1 and 1L) != 0L) continue
+            sr = sampleRateHz
+            val endTotal = totalFramesWritten.get()
+            val epochBase = epochStartFrame
+            if (endTotal - epochBase < FFT_SIZE.toLong()) {
+                val seq2 = writeSeq.get()
+                if (seq2 != seq1) continue
+                break
+            }
+            val startTotal = endTotal - FFT_SIZE
+            for (i in 0 until FFT_SIZE) {
+                val slot = ((startTotal + i) and RING_MASK_LONG).toInt()
+                val mono = 0.5f * (leftRing[slot] + rightRing[slot])
+                uiFftReal[i] = mono * hannWindow[i]
+                uiFftImag[i] = 0f
+            }
+            if (writeSeq.get() == seq1) {
+                captured = true
+                break
+            }
+        }
+
+        if (!captured) {
+            var anyActive = false
+            for (b in 0 until barCount) {
+                val decayed = uiBandSmoothed[b] * 0.78f
+                uiBandSmoothed[b] = if (decayed < 0.008f) 0f else decayed
+                outBands[b] = uiBandSmoothed[b]
+                if (outBands[b] > 0f) anyActive = true
+            }
+            return@synchronized anyActive
+        }
+
+        computeRadix2Fft(uiFftReal, uiFftImag)
+
+        val binHz = sr.toFloat() / FFT_SIZE.toFloat()
+        val half = FFT_SIZE / 2
+        val scale = 2.0f / FFT_SIZE.toFloat()
+        val gain = sensitivity.coerceIn(0.4f, 2.5f)
+        val minFreq = 32.0
+        val maxFreq = 16000.0
+        val ratio = maxFreq / minFreq
+        var anyNonZero = false
+
+        for (b in 0 until barCount) {
+            val fLow = minFreq * ratio.pow(b.toDouble() / barCount.toDouble())
+            val fHigh = minFreq * ratio.pow((b + 1).toDouble() / barCount.toDouble())
+            val binStart = max(1, (fLow / binHz.toDouble()).toInt())
+            val binEnd = min(half - 1, max(binStart, (fHigh / binHz.toDouble()).toInt()))
+
+            var peakMag = 0f
+            var sumMag = 0f
+            var count = 0
+            for (k in binStart..binEnd) {
+                val mag = hypot(uiFftReal[k], uiFftImag[k]) * scale
+                if (mag > peakMag) peakMag = mag
+                sumMag += mag
+                count++
+            }
+            val avgMag = if (count > 0) sumMag / count.toFloat() else 0f
+            val combined = avgMag * 0.55f + peakMag * 0.45f
+            // High-frequency perceptual boost for cleaner full-range visual balance
+            val tilt = 1.0f + (b.toFloat() / barCount.toFloat()) * 1.15f
+            val normalized = (ln(1f + combined * 22.0f * gain * tilt) / 2.6f).coerceIn(0f, 1f)
+
+            val prev = uiBandSmoothed[b]
+            val smoothed = if (normalized > prev) {
+                prev * 0.25f + normalized * 0.75f
+            } else {
+                prev * 0.76f + normalized * 0.24f
+            }
+            uiBandSmoothed[b] = if (smoothed < 0.008f) 0f else smoothed
+            outBands[b] = uiBandSmoothed[b]
+            if (outBands[b] > 0f) anyNonZero = true
+        }
+
+        return@synchronized anyNonZero
     }
 
     private fun compressEnergy(x: Float): Float {

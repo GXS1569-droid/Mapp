@@ -5,6 +5,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -25,7 +26,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.ArrowDownward
+import androidx.compose.material.icons.outlined.ArrowUpward
+import androidx.compose.material.icons.outlined.Category
 import androidx.compose.material.icons.outlined.Clear
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.ImageSearch
@@ -57,6 +62,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -67,11 +73,14 @@ import com.auralis.audio.domain.model.AudioTrack
 import com.auralis.audio.domain.model.LibrarySortOrder
 import com.auralis.audio.domain.model.LibraryTab
 import com.auralis.audio.domain.model.OnlineArtworkCandidate
+import com.auralis.audio.domain.model.UserPlaylist
 import com.auralis.audio.playback.LocalMusicScanner
 import com.auralis.audio.ui.components.AlbumArtworkCover
 import com.auralis.audio.ui.components.ArtworkFinderDialog
 import com.auralis.audio.ui.components.LibraryTrackRow
-import com.auralis.audio.ui.components.SectionSurfaceCard
+import com.auralis.audio.ui.components.PowerampHardwarePanel
+import com.auralis.audio.ui.components.PowerampMetricBadge
+import com.auralis.audio.ui.components.formatTrackDurationMs
 import com.auralis.audio.ui.components.rememberTrackArtwork
 import com.auralis.audio.ui.viewmodel.AuralisUiState
 
@@ -79,9 +88,13 @@ enum class LibraryBrowseSection(val title: String, val mappedTab: LibraryTab) {
     SONGS("Songs", LibraryTab.SONGS),
     ALBUMS("Albums", LibraryTab.ALBUMS),
     ARTISTS("Artists", LibraryTab.ARTISTS),
+    GENRES("Genres", LibraryTab.GENRES),
     FOLDERS("Folders", LibraryTab.FOLDERS),
     PLAYLISTS("Playlists", LibraryTab.PLAYLISTS),
-    FAVORITES("Favorites", LibraryTab.FAVORITES)
+    FAVORITES("Favorites", LibraryTab.FAVORITES),
+    RECENTLY_PLAYED("Recent", LibraryTab.RECENT),
+    RECENTLY_ADDED("Added", LibraryTab.SONGS),
+    QUEUE("Queue", LibraryTab.SONGS)
 }
 
 private sealed class LibraryDrillFilter {
@@ -103,6 +116,10 @@ fun LibraryScreen(
     onPlayLibraryTracks: (List<AudioTrack>, Int) -> Unit,
     onShuffleTracks: (List<AudioTrack>) -> Unit,
     onAddToQueue: (AudioTrack) -> Unit,
+    onPlayTrackAt: (Int) -> Unit,
+    onMoveQueueItem: (Int, Int) -> Unit,
+    onRemoveFromQueue: (Int) -> Unit,
+    onClearQueue: () -> Unit,
     onSelectLibraryTab: (LibraryTab) -> Unit,
     onSelectSortOrder: (LibrarySortOrder) -> Unit,
     onUpdateSearchQuery: (String) -> Unit,
@@ -120,16 +137,17 @@ fun LibraryScreen(
     onAssignLocalArtworkUri: (AudioTrack, Uri, ArtworkAssignmentScope) -> Unit,
     onRemoveAssignedArtwork: (AudioTrack, ArtworkAssignmentScope) -> Unit,
     onOpenNowPlaying: () -> Unit,
+    onSwitchLibrarySection: (LibraryBrowseSection) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val library = uiState.library
-    val currentTrack = uiState.playback.currentTrack
+    val playback = uiState.playback
+    val currentTrack = playback.currentTrack
 
     var drillKind by rememberSaveable(section) { mutableStateOf("") }
     var drillKey by rememberSaveable(section) { mutableStateOf("") }
     var drillLabel by rememberSaveable(section) { mutableStateOf("") }
-    var selectedGenreFilter by rememberSaveable(section) { mutableStateOf<String?>(null) }
 
     LaunchedEffect(section) {
         onSelectLibraryTab(section.mappedTab)
@@ -188,6 +206,7 @@ fun LibraryScreen(
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
     var newPlaylistName by remember { mutableStateOf("") }
     var playlistPickerTargetTrack by remember { mutableStateOf<AudioTrack?>(null) }
+    var pendingDeletePlaylist by remember { mutableStateOf<UserPlaylist?>(null) }
 
     val audioPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenMultipleDocuments()
@@ -226,16 +245,74 @@ fun LibraryScreen(
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        contentPadding = PaddingValues(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        // Horizontal Poweramp Category Switcher Strip
+        item(key = "library_category_strip") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                LibraryBrowseSection.entries.forEach { cat ->
+                    val selected = cat == section && activeDrill is LibraryDrillFilter.None
+                    Surface(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable {
+                                setDrillFilter(LibraryDrillFilter.None)
+                                onSwitchLibrarySection(cat)
+                            },
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (selected) {
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                        } else {
+                            MaterialTheme.colorScheme.surface
+                        },
+                        border = BorderStroke(
+                            1.dp,
+                            if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
+                            else MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
+                        )
+                    ) {
+                        Text(
+                            text = cat.title,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        // Compact Search, Scan & Sort Hardware Panel
         item(key = "library_toolbar") {
-            SectionSurfaceCard {
+            PowerampHardwarePanel(contentPadding = 10.dp) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Button(
+                    OutlinedTextField(
+                        value = library.searchQuery,
+                        onValueChange = onUpdateSearchQuery,
+                        placeholder = { Text("Filter ${section.title.lowercase()}...") },
+                        leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        trailingIcon = {
+                            if (library.searchQuery.isNotEmpty()) {
+                                IconButton(onClick = { onUpdateSearchQuery("") }) {
+                                    Icon(Icons.Outlined.Clear, contentDescription = "Clear search")
+                                }
+                            }
+                        },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(
                         onClick = {
                             if (LocalMusicScanner.hasAudioPermission(context)) {
                                 onScanDeviceMusic()
@@ -243,24 +320,16 @@ fun LibraryScreen(
                                 permissionLauncher.launch(LocalMusicScanner.requiredAudioPermission())
                             }
                         },
-                        enabled = !library.isScanning,
-                        modifier = Modifier.weight(1f)
+                        enabled = !library.isScanning
                     ) {
                         if (library.isScanning) {
-                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                         } else {
-                            Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Outlined.Refresh, contentDescription = "Scan device music", tint = MaterialTheme.colorScheme.primary)
                         }
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Scan Device", maxLines = 1)
                     }
-                    OutlinedButton(
-                        onClick = { audioPicker.launch(arrayOf("audio/*")) },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(Icons.Outlined.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Add Files", maxLines = 1)
+                    IconButton(onClick = { audioPicker.launch(arrayOf("audio/*")) }) {
+                        Icon(Icons.Outlined.FolderOpen, contentDescription = "Open audio files (SAF)")
                     }
                 }
 
@@ -268,31 +337,16 @@ fun LibraryScreen(
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = msg,
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.primary
                     )
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
-
-                OutlinedTextField(
-                    value = library.searchQuery,
-                    onValueChange = onUpdateSearchQuery,
-                    placeholder = { Text("Search ${section.title.lowercase()}, artists, albums...") },
-                    leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
-                    trailingIcon = {
-                        if (library.searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { onUpdateSearchQuery("") }) {
-                                Icon(Icons.Outlined.Clear, contentDescription = "Clear search")
-                            }
-                        }
-                    },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                if (section == LibraryBrowseSection.SONGS || section == LibraryBrowseSection.FAVORITES || activeDrill !is LibraryDrillFilter.None) {
-                    Spacer(modifier = Modifier.height(8.dp))
+                if (section == LibraryBrowseSection.SONGS ||
+                    section == LibraryBrowseSection.FAVORITES ||
+                    activeDrill !is LibraryDrillFilter.None
+                ) {
+                    Spacer(modifier = Modifier.height(6.dp))
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -301,7 +355,7 @@ fun LibraryScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Sort:",
+                            text = "SORT",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -310,33 +364,6 @@ fun LibraryScreen(
                                 selected = library.sortOrder == order,
                                 onClick = { onSelectSortOrder(order) },
                                 label = { Text(order.label, maxLines = 1) }
-                            )
-                        }
-                    }
-                }
-
-                if (section == LibraryBrowseSection.SONGS && activeDrill is LibraryDrillFilter.None && library.genres.size > 1) {
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        FilterChip(
-                            selected = selectedGenreFilter == null,
-                            onClick = { selectedGenreFilter = null },
-                            label = { Text("All Genres", maxLines = 1) }
-                        )
-                        library.genres.forEach { genre ->
-                            val key = genre.genreName.trim().lowercase()
-                            FilterChip(
-                                selected = selectedGenreFilter == key,
-                                onClick = {
-                                    selectedGenreFilter = if (selectedGenreFilter == key) null else key
-                                },
-                                label = { Text(genre.genreName, maxLines = 1) }
                             )
                         }
                     }
@@ -355,7 +382,7 @@ fun LibraryScreen(
             }
 
             item(key = "drill_header") {
-                SectionSurfaceCard {
+                PowerampHardwarePanel(contentPadding = 10.dp) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -372,13 +399,13 @@ fun LibraryScreen(
                                 Text(
                                     text = activeLabel,
                                     style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold,
+                                    fontWeight = FontWeight.Bold,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     text = "${drillTracks.size} track${if (drillTracks.size == 1) "" else "s"}",
-                                    style = MaterialTheme.typography.labelSmall,
+                                    style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
@@ -411,7 +438,7 @@ fun LibraryScreen(
 
             if (drillTracks.isEmpty()) {
                 item(key = "drill_empty") {
-                    SectionSurfaceCard {
+                    PowerampHardwarePanel {
                         Text(
                             text = "No tracks match the current filter.",
                             style = MaterialTheme.typography.bodyMedium,
@@ -442,15 +469,28 @@ fun LibraryScreen(
             }
         } else {
             when (section) {
-                LibraryBrowseSection.SONGS, LibraryBrowseSection.FAVORITES -> {
-                    val baseList = if (section == LibraryBrowseSection.FAVORITES) {
-                        library.filteredSortedTracks.filter { it.id in library.favoriteTrackIds }
-                    } else if (selectedGenreFilter != null) {
-                        library.filteredSortedTracks.filter {
-                            it.genre.trim().ifBlank { "Unknown Genre" }.lowercase() == selectedGenreFilter
+                LibraryBrowseSection.SONGS,
+                LibraryBrowseSection.FAVORITES,
+                LibraryBrowseSection.RECENTLY_PLAYED,
+                LibraryBrowseSection.RECENTLY_ADDED -> {
+                    val baseList = when (section) {
+                        LibraryBrowseSection.FAVORITES ->
+                            library.filteredSortedTracks.filter { it.id in library.favoriteTrackIds }
+                        LibraryBrowseSection.RECENTLY_PLAYED ->
+                            library.recentTracks
+                        LibraryBrowseSection.RECENTLY_ADDED -> {
+                            val q = library.searchQuery.trim().lowercase()
+                            library.tracks
+                                .filter { t ->
+                                    q.isEmpty() ||
+                                        t.title.lowercase().contains(q) ||
+                                        t.artist.lowercase().contains(q) ||
+                                        t.album.lowercase().contains(q) ||
+                                        t.genre.lowercase().contains(q)
+                                }
+                                .sortedByDescending { it.dateAddedSec }
                         }
-                    } else {
-                        library.filteredSortedTracks
+                        else -> library.filteredSortedTracks
                     }
 
                     item(key = "songs_summary") {
@@ -461,10 +501,9 @@ fun LibraryScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = "${baseList.size} ${if (section == LibraryBrowseSection.FAVORITES) "favorite" else "track"}${if (baseList.size == 1) "" else "s"}",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold
+                            PowerampMetricBadge(
+                                text = "${baseList.size} ${section.title.uppercase()}",
+                                highlighted = baseList.isNotEmpty()
                             )
                             if (baseList.isNotEmpty()) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -495,12 +534,15 @@ fun LibraryScreen(
 
                     if (baseList.isEmpty()) {
                         item(key = "songs_empty") {
-                            SectionSurfaceCard {
+                            PowerampHardwarePanel {
                                 Text(
-                                    text = if (section == LibraryBrowseSection.FAVORITES) {
-                                        "No favorite songs yet. Tap the heart icon on any track to add it here."
-                                    } else {
-                                        "No tracks found. Tap Scan Device or Add Files to import music."
+                                    text = when (section) {
+                                        LibraryBrowseSection.FAVORITES ->
+                                            "No favorite songs yet. Tap the heart icon on any track to add it here."
+                                        LibraryBrowseSection.RECENTLY_PLAYED ->
+                                            "No recently played tracks recorded in this session yet."
+                                        else ->
+                                            "No tracks found. Tap the refresh icon to scan device music or folder icon to import files."
                                     },
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -508,7 +550,7 @@ fun LibraryScreen(
                             }
                         }
                     } else {
-                        itemsIndexed(baseList, key = { _, item -> item.id }) { idx, item ->
+                        itemsIndexed(baseList, key = { idx, item -> "${section.name}_${idx}_${item.id}" }) { idx, item ->
                             LibraryTrackRow(
                                 item = item,
                                 isCurrent = item.id == currentTrack?.id,
@@ -528,18 +570,126 @@ fun LibraryScreen(
                     }
                 }
 
+                LibraryBrowseSection.QUEUE -> {
+                    item(key = "queue_summary") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            PowerampMetricBadge(
+                                text = "QUEUE · ${playback.queue.size} TRACKS",
+                                highlighted = playback.queue.isNotEmpty()
+                            )
+                            if (playback.queue.isNotEmpty()) {
+                                TextButton(onClick = onClearQueue) {
+                                    Text("Clear Queue", color = MaterialTheme.colorScheme.error)
+                                }
+                            }
+                        }
+                    }
+                    if (playback.queue.isEmpty()) {
+                        item(key = "queue_empty") {
+                            PowerampHardwarePanel {
+                                Text(
+                                    text = "Active queue is empty. Play tracks from Songs, Albums, or Playlists.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    } else {
+                        itemsIndexed(playback.queue, key = { idx, item -> "lib_q_${idx}_${item.id}" }) { idx, item ->
+                            val isCurrent = idx == playback.currentIndex
+                            val qArt = rememberTrackArtwork(
+                                track = item,
+                                artworkManager = artworkManager,
+                                artworkRevision = library.artworkRevision,
+                                maxDimensionPx = 140
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (isCurrent) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (isCurrent) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                                    else MaterialTheme.colorScheme.outline.copy(alpha = 0.42f)
+                                )
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            onPlayTrackAt(idx)
+                                            onOpenNowPlaying()
+                                        }
+                                        .padding(vertical = 7.dp, horizontal = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = "%02d".format(idx + 1),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    AlbumArtworkCover(
+                                        track = item,
+                                        resolvedArtwork = qArt,
+                                        modifier = Modifier
+                                            .size(40.dp)
+                                            .clip(RoundedCornerShape(6.dp))
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = item.title,
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "${item.artist} · ${formatTrackDurationMs(item.durationMs)}",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { onMoveQueueItem(idx, idx - 1) },
+                                        enabled = idx > 0,
+                                        modifier = Modifier.size(30.dp)
+                                    ) {
+                                        Icon(Icons.Outlined.ArrowUpward, contentDescription = "Move up", modifier = Modifier.size(16.dp))
+                                    }
+                                    IconButton(
+                                        onClick = { onMoveQueueItem(idx, idx + 1) },
+                                        enabled = idx < playback.queue.lastIndex,
+                                        modifier = Modifier.size(30.dp)
+                                    ) {
+                                        Icon(Icons.Outlined.ArrowDownward, contentDescription = "Move down", modifier = Modifier.size(16.dp))
+                                    }
+                                    IconButton(
+                                        onClick = { onRemoveFromQueue(idx) },
+                                        modifier = Modifier.size(30.dp)
+                                    ) {
+                                        Icon(Icons.Outlined.Close, contentDescription = "Remove from queue", modifier = Modifier.size(16.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 LibraryBrowseSection.ALBUMS -> {
                     item(key = "albums_summary") {
-                        Text(
-                            text = "${library.albums.size} Album${if (library.albums.size == 1) "" else "s"}",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(horizontal = 4.dp)
-                        )
+                        PowerampMetricBadge(text = "${library.albums.size} ALBUMS", highlighted = library.albums.isNotEmpty())
                     }
                     if (library.albums.isEmpty()) {
                         item(key = "albums_empty") {
-                            SectionSurfaceCard {
+                            PowerampHardwarePanel {
                                 Text(
                                     text = "No albums indexed yet. Scan your device music or open audio files.",
                                     style = MaterialTheme.typography.bodyMedium,
@@ -556,9 +706,9 @@ fun LibraryScreen(
                                 maxDimensionPx = 220
                             )
                             Surface(
-                                shape = RoundedCornerShape(14.dp),
+                                shape = RoundedCornerShape(10.dp),
                                 color = MaterialTheme.colorScheme.surface,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.32f))
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.42f))
                             ) {
                                 Row(
                                     modifier = Modifier
@@ -566,28 +716,28 @@ fun LibraryScreen(
                                         .clickable {
                                             setDrillFilter(LibraryDrillFilter.ByAlbum(album.albumKey, album.albumName))
                                         }
-                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     AlbumArtworkCover(
                                         track = album.representativeTrack,
                                         resolvedArtwork = albumArt,
                                         modifier = Modifier
-                                            .size(54.dp)
-                                            .clip(RoundedCornerShape(10.dp))
+                                            .size(50.dp)
+                                            .clip(RoundedCornerShape(7.dp))
                                     )
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
                                             text = album.albumName,
-                                            style = MaterialTheme.typography.titleSmall,
+                                            style = MaterialTheme.typography.titleMedium,
                                             fontWeight = FontWeight.SemiBold,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
                                             text = "${album.artistName} · ${album.trackCount} track${if (album.trackCount == 1) "" else "s"}",
-                                            style = MaterialTheme.typography.bodySmall,
+                                            style = MaterialTheme.typography.bodyMedium,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1
                                         )
@@ -603,16 +753,11 @@ fun LibraryScreen(
 
                 LibraryBrowseSection.ARTISTS -> {
                     item(key = "artists_summary") {
-                        Text(
-                            text = "${library.artists.size} Artist${if (library.artists.size == 1) "" else "s"}",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(horizontal = 4.dp)
-                        )
+                        PowerampMetricBadge(text = "${library.artists.size} ARTISTS", highlighted = library.artists.isNotEmpty())
                     }
                     if (library.artists.isEmpty()) {
                         item(key = "artists_empty") {
-                            SectionSurfaceCard {
+                            PowerampHardwarePanel {
                                 Text(
                                     text = "No artists indexed yet.",
                                     style = MaterialTheme.typography.bodyMedium,
@@ -623,9 +768,9 @@ fun LibraryScreen(
                     } else {
                         itemsIndexed(library.artists, key = { idx, artist -> "artist_${idx}_${artist.artistName}" }) { _, artist ->
                             Surface(
-                                shape = RoundedCornerShape(14.dp),
+                                shape = RoundedCornerShape(10.dp),
                                 color = MaterialTheme.colorScheme.surface,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.32f))
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.42f))
                             ) {
                                 Row(
                                     modifier = Modifier
@@ -638,16 +783,67 @@ fun LibraryScreen(
                                                 )
                                             )
                                         }
-                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     Icon(Icons.Outlined.PersonOutline, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text(artist.artistName, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(artist.artistName, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         Text(
                                             "${artist.albumCount} album(s) · ${artist.trackCount} track(s)",
-                                            style = MaterialTheme.typography.bodySmall,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                LibraryBrowseSection.GENRES -> {
+                    item(key = "genres_summary") {
+                        PowerampMetricBadge(text = "${library.genres.size} GENRES", highlighted = library.genres.isNotEmpty())
+                    }
+                    if (library.genres.isEmpty()) {
+                        item(key = "genres_empty") {
+                            PowerampHardwarePanel {
+                                Text(
+                                    text = "No genres indexed yet.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    } else {
+                        itemsIndexed(library.genres, key = { idx, genre -> "genre_${idx}_${genre.genreName}" }) { _, genre ->
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.42f))
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            setDrillFilter(
+                                                LibraryDrillFilter.ByGenre(
+                                                    genre.genreName.trim().lowercase(),
+                                                    genre.genreName
+                                                )
+                                            )
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Icon(Icons.Outlined.Category, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(genre.genreName, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(
+                                            "${genre.trackCount} track${if (genre.trackCount == 1) "" else "s"}",
+                                            style = MaterialTheme.typography.bodyMedium,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
@@ -659,16 +855,11 @@ fun LibraryScreen(
 
                 LibraryBrowseSection.FOLDERS -> {
                     item(key = "folders_summary") {
-                        Text(
-                            text = "${library.folders.size} Folder${if (library.folders.size == 1) "" else "s"}",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(horizontal = 4.dp)
-                        )
+                        PowerampMetricBadge(text = "${library.folders.size} FOLDERS", highlighted = library.folders.isNotEmpty())
                     }
                     if (library.folders.isEmpty()) {
                         item(key = "folders_empty") {
-                            SectionSurfaceCard {
+                            PowerampHardwarePanel {
                                 Text(
                                     text = "No folders indexed yet.",
                                     style = MaterialTheme.typography.bodyMedium,
@@ -679,9 +870,9 @@ fun LibraryScreen(
                     } else {
                         itemsIndexed(library.folders, key = { idx, folder -> "folder_${idx}_${folder.folderPath}_${folder.folderName}" }) { _, folder ->
                             Surface(
-                                shape = RoundedCornerShape(14.dp),
+                                shape = RoundedCornerShape(10.dp),
                                 color = MaterialTheme.colorScheme.surface,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.32f))
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.42f))
                             ) {
                                 Row(
                                     modifier = Modifier
@@ -694,16 +885,16 @@ fun LibraryScreen(
                                                 )
                                             )
                                         }
-                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     Icon(Icons.Outlined.FolderOpen, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text(folder.folderName, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(folder.folderName, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         Text(
                                             "${folder.trackCount} tracks · ${folder.folderPath.ifBlank { "SAF Storage" }}",
-                                            style = MaterialTheme.typography.bodySmall,
+                                            style = MaterialTheme.typography.bodyMedium,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
@@ -724,11 +915,7 @@ fun LibraryScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = "Playlists (${library.playlists.size})",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold
-                            )
+                            PowerampMetricBadge(text = "${library.playlists.size} PLAYLISTS", highlighted = library.playlists.isNotEmpty())
                             Button(onClick = { showCreatePlaylistDialog = true }) {
                                 Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
@@ -738,7 +925,7 @@ fun LibraryScreen(
                     }
                     if (library.playlists.isEmpty()) {
                         item(key = "playlists_empty") {
-                            SectionSurfaceCard {
+                            PowerampHardwarePanel {
                                 Text(
                                     text = "Create custom playlists to organize your favorite tracks.",
                                     style = MaterialTheme.typography.bodyMedium,
@@ -749,9 +936,9 @@ fun LibraryScreen(
                     } else {
                         itemsIndexed(library.playlists, key = { _, pl -> pl.id }) { _, pl ->
                             Surface(
-                                shape = RoundedCornerShape(14.dp),
+                                shape = RoundedCornerShape(10.dp),
                                 color = MaterialTheme.colorScheme.surface,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.32f))
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.42f))
                             ) {
                                 Row(
                                     modifier = Modifier
@@ -759,26 +946,26 @@ fun LibraryScreen(
                                         .clickable {
                                             setDrillFilter(LibraryDrillFilter.ByPlaylist(pl.id, pl.name))
                                         }
-                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                        .padding(horizontal = 12.dp, vertical = 9.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                                         modifier = Modifier.weight(1f)
                                     ) {
                                         Icon(Icons.Outlined.LibraryMusic, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                                         Column {
-                                            Text(pl.name, style = MaterialTheme.typography.titleSmall)
+                                            Text(pl.name, style = MaterialTheme.typography.titleMedium)
                                             Text(
                                                 "${pl.trackIds.size} track(s)",
-                                                style = MaterialTheme.typography.bodySmall,
+                                                style = MaterialTheme.typography.bodyMedium,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
                                     }
-                                    IconButton(onClick = { onDeletePlaylist(pl.id) }) {
+                                    IconButton(onClick = { pendingDeletePlaylist = pl }) {
                                         Icon(
                                             Icons.Outlined.DeleteOutline,
                                             contentDescription = "Delete playlist",
@@ -804,6 +991,29 @@ fun LibraryScreen(
             onApplySelected = onDownloadAndApplyArtwork,
             onAssignLocalImage = onAssignLocalArtworkUri,
             onRemoveArtwork = onRemoveAssignedArtwork
+        )
+    }
+
+    pendingDeletePlaylist?.let { targetPl ->
+        AlertDialog(
+            onDismissRequest = { pendingDeletePlaylist = null },
+            title = { Text("Delete Playlist?") },
+            text = { Text("Remove \"${targetPl.name}\" (${targetPl.trackIds.size} tracks)? Audio files on your device will not be deleted.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeletePlaylist(targetPl.id)
+                        pendingDeletePlaylist = null
+                    }
+                ) {
+                    Text("Delete")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeletePlaylist = null }) {
+                    Text("Cancel")
+                }
+            }
         )
     }
 

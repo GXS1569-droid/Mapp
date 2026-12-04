@@ -1,6 +1,9 @@
 package com.auralis.audio.ui.navigation
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -12,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -20,6 +24,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.AutoGraph
+import androidx.compose.material.icons.outlined.Equalizer
 import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material3.DrawerValue
@@ -41,7 +47,10 @@ import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -59,6 +68,7 @@ import com.auralis.audio.R
 import com.auralis.audio.domain.model.RepeatMode
 import com.auralis.audio.ui.components.AlbumArtworkCover
 import com.auralis.audio.ui.components.MiniPlayerBar
+import com.auralis.audio.ui.components.PowerampMetricBadge
 import com.auralis.audio.ui.components.rememberTrackArtwork
 import com.auralis.audio.ui.screen.AboutScreen
 import com.auralis.audio.ui.screen.DashboardScreen
@@ -83,11 +93,15 @@ fun AuralisRootScaffold(
 ) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
-    val currentRoute = backStackEntry?.destination?.route ?: AuralisDestination.DASHBOARD.route
+    val currentRoute = backStackEntry?.destination?.route ?: AuralisDestination.PLAYER.route
     val currentDestination = AuralisDestination.fromRoute(currentRoute)
 
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val coroutineScope = rememberCoroutineScope()
+
+    var activeEqTabName by rememberSaveable { mutableStateOf(EqualizerWorkspaceTab.GRAPHIC.name) }
+    val activeEqTab = runCatching { EqualizerWorkspaceTab.valueOf(activeEqTabName) }
+        .getOrDefault(EqualizerWorkspaceTab.GRAPHIC)
 
     val isFullScreenVisualizer =
         currentRoute == AuralisDestination.VISUALIZER.route && uiState.visualizer.isFullScreen
@@ -100,6 +114,9 @@ fun AuralisRootScaffold(
         if (currentRoute != AuralisDestination.VISUALIZER.route && uiState.visualizer.isFullScreen) {
             viewModel.setVisualizerFullScreen(false)
         }
+        AuralisDestination.fromRoute(currentRoute).eqWorkspaceTab?.let { mappedTab ->
+            activeEqTabName = mappedTab.name
+        }
     }
 
     BackHandler(enabled = drawerState.isOpen) {
@@ -107,8 +124,16 @@ fun AuralisRootScaffold(
     }
 
     val navigateTo: (AuralisDestination) -> Unit = { destination ->
-        if (destination.route != currentRoute) {
-            navController.navigate(destination.route) {
+        destination.eqWorkspaceTab?.let { tab ->
+            activeEqTabName = tab.name
+        }
+        val targetRoute = when (destination) {
+            AuralisDestination.PARAMETRIC_EQ,
+            AuralisDestination.TONE -> AuralisDestination.EQUALIZER.route
+            else -> destination.route
+        }
+        if (targetRoute != currentRoute) {
+            navController.navigate(targetRoute) {
                 popUpTo(navController.graph.findStartDestination().id) {
                     saveState = true
                 }
@@ -124,7 +149,11 @@ fun AuralisRootScaffold(
     val openPlayer: () -> Unit = {
         if (currentRoute != AuralisDestination.PLAYER.route) {
             navController.navigate(AuralisDestination.PLAYER.route) {
+                popUpTo(navController.graph.findStartDestination().id) {
+                    saveState = true
+                }
                 launchSingleTop = true
+                restoreState = true
             }
         }
         if (drawerState.isOpen) {
@@ -144,6 +173,7 @@ fun AuralisRootScaffold(
                     uiState = uiState,
                     viewModel = viewModel,
                     currentRoute = currentRoute,
+                    activeEqTab = activeEqTab,
                     onSelectDestination = navigateTo,
                     onOpenNowPlaying = openPlayer
                 )
@@ -157,7 +187,10 @@ fun AuralisRootScaffold(
                 if (!isFullScreenVisualizer) {
                     TopAppBar(
                         navigationIcon = {
-                            if (currentDestination == AuralisDestination.PLAYER) {
+                            if (currentDestination == AuralisDestination.SETTINGS ||
+                                currentDestination == AuralisDestination.ABOUT ||
+                                currentDestination == AuralisDestination.VISUALIZER_BROWSER
+                            ) {
                                 IconButton(onClick = { navController.popBackStack() }) {
                                     Icon(
                                         imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
@@ -168,24 +201,63 @@ fun AuralisRootScaffold(
                                 IconButton(onClick = { coroutineScope.launch { drawerState.open() } }) {
                                     Icon(
                                         imageVector = Icons.Outlined.Menu,
-                                        contentDescription = "Open navigation menu"
+                                        contentDescription = "Open navigation drawer"
                                     )
                                 }
                             }
                         },
                         title = {
-                            Column {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                val titleText = when {
+                                    currentDestination == AuralisDestination.EQUALIZER ->
+                                        activeEqTab.label
+                                    currentDestination == AuralisDestination.PLAYER &&
+                                        uiState.playback.queue.isNotEmpty() &&
+                                        uiState.playback.currentIndex >= 0 ->
+                                        "Now Playing · ${uiState.playback.currentIndex + 1}/${uiState.playback.queue.size}"
+                                    else -> currentDestination.label
+                                }
                                 Text(
-                                    text = currentDestination.label,
+                                    text = titleText,
                                     style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.SemiBold,
+                                    fontWeight = FontWeight.Bold,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
                         },
                         actions = {
-                            if (currentDestination != AuralisDestination.PLAYER && uiState.playback.currentTrack != null) {
+                            if (currentDestination == AuralisDestination.PLAYER) {
+                                IconButton(
+                                    onClick = {
+                                        viewModel.setPlayerInlineVisualizer(!uiState.settings.playerInlineVisualizer)
+                                    }
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.AutoGraph,
+                                        contentDescription = "Toggle inline visualizer",
+                                        tint = if (uiState.settings.playerInlineVisualizer) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        }
+                                    )
+                                }
+                                IconButton(onClick = { navigateTo(AuralisDestination.EQUALIZER) }) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Equalizer,
+                                        contentDescription = "Open Equalizer",
+                                        tint = if (uiState.equalizer.enabled) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        }
+                                    )
+                                }
+                            } else if (uiState.playback.currentTrack != null) {
                                 IconButton(onClick = openPlayer) {
                                     Icon(
                                         imageVector = Icons.Outlined.PlayCircle,
@@ -203,21 +275,42 @@ fun AuralisRootScaffold(
                 }
             },
             bottomBar = {
-                if (showMiniPlayer) {
-                    MiniPlayerBar(
-                        playback = uiState.playback,
-                        artworkManager = viewModel.artworkManager,
-                        artworkRevision = uiState.library.artworkRevision,
-                        onOpenNowPlaying = openPlayer,
-                        onTogglePlayPause = viewModel::togglePlayPause,
-                        onSkipNext = viewModel::skipToNext
-                    )
+                if (!isFullScreenVisualizer) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.surface)
+                            .navigationBarsPadding()
+                    ) {
+                        if (showMiniPlayer) {
+                            MiniPlayerBar(
+                                playback = uiState.playback,
+                                artworkManager = viewModel.artworkManager,
+                                artworkRevision = uiState.library.artworkRevision,
+                                onOpenNowPlaying = openPlayer,
+                                onTogglePlayPause = viewModel::togglePlayPause,
+                                onSkipNext = viewModel::skipToNext,
+                                onSkipPrevious = viewModel::skipToPrevious
+                            )
+                        }
+                        PowerampBottomNavBar(
+                            activeTab = currentDestination.primaryTab(),
+                            onSelectTab = { tab ->
+                                if (tab == AuralisPrimaryTab.PLAYER) openPlayer()
+                                else navigateTo(tab.destination)
+                            }
+                        )
+                    }
                 }
             }
         ) { innerPadding ->
             NavHost(
                 navController = navController,
-                startDestination = AuralisDestination.DASHBOARD.route,
+                startDestination = AuralisDestination.PLAYER.route,
+                enterTransition = { EnterTransition.None },
+                exitTransition = { ExitTransition.None },
+                popEnterTransition = { EnterTransition.None },
+                popExitTransition = { ExitTransition.None },
                 modifier = if (isFullScreenVisualizer) Modifier else Modifier.padding(innerPadding)
             ) {
                 composable(AuralisDestination.DASHBOARD.route) {
@@ -238,30 +331,44 @@ fun AuralisRootScaffold(
                     )
                 }
 
-                // Library Drawer Destinations
+                // Library Destinations
                 composable(AuralisDestination.SONGS.route) {
-                    LibraryHostScreen(LibraryBrowseSection.SONGS, uiState, viewModel, openPlayer)
+                    LibraryHostScreen(LibraryBrowseSection.SONGS, uiState, viewModel, openPlayer, navigateTo)
                 }
                 composable(AuralisDestination.ALBUMS.route) {
-                    LibraryHostScreen(LibraryBrowseSection.ALBUMS, uiState, viewModel, openPlayer)
+                    LibraryHostScreen(LibraryBrowseSection.ALBUMS, uiState, viewModel, openPlayer, navigateTo)
                 }
                 composable(AuralisDestination.ARTISTS.route) {
-                    LibraryHostScreen(LibraryBrowseSection.ARTISTS, uiState, viewModel, openPlayer)
+                    LibraryHostScreen(LibraryBrowseSection.ARTISTS, uiState, viewModel, openPlayer, navigateTo)
+                }
+                composable(AuralisDestination.GENRES.route) {
+                    LibraryHostScreen(LibraryBrowseSection.GENRES, uiState, viewModel, openPlayer, navigateTo)
                 }
                 composable(AuralisDestination.FOLDERS.route) {
-                    LibraryHostScreen(LibraryBrowseSection.FOLDERS, uiState, viewModel, openPlayer)
+                    LibraryHostScreen(LibraryBrowseSection.FOLDERS, uiState, viewModel, openPlayer, navigateTo)
                 }
                 composable(AuralisDestination.PLAYLISTS.route) {
-                    LibraryHostScreen(LibraryBrowseSection.PLAYLISTS, uiState, viewModel, openPlayer)
+                    LibraryHostScreen(LibraryBrowseSection.PLAYLISTS, uiState, viewModel, openPlayer, navigateTo)
                 }
                 composable(AuralisDestination.FAVORITES.route) {
-                    LibraryHostScreen(LibraryBrowseSection.FAVORITES, uiState, viewModel, openPlayer)
+                    LibraryHostScreen(LibraryBrowseSection.FAVORITES, uiState, viewModel, openPlayer, navigateTo)
+                }
+                composable(AuralisDestination.RECENTLY_PLAYED.route) {
+                    LibraryHostScreen(LibraryBrowseSection.RECENTLY_PLAYED, uiState, viewModel, openPlayer, navigateTo)
+                }
+                composable(AuralisDestination.RECENTLY_ADDED.route) {
+                    LibraryHostScreen(LibraryBrowseSection.RECENTLY_ADDED, uiState, viewModel, openPlayer, navigateTo)
+                }
+                composable(AuralisDestination.QUEUE.route) {
+                    LibraryHostScreen(LibraryBrowseSection.QUEUE, uiState, viewModel, openPlayer, navigateTo)
                 }
 
                 // Now Playing
                 composable(AuralisDestination.PLAYER.route) {
                     PlayerScreen(
                         uiState = uiState,
+                        viewModel = viewModel,
+                        isRouteActive = currentRoute == AuralisDestination.PLAYER.route,
                         artworkManager = viewModel.artworkManager,
                         onScanDeviceMusic = viewModel::scanDeviceMusic,
                         onPickAudioFiles = viewModel::loadAudioUris,
@@ -288,6 +395,9 @@ fun AuralisRootScaffold(
                         onChangePlaybackPitch = viewModel::setPlaybackPitch,
                         onResetPlaybackParameters = viewModel::resetPlaybackParameters,
                         onToggleFavorite = viewModel::toggleFavoriteTrack,
+                        onToggleInlineVisualizer = viewModel::setPlayerInlineVisualizer,
+                        onSurfaceActiveChanged = viewModel::setVisualizerSurfaceActive,
+                        onTouchVisualizer = viewModel::onVisualizerTouchInput,
                         onOpenArtworkFinder = viewModel::openArtworkFinder,
                         onCloseArtworkFinder = viewModel::closeArtworkFinder,
                         onUpdateArtworkSearchFields = viewModel::updateArtworkSearchFields,
@@ -296,17 +406,26 @@ fun AuralisRootScaffold(
                         onDownloadAndApplyArtwork = viewModel::downloadAndApplySelectedArtwork,
                         onAssignLocalArtworkUri = viewModel::assignLocalArtworkUri,
                         onRemoveAssignedArtwork = viewModel::removeAssignedArtwork,
-                        onOpenEqualizer = { navigateTo(AuralisDestination.EQUALIZER) },
-                        onOpenEffects = { navigateTo(AuralisDestination.EFFECTS) },
+                        onOpenEqualizer = {
+                            activeEqTabName = EqualizerWorkspaceTab.GRAPHIC.name
+                            navigateTo(AuralisDestination.EQUALIZER)
+                        },
+                        onOpenEffects = {
+                            activeEqTabName = EqualizerWorkspaceTab.EFFECTS.name
+                            navigateTo(AuralisDestination.EFFECTS)
+                        },
                         onOpenVisualizer = { navigateTo(AuralisDestination.VISUALIZER) },
                         onBrowseSongs = { navigateTo(AuralisDestination.SONGS) }
                     )
                 }
 
-                // Audio Processing
+                // Unified Poweramp Equalizer & Effects Workspace
                 composable(AuralisDestination.EQUALIZER.route) {
                     EqualizerScreen(
                         uiState = uiState,
+                        viewModel = viewModel,
+                        activeWorkspaceTab = activeEqTab,
+                        onSelectWorkspaceTab = { tab -> activeEqTabName = tab.name },
                         onSelectControlMode = viewModel::setControlMode,
                         onToggleEqualizer = viewModel::setEqualizerEnabled,
                         onSelectTopology = viewModel::setEqualizerTopology,
@@ -340,14 +459,64 @@ fun AuralisRootScaffold(
                         onExportPreset = viewModel::exportAudioPreset,
                         onImportPresetJson = viewModel::importAudioPresetJson,
                         onClearTransferStatus = viewModel::clearPresetTransferStatus,
-                        onDeletePreset = viewModel::deleteCustomPreset
+                        onDeletePreset = viewModel::deleteCustomPreset,
+                        onUpdateEffects = viewModel::updateEffects,
+                        onSelectReverbPreset = viewModel::setReverbPreset,
+                        onResetEffects = viewModel::resetEffects,
+                        onApplyEffectPreset = viewModel::applyEffectPreset,
+                        onSaveEffectPreset = viewModel::saveCustomEffectPreset,
+                        onUpdateEffectPreset = viewModel::updateCustomEffectPreset,
+                        onRenameEffectPreset = viewModel::renameCustomEffectPreset,
+                        onDuplicateEffectPreset = viewModel::duplicateEffectPreset,
+                        onExportEffectPreset = viewModel::exportEffectPreset,
+                        onImportEffectPresetJson = viewModel::importEffectPresetJson,
+                        onDeleteEffectPreset = viewModel::deleteCustomEffectPreset
                     )
                 }
 
                 composable(AuralisDestination.EFFECTS.route) {
                     EffectsScreen(
                         uiState = uiState,
+                        viewModel = viewModel,
+                        onNavigateWorkspaceTab = { tab ->
+                            activeEqTabName = tab.name
+                            if (tab != EqualizerWorkspaceTab.EFFECTS) {
+                                navigateTo(AuralisDestination.EQUALIZER)
+                            }
+                        },
                         onSelectControlMode = viewModel::setControlMode,
+                        onToggleEqualizer = viewModel::setEqualizerEnabled,
+                        onSelectTopology = viewModel::setEqualizerTopology,
+                        onChangePreamp = viewModel::setPreampDb,
+                        onChangeBass = viewModel::setBassDb,
+                        onChangeTreble = viewModel::setTrebleDb,
+                        onChangeGainRange = viewModel::setGainRangeDb,
+                        onToggleStereoLink = viewModel::setStereoLinkEnabled,
+                        onSelectParametricBand = viewModel::selectParametricBand,
+                        onAddParametricBand = viewModel::addParametricBand,
+                        onRemoveParametricBand = viewModel::removeParametricBand,
+                        onChangeGraphicBand = viewModel::setGraphicBandGain,
+                        onToggleGraphicBand = viewModel::setGraphicBandEnabled,
+                        onUpdateParametricBand = { bandId, enabled, freq, gain, q, filterType, channel ->
+                            viewModel.updateParametricBand(
+                                bandId = bandId,
+                                enabled = enabled,
+                                frequencyHz = freq,
+                                gainDb = gain,
+                                qFactor = q,
+                                filterType = filterType,
+                                channel = channel
+                            )
+                        },
+                        onResetEqualizer = viewModel::resetEqualizer,
+                        onApplyPreset = viewModel::applyPreset,
+                        onSavePreset = viewModel::saveCustomPreset,
+                        onUpdatePreset = viewModel::updateCustomPreset,
+                        onRenamePreset = viewModel::renameCustomPreset,
+                        onDuplicatePreset = viewModel::duplicateCustomPreset,
+                        onExportPreset = viewModel::exportAudioPreset,
+                        onImportPresetJson = viewModel::importAudioPresetJson,
+                        onDeletePreset = viewModel::deleteCustomPreset,
                         onUpdateEffects = viewModel::updateEffects,
                         onSelectReverbPreset = viewModel::setReverbPreset,
                         onResetEffects = viewModel::resetEffects,
@@ -367,6 +536,7 @@ fun AuralisRootScaffold(
                     VisualizerScreen(
                         uiState = uiState,
                         renderer = viewModel.visualizerRenderer,
+                        isRouteActive = currentRoute == AuralisDestination.VISUALIZER.route,
                         onToggleVisualizer = viewModel::setVisualizerEnabled,
                         onSetFullScreen = viewModel::setVisualizerFullScreen,
                         onSelectVisualizationMode = viewModel::setVisualizationMode,
@@ -425,13 +595,20 @@ fun AuralisRootScaffold(
                         onToggleReplayGain = viewModel::setReplayGainEnabled,
                         onToggleKeepScreenOn = viewModel::setKeepScreenOnVisualizer,
                         onToggleBlurredBackground = viewModel::setBlurredNowPlayingBackground,
+                        onTogglePlayerInlineVisualizer = viewModel::setPlayerInlineVisualizer,
                         onSelectOutputRouting = viewModel::setOutputRouting,
                         onUpdateVisualizerQuality = viewModel::updateVisualizerQuality,
                         onUpdateVisualizerTargetFps = viewModel::updateVisualizerTargetFps,
                         onScanDeviceMusic = viewModel::scanDeviceMusic,
                         onPickAudioFiles = viewModel::loadAudioUris,
-                        onOpenEqualizer = { navigateTo(AuralisDestination.EQUALIZER) },
-                        onOpenEffects = { navigateTo(AuralisDestination.EFFECTS) },
+                        onOpenEqualizer = {
+                            activeEqTabName = EqualizerWorkspaceTab.GRAPHIC.name
+                            navigateTo(AuralisDestination.EQUALIZER)
+                        },
+                        onOpenEffects = {
+                            activeEqTabName = EqualizerWorkspaceTab.EFFECTS.name
+                            navigateTo(AuralisDestination.EFFECTS)
+                        },
                         onOpenVisualizer = { navigateTo(AuralisDestination.VISUALIZER) },
                         onOpenAbout = { navigateTo(AuralisDestination.ABOUT) }
                     )
@@ -446,11 +623,69 @@ fun AuralisRootScaffold(
 }
 
 @Composable
+private fun PowerampBottomNavBar(
+    activeTab: AuralisPrimaryTab?,
+    onSelectTab: (AuralisPrimaryTab) -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.background,
+        tonalElevation = 0.dp
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            HorizontalDivider(
+                thickness = 1.dp,
+                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                AuralisPrimaryTab.entries.forEach { tab ->
+                    val selected = tab == activeTab
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(
+                                if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                                else Color.Transparent
+                            )
+                            .clickable { onSelectTab(tab) }
+                            .padding(vertical = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Icon(
+                            imageVector = tab.icon,
+                            contentDescription = tab.label,
+                            tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(21.dp)
+                        )
+                        Text(
+                            text = tab.label,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun LibraryHostScreen(
     section: LibraryBrowseSection,
     uiState: AuralisUiState,
     viewModel: AuralisMainViewModel,
-    onOpenNowPlaying: () -> Unit
+    onOpenNowPlaying: () -> Unit,
+    onNavigate: (AuralisDestination) -> Unit
 ) {
     LibraryScreen(
         section = section,
@@ -461,6 +696,10 @@ private fun LibraryHostScreen(
         onPlayLibraryTracks = viewModel::playLibraryTracks,
         onShuffleTracks = viewModel::shuffleAndPlayTracks,
         onAddToQueue = viewModel::addTrackToQueue,
+        onPlayTrackAt = viewModel::playTrackAt,
+        onMoveQueueItem = viewModel::moveQueueItem,
+        onRemoveFromQueue = viewModel::removeFromQueue,
+        onClearQueue = viewModel::clearQueue,
         onSelectLibraryTab = viewModel::setLibraryTab,
         onSelectSortOrder = viewModel::setLibrarySortOrder,
         onUpdateSearchQuery = viewModel::setLibrarySearchQuery,
@@ -477,7 +716,22 @@ private fun LibraryHostScreen(
         onDownloadAndApplyArtwork = viewModel::downloadAndApplySelectedArtwork,
         onAssignLocalArtworkUri = viewModel::assignLocalArtworkUri,
         onRemoveAssignedArtwork = viewModel::removeAssignedArtwork,
-        onOpenNowPlaying = onOpenNowPlaying
+        onOpenNowPlaying = onOpenNowPlaying,
+        onSwitchLibrarySection = { nextSection ->
+            val dest = when (nextSection) {
+                LibraryBrowseSection.SONGS -> AuralisDestination.SONGS
+                LibraryBrowseSection.ALBUMS -> AuralisDestination.ALBUMS
+                LibraryBrowseSection.ARTISTS -> AuralisDestination.ARTISTS
+                LibraryBrowseSection.GENRES -> AuralisDestination.GENRES
+                LibraryBrowseSection.FOLDERS -> AuralisDestination.FOLDERS
+                LibraryBrowseSection.PLAYLISTS -> AuralisDestination.PLAYLISTS
+                LibraryBrowseSection.FAVORITES -> AuralisDestination.FAVORITES
+                LibraryBrowseSection.RECENTLY_PLAYED -> AuralisDestination.RECENTLY_PLAYED
+                LibraryBrowseSection.RECENTLY_ADDED -> AuralisDestination.RECENTLY_ADDED
+                LibraryBrowseSection.QUEUE -> AuralisDestination.QUEUE
+            }
+            onNavigate(dest)
+        }
     )
 }
 
@@ -486,6 +740,7 @@ private fun AuralisDrawerContent(
     uiState: AuralisUiState,
     viewModel: AuralisMainViewModel,
     currentRoute: String,
+    activeEqTab: EqualizerWorkspaceTab,
     onSelectDestination: (AuralisDestination) -> Unit,
     onOpenNowPlaying: () -> Unit
 ) {
@@ -496,7 +751,7 @@ private fun AuralisDrawerContent(
             .verticalScroll(rememberScrollState())
             .padding(vertical = 12.dp)
     ) {
-        // Brand Header
+        // Brand Hardware Header
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -507,12 +762,12 @@ private fun AuralisDrawerContent(
             Box(
                 modifier = Modifier
                     .size(40.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Color(0xFF090C11))
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color(0xFF050608))
                     .border(
                         width = 1.dp,
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
-                        shape = RoundedCornerShape(12.dp)
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f),
+                        shape = RoundedCornerShape(10.dp)
                     ),
                 contentAlignment = Alignment.Center
             ) {
@@ -522,22 +777,22 @@ private fun AuralisDrawerContent(
                     modifier = Modifier.size(26.dp)
                 )
             }
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Auralis",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold,
+                    text = "AURALIS",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "${uiState.library.tracks.size} tracks",
-                    style = MaterialTheme.typography.labelSmall,
+                    text = "${uiState.library.tracks.size} tracks · ${uiState.settings.controlMode.displayName}",
+                    style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
 
-        // Compact Current Track Indicator
+        // Compact Current Track Hardware Card
         if (activeTrack != null) {
             val drawerArt = rememberTrackArtwork(
                 track = activeTrack,
@@ -548,14 +803,15 @@ private fun AuralisDrawerContent(
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp)
-                    .clip(RoundedCornerShape(12.dp))
+                    .padding(horizontal = 14.dp, vertical = 6.dp)
+                    .clip(RoundedCornerShape(10.dp))
                     .clickable(onClick = onOpenNowPlaying),
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f))
             ) {
                 Row(
-                    modifier = Modifier.padding(10.dp),
+                    modifier = Modifier.padding(9.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
@@ -564,24 +820,29 @@ private fun AuralisDrawerContent(
                         resolvedArtwork = drawerArt,
                         modifier = Modifier
                             .size(38.dp)
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(RoundedCornerShape(6.dp))
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = activeTrack.title,
-                            style = MaterialTheme.typography.labelLarge,
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = activeTrack.artist,
-                            style = MaterialTheme.typography.labelSmall,
+                            style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
+                    PowerampMetricBadge(
+                        text = if (uiState.playback.isPlaying) "PLAY" else "IDLE",
+                        highlighted = uiState.playback.isPlaying
+                    )
                 }
             }
         }
@@ -592,28 +853,55 @@ private fun AuralisDrawerContent(
             if (sectionIndex > 0) {
                 HorizontalDivider(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
+                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
                 )
             }
             Text(
                 text = section.title,
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp)
             )
             val sectionItems = AuralisDestination.entries.filter { it.drawerSection == section }
             sectionItems.forEach { dest ->
-                val isSelected = currentRoute == dest.route
+                val isSelected = when {
+                    currentRoute == AuralisDestination.EQUALIZER.route && dest.eqWorkspaceTab != null ->
+                        activeEqTab == dest.eqWorkspaceTab
+                    else -> currentRoute == dest.route
+                }
+                val countBadge: String? = when (dest) {
+                    AuralisDestination.SONGS -> "${uiState.library.tracks.size}"
+                    AuralisDestination.ALBUMS -> "${uiState.library.albums.size}"
+                    AuralisDestination.ARTISTS -> "${uiState.library.artists.size}"
+                    AuralisDestination.GENRES -> "${uiState.library.genres.size}"
+                    AuralisDestination.FOLDERS -> "${uiState.library.folders.size}"
+                    AuralisDestination.PLAYLISTS -> "${uiState.library.playlists.size}"
+                    AuralisDestination.FAVORITES -> "${uiState.library.favoriteTrackIds.size}"
+                    AuralisDestination.RECENTLY_PLAYED -> "${uiState.library.recentlyPlayedIds.size}"
+                    AuralisDestination.QUEUE -> "${uiState.playback.queue.size}"
+                    AuralisDestination.EQUALIZER -> if (uiState.equalizer.enabled) "ON" else null
+                    AuralisDestination.EFFECTS -> if (uiState.effects.effectsMasterEnabled) "ON" else null
+                    else -> null
+                }
                 NavigationDrawerItem(
-                    label = { Text(dest.label, maxLines = 1) },
+                    label = { Text(dest.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     selected = isSelected,
                     onClick = { onSelectDestination(dest) },
-                    icon = { Icon(dest.icon, contentDescription = null) },
+                    icon = { Icon(dest.icon, contentDescription = null, modifier = Modifier.size(20.dp)) },
+                    badge = countBadge?.let { txt ->
+                        {
+                            Text(
+                                text = txt,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    },
                     colors = NavigationDrawerItemDefaults.colors(
-                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
+                        selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
                         selectedIconColor = MaterialTheme.colorScheme.primary,
-                        selectedTextColor = MaterialTheme.colorScheme.onSurface
+                        selectedTextColor = MaterialTheme.colorScheme.primary
                     ),
                     modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
                 )

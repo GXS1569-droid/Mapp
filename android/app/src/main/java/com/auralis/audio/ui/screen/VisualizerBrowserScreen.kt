@@ -308,15 +308,15 @@ private fun VisualizationGridCard(
     val borderColor = if (isSelected) {
         MaterialTheme.colorScheme.primary
     } else {
-        MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+        MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
     }
 
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onSelect),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(if (isSelected) 1.5.dp else 1.dp, borderColor)
     ) {
@@ -324,7 +324,7 @@ private fun VisualizationGridCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(96.dp)
+                    .height(92.dp)
                     .background(Color(descriptor.defaultConfig.effectiveBackgroundArgb()))
             ) {
                 VisualizationCardThumbnail(
@@ -332,24 +332,26 @@ private fun VisualizationGridCard(
                     modifier = Modifier.fillMaxSize()
                 )
 
-                // Top-left Category badge
                 Surface(
                     modifier = Modifier
                         .align(Alignment.TopStart)
-                        .padding(8.dp),
-                    shape = RoundedCornerShape(8.dp),
-                    color = Color.Black.copy(alpha = 0.62f)
+                        .padding(7.dp),
+                    shape = RoundedCornerShape(6.dp),
+                    color = Color.Black.copy(alpha = 0.72f),
+                    border = BorderStroke(
+                        1.dp,
+                        if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.7f) else Color.White.copy(alpha = 0.2f)
+                    )
                 ) {
                     Text(
-                        text = if (isSelected) "${descriptor.category.code} · ACTIVE" else "Cat ${descriptor.category.code}",
-                        style = MaterialTheme.typography.labelSmall,
+                        text = if (isSelected) "${descriptor.category.code} · ACTIVE" else "CAT ${descriptor.category.code}",
+                        style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = if (isSelected) MaterialTheme.colorScheme.primary else Color.White,
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                     )
                 }
 
-                // Top-right Favorite Star
                 IconButton(
                     onClick = onToggleFavorite,
                     modifier = Modifier
@@ -367,14 +369,14 @@ private fun VisualizationGridCard(
             }
 
             Column(
-                modifier = Modifier.padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                modifier = Modifier.padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
                 Text(
                     text = descriptor.name,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -392,7 +394,7 @@ private fun VisualizationGridCard(
                     } else {
                         "${descriptor.category.shortName} · ${descriptor.supportedParameters.size} controls"
                     },
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
                     maxLines = 1
                 )

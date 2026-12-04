@@ -36,6 +36,9 @@ class SettingsRepository(
     suspend fun setBlurredNowPlayingBackground(enabled: Boolean) =
         dataStore.setBlurredNowPlayingBackground(enabled)
 
+    suspend fun setPlayerInlineVisualizer(enabled: Boolean) =
+        dataStore.setPlayerInlineVisualizer(enabled)
+
     suspend fun setDynamicAccentEnabled(enabled: Boolean) =
         dataStore.setDynamicAccentEnabled(enabled)
 

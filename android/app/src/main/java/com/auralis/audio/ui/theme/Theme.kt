@@ -20,7 +20,7 @@ import com.auralis.audio.domain.model.ThemePreference
 fun AuralisTheme(
     themePreference: ThemePreference = ThemePreference.DARK,
     dynamicAccentEnabled: Boolean = true,
-    manualAccentPreset: AccentColorPreset = AccentColorPreset.CYAN,
+    manualAccentPreset: AccentColorPreset = AccentColorPreset.NEON_GREEN,
     extractedAccentPalette: ExtractedAccentPalette? = null,
     content: @Composable () -> Unit
 ) {
@@ -45,7 +45,7 @@ fun AuralisTheme(
     val targetSecondaryContainer = Color(if (useDarkTheme) activePalette.darkSecondaryContainerArgb else activePalette.lightSecondaryContainerArgb)
     val targetOnSecondaryContainer = Color(if (useDarkTheme) activePalette.darkOnSecondaryContainerArgb else activePalette.lightOnSecondaryContainerArgb)
 
-    val animSpec = tween<Color>(durationMillis = 420)
+    val animSpec = tween<Color>(durationMillis = 360)
     val primary by animateColorAsState(targetPrimary, animationSpec = animSpec, label = "primary_accent")
     val onPrimary by animateColorAsState(targetOnPrimary, animationSpec = animSpec, label = "on_primary_accent")
     val primaryContainer by animateColorAsState(targetPrimaryContainer, animationSpec = animSpec, label = "primary_container")
@@ -73,7 +73,13 @@ fun AuralisTheme(
             onSurface = AuralisDarkOnSurface,
             surfaceVariant = AuralisDarkSurfaceVariant,
             onSurfaceVariant = AuralisDarkOnSurfaceVariant,
-            outline = AuralisDarkOutline
+            surfaceContainerLowest = AuralisDarkBackground,
+            surfaceContainerLow = AuralisDarkSurface,
+            surfaceContainer = AuralisDarkSurfaceVariant,
+            surfaceContainerHigh = AuralisDarkSurfaceElevated,
+            surfaceContainerHighest = Color(0xFF212835),
+            outline = AuralisDarkOutline,
+            outlineVariant = Color(0xFF1A202A)
         )
     } else {
         lightColorScheme(

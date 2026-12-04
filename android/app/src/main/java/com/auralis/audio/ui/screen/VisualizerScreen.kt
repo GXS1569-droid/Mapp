@@ -29,7 +29,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Fullscreen
 import androidx.compose.material.icons.outlined.FullscreenExit
@@ -77,8 +76,9 @@ import com.auralis.audio.domain.model.VisualizationCategory
 import com.auralis.audio.domain.model.VisualizationConfig
 import com.auralis.audio.domain.model.VisualizationEngineMode
 import com.auralis.audio.domain.model.VisualizerQuality
-import com.auralis.audio.ui.components.SectionSurfaceCard
-import com.auralis.audio.ui.components.StudioStatusHeader
+import com.auralis.audio.ui.components.PowerampHardwarePanel
+import com.auralis.audio.ui.components.PowerampMetricBadge
+import com.auralis.audio.ui.components.PowerampSegmentedTabs
 import com.auralis.audio.ui.components.VisualizerSurfaceView
 import com.auralis.audio.ui.viewmodel.AuralisUiState
 import kotlinx.coroutines.delay
@@ -88,6 +88,7 @@ import kotlin.math.roundToInt
 fun VisualizerScreen(
     uiState: AuralisUiState,
     renderer: GLSurfaceView.Renderer?,
+    isRouteActive: Boolean = true,
     onToggleVisualizer: (Boolean) -> Unit,
     onSetFullScreen: (Boolean) -> Unit,
     onSelectVisualizationMode: (VisualizationEngineMode) -> Unit,
@@ -127,6 +128,7 @@ fun VisualizerScreen(
         FullScreenVisualizerOverlay(
             uiState = uiState,
             renderer = renderer,
+            isRouteActive = isRouteActive,
             keepScreenOn = keepScreenOn,
             onTouchInput = onTouchInput,
             onExitFullScreen = { onSetFullScreen(false) },
@@ -149,76 +151,79 @@ fun VisualizerScreen(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         val activeEngineMode = vis.visualizationMode
         val oscTelemetry = vis.oscilloscopeTelemetry
 
-        StudioStatusHeader(
-            title = vis.engineName,
-            subtitle = when (activeEngineMode) {
-                VisualizationEngineMode.AURALIS_VISUAL_ENGINE ->
-                    "Cat ${vis.activeVisualizationCategory.code} · ${vis.activeVisualizationName} · ${vis.activeConfig.palette.displayName}"
-                VisualizationEngineMode.CLASSIC_OSCILLOSCOPE -> {
-                    val trig = if (oscTelemetry.triggered) "Trigger Lock" else "Auto Sweep"
-                    val shownTb = if (oscTelemetry.effectiveTimebaseMsPerDiv > 0f &&
-                        kotlin.math.abs(oscTelemetry.effectiveTimebaseMsPerDiv - vis.oscilloscopeSettings.timebaseMsPerDiv) > 0.1f
-                    ) {
-                        oscTelemetry.effectiveTimebaseMsPerDiv
-                    } else {
-                        vis.oscilloscopeSettings.timebaseMsPerDiv
-                    }
-                    "$trig · ${String.format("%.1f", shownTb)} ms/div"
-                }
-                VisualizationEngineMode.STEREO_XY_OSCILLOSCOPE ->
-                    "L/R Vectorscope · Corr ${String.format("%+.2f", oscTelemetry.stereoCorrelation)}"
-            },
-            badgeText = when {
-                !vis.lastErrorMessage.isNullOrBlank() -> "Error"
-                vis.enabled -> "${vis.measuredFps} FPS"
-                else -> "Paused"
-            },
-            isActive = vis.enabled && vis.lastErrorMessage.isNullOrBlank()
-        )
-
-        // Visualization Mode Selector (Auralis Visual Engine / Classic X-T / Stereo XY)
-        SectionSurfaceCard {
+        // Poweramp Header + Engine Mode Switcher
+        PowerampHardwarePanel(contentPadding = 12.dp) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "Visualization Mode",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold
-                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = vis.engineName.uppercase(),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        PowerampMetricBadge(
+                            text = when {
+                                !vis.lastErrorMessage.isNullOrBlank() -> "ERR"
+                                vis.enabled -> "${vis.measuredFps} FPS"
+                                else -> "PAUSED"
+                            },
+                            highlighted = vis.enabled && vis.lastErrorMessage.isNullOrBlank()
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = when (activeEngineMode) {
+                            VisualizationEngineMode.AURALIS_VISUAL_ENGINE ->
+                                "Cat ${vis.activeVisualizationCategory.code} · ${vis.activeVisualizationName} · ${vis.activeConfig.palette.displayName}"
+                            VisualizationEngineMode.CLASSIC_OSCILLOSCOPE -> {
+                                val trig = if (oscTelemetry.triggered) "TRIG LOCK" else "AUTO"
+                                val shownTb = if (oscTelemetry.effectiveTimebaseMsPerDiv > 0f &&
+                                    kotlin.math.abs(oscTelemetry.effectiveTimebaseMsPerDiv - vis.oscilloscopeSettings.timebaseMsPerDiv) > 0.1f
+                                ) {
+                                    oscTelemetry.effectiveTimebaseMsPerDiv
+                                } else {
+                                    vis.oscilloscopeSettings.timebaseMsPerDiv
+                                }
+                                "$trig · ${String.format("%.1f", shownTb)} ms/div"
+                            }
+                            VisualizationEngineMode.STEREO_XY_OSCILLOSCOPE ->
+                                "L/R Vectorscope · Corr ${String.format("%+.2f", oscTelemetry.stereoCorrelation)}"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
                 TextButton(onClick = onOpenBrowser) {
                     Icon(Icons.Outlined.GridView, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Browse All (${vis.availableVisualizations.size})")
+                    Text("All ${vis.availableVisualizations.size}")
                 }
             }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                VisualizationEngineMode.entries.forEach { engineMode ->
-                    FilterChip(
-                        selected = activeEngineMode == engineMode,
-                        onClick = { onSelectVisualizationMode(engineMode) },
-                        label = { Text(engineMode.shortLabel, maxLines = 1) }
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = activeEngineMode.subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            PowerampSegmentedTabs(
+                items = VisualizationEngineMode.entries,
+                selectedItem = activeEngineMode,
+                labelFor = { it.shortLabel },
+                onSelect = onSelectVisualizationMode
             )
 
             if (activeEngineMode == VisualizationEngineMode.AURALIS_VISUAL_ENGINE) {
@@ -226,15 +231,16 @@ fun VisualizerScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(MaterialTheme.colorScheme.background)
+                        .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     IconButton(
                         onClick = { onPreviousVisualization(null) },
-                        modifier = Modifier.size(34.dp)
+                        modifier = Modifier.size(32.dp)
                     ) {
                         Icon(Icons.Outlined.SkipPrevious, contentDescription = "Previous visualization")
                     }
@@ -247,8 +253,8 @@ fun VisualizerScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "Category ${vis.activeVisualizationCategory.code}: ${vis.activeVisualizationCategory.displayName}",
-                            style = MaterialTheme.typography.labelSmall,
+                            text = "Cat ${vis.activeVisualizationCategory.code}: ${vis.activeVisualizationCategory.displayName}",
+                            style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.primary,
                             maxLines = 1
                         )
@@ -256,7 +262,7 @@ fun VisualizerScreen(
                     val isFav = vis.activeVisualizationId in vis.favoriteVisualizationIds
                     IconButton(
                         onClick = { onToggleFavoriteVisualization(vis.activeVisualizationId) },
-                        modifier = Modifier.size(34.dp)
+                        modifier = Modifier.size(32.dp)
                     ) {
                         Icon(
                             imageVector = if (isFav) Icons.Filled.Star else Icons.Outlined.StarOutline,
@@ -266,7 +272,7 @@ fun VisualizerScreen(
                     }
                     IconButton(
                         onClick = { onNextVisualization(null) },
-                        modifier = Modifier.size(34.dp)
+                        modifier = Modifier.size(32.dp)
                     ) {
                         Icon(Icons.Outlined.SkipNext, contentDescription = "Next visualization")
                     }
@@ -281,7 +287,7 @@ fun VisualizerScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         categoryPeers.forEach { peer ->
                             FilterChip(
@@ -298,7 +304,7 @@ fun VisualizerScreen(
         vis.lastErrorMessage?.takeIf { it.isNotBlank() }?.let { err ->
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(10.dp),
                 color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.55f))
             ) {
@@ -307,22 +313,10 @@ fun VisualizerScreen(
                     verticalAlignment = Alignment.Top,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.ErrorOutline,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.error
-                    )
+                    Icon(Icons.Outlined.ErrorOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error)
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Renderer Diagnostic",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.error
-                        )
-                        Text(
-                            text = err,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
+                        Text("Renderer Diagnostic", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.error)
+                        Text(err, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
                     }
                 }
             }
@@ -331,9 +325,9 @@ fun VisualizerScreen(
         vis.fallbackNotice?.takeIf { it.isNotBlank() }?.let { notice ->
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.4f),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
             ) {
                 Text(
                     text = notice,
@@ -344,21 +338,21 @@ fun VisualizerScreen(
             }
         }
 
-        // Visualization Canvas Card
-        SectionSurfaceCard {
+        // OpenGL ES 3.0 Stage & Live Telemetry
+        PowerampHardwarePanel(contentPadding = 12.dp) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(1.33f)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Color(0xFF070A0F))
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color(0xFF050608))
                     .border(
                         width = 1.dp,
-                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f),
-                        shape = RoundedCornerShape(12.dp)
+                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.55f),
+                        shape = RoundedCornerShape(10.dp)
                     )
             ) {
-                if (renderer != null) {
+                if (renderer != null && isRouteActive) {
                     VisualizerSurfaceView(
                         renderer = renderer,
                         keepScreenOn = keepScreenOn && vis.enabled,
@@ -370,14 +364,13 @@ fun VisualizerScreen(
                     )
                 }
 
-                // Top-right Fullscreen toggle
                 IconButton(
                     onClick = { onSetFullScreen(true) },
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(8.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(Color.Black.copy(alpha = 0.58f))
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color.Black.copy(alpha = 0.65f))
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Fullscreen,
@@ -386,92 +379,60 @@ fun VisualizerScreen(
                     )
                 }
 
-                // Bottom canvas overlay badge
-                when (activeEngineMode) {
-                    VisualizationEngineMode.AURALIS_VISUAL_ENGINE -> {
-                        Row(
-                            modifier = Modifier
-                                .align(Alignment.BottomStart)
-                                .fillMaxWidth()
-                                .background(Color.Black.copy(alpha = 0.62f))
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = vis.activeVisualizationName,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = Color.White,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "Cat ${vis.activeVisualizationCategory.code} · ${vis.activeConfig.palette.displayName} · ${vis.measuredFps} FPS · ${vis.quality.displayName}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color(0xFFB3C2D6),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .background(Color.Black.copy(alpha = 0.66f))
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = when (activeEngineMode) {
+                            VisualizationEngineMode.AURALIS_VISUAL_ENGINE -> vis.activeVisualizationName
+                            else -> activeEngineMode.displayName
+                        },
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = when (activeEngineMode) {
+                            VisualizationEngineMode.AURALIS_VISUAL_ENGINE ->
+                                "${vis.measuredFps} FPS · ${vis.quality.displayName}"
+                            VisualizationEngineMode.CLASSIC_OSCILLOSCOPE -> {
+                                val osc = vis.oscilloscopeSettings
+                                val shownTb = if (oscTelemetry.effectiveTimebaseMsPerDiv > 0f &&
+                                    kotlin.math.abs(oscTelemetry.effectiveTimebaseMsPerDiv - osc.timebaseMsPerDiv) > 0.1f
+                                ) oscTelemetry.effectiveTimebaseMsPerDiv else osc.timebaseMsPerDiv
+                                "${String.format("%.1f", shownTb)} ms/div · ${vis.measuredFps} FPS"
                             }
-                        }
-                    }
-                    VisualizationEngineMode.CLASSIC_OSCILLOSCOPE,
-                    VisualizationEngineMode.STEREO_XY_OSCILLOSCOPE -> {
-                        val osc = vis.oscilloscopeSettings
-                        Row(
-                            modifier = Modifier
-                                .align(Alignment.BottomStart)
-                                .fillMaxWidth()
-                                .background(Color.Black.copy(alpha = 0.56f))
-                                .padding(horizontal = 12.dp, vertical = 7.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = activeEngineMode.displayName,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = Color.White,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Text(
-                                text = if (activeEngineMode == VisualizationEngineMode.CLASSIC_OSCILLOSCOPE) {
-                                    val shownTb = if (oscTelemetry.effectiveTimebaseMsPerDiv > 0f &&
-                                        kotlin.math.abs(oscTelemetry.effectiveTimebaseMsPerDiv - osc.timebaseMsPerDiv) > 0.1f
-                                    ) {
-                                        oscTelemetry.effectiveTimebaseMsPerDiv
-                                    } else {
-                                        osc.timebaseMsPerDiv
-                                    }
-                                    "${String.format("%.1f", shownTb)} ms/div · ${String.format("%.1f", osc.amplitudeGain)}x · ${vis.measuredFps} FPS"
-                                } else {
-                                    "Gain ${String.format("%.1f", osc.xyGain)}x · ${osc.xyRotationDeg.roundToInt()}° · ${vis.measuredFps} FPS"
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color(0xFFB3C2D6),
-                                maxLines = 1
-                            )
-                        }
-                    }
+                            VisualizationEngineMode.STEREO_XY_OSCILLOSCOPE ->
+                                "${String.format("%.1f", vis.oscilloscopeSettings.xyGain)}x · ${vis.measuredFps} FPS"
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1
+                    )
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
-            // Mode-appropriate live meters / instrumentation readouts
             if (activeEngineMode == VisualizationEngineMode.AURALIS_VISUAL_ENGINE) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     BandMeterChip("BASS", vis.currentBassLevel, Modifier.weight(1f))
                     BandMeterChip("MID", vis.currentMidLevel, Modifier.weight(1f))
                     BandMeterChip("TREB", vis.currentTrebleLevel, Modifier.weight(1f))
                     BandMeterChip("BEAT", vis.currentBeatPulse, Modifier.weight(1f))
                 }
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(6.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
@@ -482,23 +443,23 @@ fun VisualizerScreen(
                         } else {
                             "Stereo Width ${(vis.stereoWidth * 100f).roundToInt()}% · Corr ${String.format("%+.2f", vis.stereoCorrelation)}"
                         },
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
                         text = "Peak ${String.format("%.2f", vis.currentPeakLevel)}",
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary
                     )
                 }
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(10.dp))
             } else if (vis.oscilloscopeSettings.showReadouts) {
                 OscilloscopeTelemetryBar(
                     mode = activeEngineMode,
                     settings = vis.oscilloscopeSettings,
                     telemetry = oscTelemetry
                 )
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(10.dp))
             }
 
             Row(
@@ -509,33 +470,31 @@ fun VisualizerScreen(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = if (activeEngineMode == VisualizationEngineMode.AURALIS_VISUAL_ENGINE) {
-                            "Enable Auralis Visual Engine"
+                            "Auralis GLES 3.0 Engine"
                         } else {
-                            "Enable Oscilloscope Engine"
+                            "Oscilloscope Engine"
                         },
-                        style = MaterialTheme.typography.titleMedium
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
                     )
                     Text(
                         text = if (uiState.playback.isPlaying) {
-                            "Synced to live Media3 post-DSP stereo PCM stream"
+                            "Post-DSP stereo PCM active · Tap canvas for fullscreen"
                         } else {
-                            "Idle until audio plays · Tap canvas for full-screen"
+                            "Idle until audio plays · Tap canvas for fullscreen"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Switch(
-                    checked = vis.enabled,
-                    onCheckedChange = onToggleVisualizer
-                )
+                Switch(checked = vis.enabled, onCheckedChange = onToggleVisualizer)
             }
         }
 
         if (activeEngineMode == VisualizationEngineMode.CLASSIC_OSCILLOSCOPE ||
             activeEngineMode == VisualizationEngineMode.STEREO_XY_OSCILLOSCOPE
         ) {
-            SectionSurfaceCard {
+            PowerampHardwarePanel(contentPadding = 12.dp) {
                 if (activeEngineMode == VisualizationEngineMode.CLASSIC_OSCILLOSCOPE) {
                     ClassicOscilloscopeControlsCard(
                         settings = vis.oscilloscopeSettings,
@@ -550,7 +509,7 @@ fun VisualizerScreen(
                 }
             }
 
-            SectionSurfaceCard {
+            PowerampHardwarePanel(contentPadding = 12.dp) {
                 OscilloscopeAppearanceCard(
                     settings = vis.oscilloscopeSettings,
                     controlMode = mode,
@@ -561,12 +520,11 @@ fun VisualizerScreen(
                 )
             }
         } else {
-            // Quick Category Switcher + Engine Performance Controls
-            SectionSurfaceCard {
+            PowerampHardwarePanel(contentPadding = 12.dp) {
                 Text(
-                    text = "Engine Performance & Global Gain",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
+                    text = "ENGINE GAIN & RENDER PERFORMANCE",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 SliderControlRow(
@@ -595,23 +553,15 @@ fun VisualizerScreen(
                     Spacer(modifier = Modifier.height(6.dp))
                     Text("Render Quality & FFT Resolution", style = MaterialTheme.typography.labelLarge)
                     Spacer(modifier = Modifier.height(6.dp))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        VisualizerQuality.entries.forEach { q ->
-                            FilterChip(
-                                selected = vis.quality == q,
-                                onClick = { onUpdateQuality(q) },
-                                label = { Text(q.displayName) }
-                            )
-                        }
-                    }
+                    PowerampSegmentedTabs(
+                        items = VisualizerQuality.entries,
+                        selectedItem = vis.quality,
+                        labelFor = { it.displayName },
+                        onSelect = onUpdateQuality
+                    )
                 }
                 if (mode == ControlMode.EXPERT) {
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
                     SliderControlRow(
                         label = "Frame-Rate Limit",
                         valueText = "${vis.targetFps} FPS",
@@ -622,7 +572,6 @@ fun VisualizerScreen(
                 }
             }
 
-            // Palette, Custom RGB, Dynamic Per-Visual Parameters, and Visual Presets
             VisualizationConfigAndPresetsSection(
                 uiState = uiState,
                 onUpdateConfig = onUpdateVisualizationConfig,
@@ -644,6 +593,7 @@ fun VisualizerScreen(
 private fun FullScreenVisualizerOverlay(
     uiState: AuralisUiState,
     renderer: GLSurfaceView.Renderer?,
+    isRouteActive: Boolean,
     keepScreenOn: Boolean,
     onTouchInput: (Float, Float, Boolean) -> Unit,
     onExitFullScreen: () -> Unit,
@@ -667,9 +617,7 @@ private fun FullScreenVisualizerOverlay(
     var showHud by remember { mutableStateOf(true) }
     var showQuickSettings by remember { mutableStateOf(false) }
 
-    BackHandler {
-        onExitFullScreen()
-    }
+    BackHandler { onExitFullScreen() }
 
     DisposableEffect(view) {
         val activity = view.context.findActivity()
@@ -697,7 +645,7 @@ private fun FullScreenVisualizerOverlay(
             .fillMaxSize()
             .background(Color.Black)
     ) {
-        if (renderer != null) {
+        if (renderer != null && isRouteActive) {
             VisualizerSurfaceView(
                 renderer = renderer,
                 keepScreenOn = keepScreenOn && vis.enabled,
@@ -716,12 +664,11 @@ private fun FullScreenVisualizerOverlay(
             modifier = Modifier.fillMaxSize()
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
-                // Top Bar
                 Row(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .fillMaxWidth()
-                        .background(Color.Black.copy(alpha = 0.62f))
+                        .background(Color(0xFF050608).copy(alpha = 0.72f))
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
@@ -745,15 +692,11 @@ private fun FullScreenVisualizerOverlay(
                                 VisualizationEngineMode.CLASSIC_OSCILLOSCOPE -> {
                                     val shownTb = if (oscTelemetry.effectiveTimebaseMsPerDiv > 0f &&
                                         kotlin.math.abs(oscTelemetry.effectiveTimebaseMsPerDiv - osc.timebaseMsPerDiv) > 0.1f
-                                    ) {
-                                        oscTelemetry.effectiveTimebaseMsPerDiv
-                                    } else {
-                                        osc.timebaseMsPerDiv
-                                    }
+                                    ) oscTelemetry.effectiveTimebaseMsPerDiv else osc.timebaseMsPerDiv
                                     "${vis.measuredFps} FPS · ${if (oscTelemetry.triggered) "TRIG LOCK" else "AUTO"} · ${String.format("%.1f", shownTb)} ms/div · ${uiState.playback.currentTrack?.title ?: "No Track"}"
                                 }
                                 VisualizationEngineMode.STEREO_XY_OSCILLOSCOPE ->
-                                    "${vis.measuredFps} FPS · Phase ${String.format("%+.2f", oscTelemetry.stereoCorrelation)} · Gain ${String.format("%.1f", osc.xyGain)}x · ${uiState.playback.currentTrack?.title ?: "No Track"}"
+                                    "${vis.measuredFps} FPS · Phase ${String.format("%+.2f", oscTelemetry.stereoCorrelation)} · ${uiState.playback.currentTrack?.title ?: "No Track"}"
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = Color(0xFFB3C2D6),
@@ -763,46 +706,29 @@ private fun FullScreenVisualizerOverlay(
                     }
                     Row {
                         IconButton(onClick = { showQuickSettings = !showQuickSettings }) {
-                            Icon(
-                                imageVector = Icons.Outlined.Tune,
-                                contentDescription = "Quick settings",
-                                tint = Color.White
-                            )
+                            Icon(Icons.Outlined.Tune, contentDescription = "Quick settings", tint = Color.White)
                         }
                         IconButton(onClick = onExitFullScreen) {
-                            Icon(
-                                imageVector = Icons.Outlined.FullscreenExit,
-                                contentDescription = "Exit full screen",
-                                tint = Color.White
-                            )
+                            Icon(Icons.Outlined.FullscreenExit, contentDescription = "Exit full screen", tint = Color.White)
                         }
                     }
                 }
 
-                // Bottom Bar
                 Column(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .background(Color.Black.copy(alpha = 0.70f))
+                        .background(Color(0xFF050608).copy(alpha = 0.78f))
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     if (showQuickSettings) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            VisualizationEngineMode.entries.forEach { engineMode ->
-                                FilterChip(
-                                    selected = activeEngineMode == engineMode,
-                                    onClick = { onSelectVisualizationMode(engineMode) },
-                                    label = { Text(engineMode.shortLabel) }
-                                )
-                            }
-                        }
+                        PowerampSegmentedTabs(
+                            items = VisualizationEngineMode.entries,
+                            selectedItem = activeEngineMode,
+                            labelFor = { it.shortLabel },
+                            onSelect = onSelectVisualizationMode
+                        )
 
                         when (activeEngineMode) {
                             VisualizationEngineMode.AURALIS_VISUAL_ENGINE -> {
@@ -815,9 +741,7 @@ private fun FullScreenVisualizerOverlay(
                                     AuralisColorPalette.entries.forEach { pal ->
                                         FilterChip(
                                             selected = vis.activeConfig.palette == pal,
-                                            onClick = {
-                                                onUpdateVisualizationConfig(vis.activeConfig.copy(palette = pal))
-                                            },
+                                            onClick = { onUpdateVisualizationConfig(vis.activeConfig.copy(palette = pal)) },
                                             label = { Text(pal.displayName, maxLines = 1) }
                                         )
                                     }
@@ -886,7 +810,6 @@ private fun FullScreenVisualizerOverlay(
                         }
                     }
 
-                    // Primary Full-screen Controls Row: Visual Switcher + Track Playback + Quick Mode Toggle
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -902,21 +825,20 @@ private fun FullScreenVisualizerOverlay(
                                 }
                             }
                         } else {
-                            OutlinedButton(onClick = {
-                                val nextMode = if (activeEngineMode == VisualizationEngineMode.CLASSIC_OSCILLOSCOPE) {
-                                    VisualizationEngineMode.STEREO_XY_OSCILLOSCOPE
-                                } else {
-                                    VisualizationEngineMode.CLASSIC_OSCILLOSCOPE
+                            OutlinedButton(
+                                onClick = {
+                                    val nextMode = if (activeEngineMode == VisualizationEngineMode.CLASSIC_OSCILLOSCOPE) {
+                                        VisualizationEngineMode.STEREO_XY_OSCILLOSCOPE
+                                    } else {
+                                        VisualizationEngineMode.CLASSIC_OSCILLOSCOPE
+                                    }
+                                    onSelectVisualizationMode(nextMode)
                                 }
-                                onSelectVisualizationMode(nextMode)
-                            }) {
-                                Text(
-                                    if (activeEngineMode == VisualizationEngineMode.CLASSIC_OSCILLOSCOPE) "XY" else "X-T"
-                                )
+                            ) {
+                                Text(if (activeEngineMode == VisualizationEngineMode.CLASSIC_OSCILLOSCOPE) "XY" else "X-T")
                             }
                         }
 
-                        // Playback Controls
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -925,11 +847,7 @@ private fun FullScreenVisualizerOverlay(
                                 onClick = onSkipPrevious,
                                 enabled = uiState.playback.queue.isNotEmpty()
                             ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.SkipPrevious,
-                                    contentDescription = "Previous Track",
-                                    tint = Color.White
-                                )
+                                Icon(Icons.Outlined.SkipPrevious, contentDescription = "Previous Track", tint = Color.White)
                             }
                             IconButton(
                                 onClick = onTogglePlayPause,
@@ -948,11 +866,7 @@ private fun FullScreenVisualizerOverlay(
                                 onClick = onSkipNext,
                                 enabled = uiState.playback.queue.isNotEmpty()
                             ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.SkipNext,
-                                    contentDescription = "Next Track",
-                                    tint = Color.White
-                                )
+                                Icon(Icons.Outlined.SkipNext, contentDescription = "Next Track", tint = Color.White)
                             }
                         }
 
@@ -966,9 +880,7 @@ private fun FullScreenVisualizerOverlay(
                                 onSelectVisualizationMode(target)
                             }
                         ) {
-                            Text(
-                                if (activeEngineMode == VisualizationEngineMode.AURALIS_VISUAL_ENGINE) "Scope" else "Visuals"
-                            )
+                            Text(if (activeEngineMode == VisualizationEngineMode.AURALIS_VISUAL_ENGINE) "Scope" else "Visuals")
                         }
                     }
                 }
@@ -986,8 +898,9 @@ private fun BandMeterChip(
     val norm = (level / 1.4f).coerceIn(0f, 1f)
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+            .clip(RoundedCornerShape(8.dp))
+            .background(MaterialTheme.colorScheme.background)
+            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
             .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
@@ -995,10 +908,10 @@ private fun BandMeterChip(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(
                 text = String.format("%.2f", level),
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.primary
             )
         }

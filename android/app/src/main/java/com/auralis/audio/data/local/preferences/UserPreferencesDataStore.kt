@@ -59,6 +59,7 @@ class UserPreferencesDataStore(private val context: Context) {
         val REPLAY_GAIN_ENABLED = booleanPreferencesKey("replay_gain_enabled")
         val KEEP_SCREEN_ON_VISUALIZER = booleanPreferencesKey("keep_screen_on_visualizer")
         val BLURRED_NOW_PLAYING_BG = booleanPreferencesKey("blurred_now_playing_bg")
+        val PLAYER_INLINE_VISUALIZER = booleanPreferencesKey("player_inline_visualizer")
         val DYNAMIC_ACCENT_ENABLED = booleanPreferencesKey("dynamic_accent_enabled")
         val MANUAL_ACCENT_PRESET = stringPreferencesKey("manual_accent_preset")
         val OUTPUT_ROUTING = stringPreferencesKey("output_routing")
@@ -181,10 +182,11 @@ class UserPreferencesDataStore(private val context: Context) {
             replayGainEnabled = prefs[Keys.REPLAY_GAIN_ENABLED] ?: false,
             keepScreenOnVisualizer = prefs[Keys.KEEP_SCREEN_ON_VISUALIZER] ?: true,
             blurredNowPlayingBackground = prefs[Keys.BLURRED_NOW_PLAYING_BG] ?: true,
+            playerInlineVisualizer = prefs[Keys.PLAYER_INLINE_VISUALIZER] ?: false,
             dynamicAccentEnabled = prefs[Keys.DYNAMIC_ACCENT_ENABLED] ?: true,
             manualAccentPreset = prefs[Keys.MANUAL_ACCENT_PRESET]
                 ?.let { runCatching { AccentColorPreset.valueOf(it) }.getOrNull() }
-                ?: AccentColorPreset.CYAN,
+                ?: AccentColorPreset.NEON_GREEN,
             outputRouting = prefs[Keys.OUTPUT_ROUTING]
                 ?.let { runCatching { AudioOutputRouting.valueOf(it) }.getOrNull() }
                 ?: AudioOutputRouting.AUTO,
@@ -214,6 +216,10 @@ class UserPreferencesDataStore(private val context: Context) {
 
     suspend fun setBlurredNowPlayingBackground(enabled: Boolean) {
         context.auralisPreferencesDataStore.edit { it[Keys.BLURRED_NOW_PLAYING_BG] = enabled }
+    }
+
+    suspend fun setPlayerInlineVisualizer(enabled: Boolean) {
+        context.auralisPreferencesDataStore.edit { it[Keys.PLAYER_INLINE_VISUALIZER] = enabled }
     }
 
     suspend fun setDynamicAccentEnabled(enabled: Boolean) {

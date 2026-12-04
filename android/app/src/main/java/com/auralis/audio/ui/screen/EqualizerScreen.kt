@@ -1,16 +1,25 @@
 package com.auralis.audio.ui.screen
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
@@ -18,6 +27,7 @@ import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.Upload
 import androidx.compose.material3.AlertDialog
@@ -29,10 +39,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -43,26 +51,42 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.auralis.audio.domain.model.AudioEffectsState
 import com.auralis.audio.domain.model.AudioPreset
 import com.auralis.audio.domain.model.ControlMode
+import com.auralis.audio.domain.model.EffectPreset
 import com.auralis.audio.domain.model.EqChannelAssignment
 import com.auralis.audio.domain.model.EqualizerState
 import com.auralis.audio.domain.model.EqualizerTopology
 import com.auralis.audio.domain.model.ParametricFilterType
+import com.auralis.audio.domain.model.ReverbPreset
 import com.auralis.audio.ui.components.ControlModeSelector
 import com.auralis.audio.ui.components.InteractiveEqFrequencyGraph
+import com.auralis.audio.ui.components.LiveSpectrumAnalyzerBar
+import com.auralis.audio.ui.components.ParametricBandColorPalette
+import com.auralis.audio.ui.components.PowerampHardwarePanel
+import com.auralis.audio.ui.components.PowerampMetricBadge
+import com.auralis.audio.ui.components.PowerampSegmentedTabs
+import com.auralis.audio.ui.components.PowerampVerticalEqSlider
 import com.auralis.audio.ui.components.RotaryKnob
-import com.auralis.audio.ui.components.SectionSurfaceCard
-import com.auralis.audio.ui.components.StudioStatusHeader
+import com.auralis.audio.ui.navigation.EqualizerWorkspaceTab
+import com.auralis.audio.ui.viewmodel.AuralisMainViewModel
 import com.auralis.audio.ui.viewmodel.AuralisUiState
 import kotlin.math.roundToInt
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun EqualizerScreen(
     uiState: AuralisUiState,
+    viewModel: AuralisMainViewModel,
+    activeWorkspaceTab: EqualizerWorkspaceTab,
+    onSelectWorkspaceTab: (EqualizerWorkspaceTab) -> Unit,
     onSelectControlMode: (ControlMode) -> Unit,
     onToggleEqualizer: (Boolean) -> Unit,
     onSelectTopology: (EqualizerTopology) -> Unit,
@@ -95,25 +119,40 @@ fun EqualizerScreen(
     onImportPresetJson: (String) -> Unit,
     onClearTransferStatus: () -> Unit,
     onDeletePreset: (String) -> Unit,
+    onUpdateEffects: ((AudioEffectsState) -> AudioEffectsState) -> Unit,
+    onSelectReverbPreset: (ReverbPreset) -> Unit,
+    onResetEffects: () -> Unit,
+    onApplyEffectPreset: (EffectPreset) -> Unit,
+    onSaveEffectPreset: (String) -> Unit,
+    onUpdateEffectPreset: (String) -> Unit,
+    onRenameEffectPreset: (String, String) -> Unit,
+    onDuplicateEffectPreset: (String) -> Unit,
+    onExportEffectPreset: (String, (String) -> Unit) -> Unit,
+    onImportEffectPresetJson: (String) -> Unit,
+    onDeleteEffectPreset: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val eq = uiState.equalizer
+    val fx = uiState.effects
     val mode = uiState.settings.controlMode
     val activePreset = uiState.presets.find { it.id == eq.activePresetId }
+    val activeEffectPreset = uiState.effectPresets.firstOrNull { it.id == fx.activeEffectPresetId }
     val clipboardManager = LocalClipboardManager.current
 
     var newPresetName by remember { mutableStateOf("") }
     var renameTarget by remember { mutableStateOf<AudioPreset?>(null) }
     var renameText by remember { mutableStateOf("") }
+    var deletePresetTarget by remember { mutableStateOf<AudioPreset?>(null) }
     var exportedJsonPayload by remember { mutableStateOf<String?>(null) }
     var exportedPresetTitle by remember { mutableStateOf("") }
     var showImportDialog by remember { mutableStateOf(false) }
     var importJsonInput by remember { mutableStateOf("") }
+    var showCurvePreview by remember { mutableStateOf(false) }
 
     renameTarget?.let { target ->
         AlertDialog(
             onDismissRequest = { renameTarget = null },
-            title = { Text("Rename Preset") },
+            title = { Text("Rename EQ Preset") },
             text = {
                 OutlinedTextField(
                     value = renameText,
@@ -130,14 +169,29 @@ fun EqualizerScreen(
                         }
                         renameTarget = null
                     }
-                ) {
-                    Text("Save")
-                }
+                ) { Text("Save") }
             },
             dismissButton = {
-                TextButton(onClick = { renameTarget = null }) {
-                    Text("Cancel")
-                }
+                TextButton(onClick = { renameTarget = null }) { Text("Cancel") }
+            }
+        )
+    }
+
+    deletePresetTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deletePresetTarget = null },
+            title = { Text("Delete EQ Preset") },
+            text = { Text("Delete custom EQ preset \"${target.name}\"? This cannot be undone.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeletePreset(target.id)
+                        deletePresetTarget = null
+                    }
+                ) { Text("Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { deletePresetTarget = null }) { Text("Cancel") }
             }
         )
     }
@@ -162,14 +216,10 @@ fun EqualizerScreen(
                         clipboardManager.setText(AnnotatedString(payload))
                         exportedJsonPayload = null
                     }
-                ) {
-                    Text("Copy JSON")
-                }
+                ) { Text("Copy JSON") }
             },
             dismissButton = {
-                TextButton(onClick = { exportedJsonPayload = null }) {
-                    Text("Close")
-                }
+                TextButton(onClick = { exportedJsonPayload = null }) { Text("Close") }
             }
         )
     }
@@ -197,14 +247,10 @@ fun EqualizerScreen(
                             showImportDialog = false
                         }
                     }
-                ) {
-                    Text("Import & Apply")
-                }
+                ) { Text("Import & Apply") }
             },
             dismissButton = {
-                TextButton(onClick = { showImportDialog = false }) {
-                    Text("Cancel")
-                }
+                TextButton(onClick = { showImportDialog = false }) { Text("Cancel") }
             }
         )
     }
@@ -213,557 +259,965 @@ fun EqualizerScreen(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        StudioStatusHeader(
-            title = "Equalizer",
-            subtitle = if (eq.enabled) {
-                "${eq.topology.displayName} · 64-bit RBJ biquad PCM processing"
-            } else {
-                "Equalizer is currently bypassed"
-            },
-            badgeText = if (eq.enabled && eq.isDspEngineActive) {
-                "Active"
-            } else if (eq.enabled) {
-                "Ready"
-            } else {
-                "Bypassed"
-            },
-            isActive = eq.enabled
-        )
-
-        SectionSurfaceCard {
-            ControlModeSelector(
-                selectedMode = mode,
-                onSelectMode = onSelectControlMode
-            )
-        }
-
-        // Master Equalizer + Topology Switcher + Interactive Frequency Response Graph
-        SectionSurfaceCard {
+        // Unified Poweramp Workspace Control Header + 4-Tab Bar
+        PowerampHardwarePanel(contentPadding = 12.dp) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = if (activeWorkspaceTab == EqualizerWorkspaceTab.EFFECTS) {
+                                "DSP EFFECTS RACK"
+                            } else {
+                                "EQUALIZER · ${eq.topology.displayName.uppercase()}"
+                            },
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        PowerampMetricBadge(
+                            text = when {
+                                activeWorkspaceTab == EqualizerWorkspaceTab.EFFECTS && fx.effectsMasterEnabled -> "ON"
+                                activeWorkspaceTab == EqualizerWorkspaceTab.EFFECTS -> "OFF"
+                                eq.enabled && eq.isDspEngineActive -> "ACTIVE"
+                                eq.enabled -> "ON"
+                                else -> "BYPASS"
+                            },
+                            highlighted = if (activeWorkspaceTab == EqualizerWorkspaceTab.EFFECTS) {
+                                fx.effectsMasterEnabled
+                            } else {
+                                eq.enabled
+                            }
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "Equalizer",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = "Active Preset: ${activePreset?.name ?: "Custom / Modified"}",
-                        style = MaterialTheme.typography.bodyMedium,
+                        text = if (activeWorkspaceTab == EqualizerWorkspaceTab.EFFECTS) {
+                            "Chain: ${activeEffectPreset?.name ?: "Custom Chain"} · 64-bit PCM"
+                        } else {
+                            "Preset: ${activePreset?.name ?: "Custom"} · ±${eq.gainRangeDb.roundToInt()} dB"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Switch(
-                    checked = eq.enabled,
-                    onCheckedChange = onToggleEqualizer
-                )
-            }
 
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // Separate Graphic EQ and Parametric EQ modes within the same EQ system
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                EqualizerTopology.entries.forEachIndexed { index, topology ->
-                    SegmentedButton(
-                        selected = eq.topology == topology,
-                        onClick = { onSelectTopology(topology) },
-                        shape = SegmentedButtonDefaults.itemShape(
-                            index = index,
-                            count = EqualizerTopology.entries.size
-                        ),
-                        label = { Text(topology.displayName, maxLines = 1) }
+                if (activeWorkspaceTab == EqualizerWorkspaceTab.EFFECTS) {
+                    Switch(
+                        checked = fx.effectsMasterEnabled,
+                        onCheckedChange = { enabled ->
+                            onUpdateEffects { it.copy(effectsMasterEnabled = enabled) }
+                        }
+                    )
+                } else {
+                    Switch(
+                        checked = eq.enabled,
+                        onCheckedChange = onToggleEqualizer
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
-            InteractiveEqFrequencyGraph(
-                equalizerState = eq,
-                onSelectParametricBand = onSelectParametricBand,
-                onMoveParametricBand = { bandId, freq, gain ->
-                    onUpdateParametricBand(bandId, null, freq, gain, null, null, null)
-                }
-            )
-
-            Spacer(modifier = Modifier.height(6.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = "20 Hz · 100 Hz · 1 kHz · 10 kHz · 20 kHz",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    text = "±${eq.gainRangeDb.roundToInt()} dB",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
-        }
-
-        // Global Equalization Rotary Controls (Preamp, Bass, Treble) & Gain Range
-        SectionSurfaceCard {
-            Text(
-                text = "Global Tone & Output",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly
-            ) {
-                if (mode != ControlMode.BASIC) {
-                    RotaryKnob(
-                        label = "Preamp",
-                        value = eq.preampDb,
-                        valueRange = -12f..12f,
-                        defaultValue = 0f,
-                        formattedValue = "${formatDb(eq.preampDb)} dB",
-                        onValueChange = onChangePreamp
-                    )
-                }
-                RotaryKnob(
-                    label = "Bass",
-                    value = eq.bassDb,
-                    valueRange = -12f..12f,
-                    defaultValue = 0f,
-                    formattedValue = "${formatDb(eq.bassDb)} dB",
-                    onValueChange = onChangeBass
-                )
-                RotaryKnob(
-                    label = "Treble",
-                    value = eq.trebleDb,
-                    valueRange = -12f..12f,
-                    defaultValue = 0f,
-                    formattedValue = "${formatDb(eq.trebleDb)} dB",
-                    onValueChange = onChangeTreble
-                )
-            }
-
-            if (mode != ControlMode.BASIC) {
-                Spacer(modifier = Modifier.height(14.dp))
-                Text(
-                    text = "Gain Scale Range",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    EqualizerState.SUPPORTED_GAIN_RANGES_DB.forEachIndexed { index, range ->
-                        SegmentedButton(
-                            selected = eq.gainRangeDb == range,
-                            onClick = { onChangeGainRange(range) },
-                            shape = SegmentedButtonDefaults.itemShape(
-                                index = index,
-                                count = EqualizerState.SUPPORTED_GAIN_RANGES_DB.size
-                            ),
-                            label = { Text("±${range.roundToInt()} dB", maxLines = 1) }
-                        )
+            PowerampSegmentedTabs(
+                items = EqualizerWorkspaceTab.entries,
+                selectedItem = activeWorkspaceTab,
+                labelFor = { it.label },
+                onSelect = { tab ->
+                    onSelectWorkspaceTab(tab)
+                    when (tab) {
+                        EqualizerWorkspaceTab.GRAPHIC -> {
+                            if (eq.topology != EqualizerTopology.GRAPHIC) {
+                                onSelectTopology(EqualizerTopology.GRAPHIC)
+                            }
+                        }
+                        EqualizerWorkspaceTab.PARAMETRIC -> {
+                            if (eq.topology != EqualizerTopology.PARAMETRIC) {
+                                onSelectTopology(EqualizerTopology.PARAMETRIC)
+                            }
+                        }
+                        EqualizerWorkspaceTab.TONE,
+                        EqualizerWorkspaceTab.EFFECTS -> Unit
                     }
                 }
-            }
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
+            ControlModeSelector(
+                selectedMode = mode,
+                onSelectMode = onSelectControlMode
+            )
         }
 
-        // Active EQ Mode Panel: Graphic OR Parametric
-        SectionSurfaceCard {
-            if (eq.topology == EqualizerTopology.GRAPHIC) {
+        when (activeWorkspaceTab) {
+            EqualizerWorkspaceTab.GRAPHIC -> {
                 val visibleBands = if (mode == ControlMode.BASIC) {
                     eq.graphicBands.filterIndexed { index, _ -> index % 2 == 0 }
                 } else {
                     eq.graphicBands
                 }
-                Text(
-                    text = if (mode == ControlMode.BASIC) {
-                        "Graphic Equalizer (5-Band Essential View)"
-                    } else {
-                        "Graphic Equalizer (10-Band Precision)"
-                    },
-                    style = MaterialTheme.typography.titleMedium
-                )
-                Spacer(modifier = Modifier.height(8.dp))
 
-                visibleBands.forEach { band ->
+                // Vertical Poweramp Sliders Rack + Live Spectrum Underneath
+                PowerampHardwarePanel(contentPadding = 12.dp) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (mode == ControlMode.BASIC) "5-BAND GRAPHIC RACK" else "10-BAND GRAPHIC RACK",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            PowerampMetricBadge(
+                                text = if (showCurvePreview) "HIDE CURVE" else "CURVE",
+                                highlighted = showCurvePreview,
+                                modifier = Modifier.clickable { showCurvePreview = !showCurvePreview }
+                            )
+                            PowerampMetricBadge(
+                                text = "RESET FLAT",
+                                modifier = Modifier.clickable(onClick = onResetEqualizer)
+                            )
+                        }
+                    }
+
+                    if (showCurvePreview) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        InteractiveEqFrequencyGraph(
+                            equalizerState = eq,
+                            onSelectParametricBand = onSelectParametricBand,
+                            onMoveParametricBand = { _, _, _ -> }
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        // Leftmost Preamp Vertical Fader
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            PowerampVerticalEqSlider(
+                                topLabel = formatDbShort(eq.preampDb),
+                                bottomLabel = "Preamp",
+                                value = eq.preampDb,
+                                valueRange = -12f..12f,
+                                defaultValue = 0f,
+                                enabled = eq.enabled,
+                                accentColor = MaterialTheme.colorScheme.secondary,
+                                onValueChange = onChangePreamp
+                            )
+                            PowerampMetricBadge(
+                                text = "PRE",
+                                highlighted = eq.enabled && kotlin.math.abs(eq.preampDb) > 0.1f,
+                                accentColor = MaterialTheme.colorScheme.secondary
+                            )
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .padding(horizontal = 4.dp, vertical = 14.dp)
+                                .width(1.dp)
+                                .height(206.dp)
+                                .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+                        )
+
+                        visibleBands.forEach { band ->
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                PowerampVerticalEqSlider(
+                                    topLabel = formatDbShort(band.gainDb),
+                                    bottomLabel = formatFreqCompact(band.centerFrequencyHz),
+                                    value = band.gainDb,
+                                    valueRange = -eq.gainRangeDb..eq.gainRangeDb,
+                                    defaultValue = 0f,
+                                    enabled = eq.enabled && band.enabled,
+                                    onValueChange = { nextGain ->
+                                        onChangeGraphicBand(band.index, nextGain)
+                                    }
+                                )
+                                Surface(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .clickable { onToggleGraphicBand(band.index, !band.enabled) },
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = if (band.enabled) {
+                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceVariant
+                                    },
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (band.enabled) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+                                        else MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
+                                    )
+                                ) {
+                                    Text(
+                                        text = if (band.enabled) "ON" else "OFF",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (band.enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "LIVE POST-DSP SPECTRUM",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = "Double-tap fader to zero",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    LiveSpectrumAnalyzerBar(
+                        viewModel = viewModel,
+                        consumerToken = "eq_graphic_spectrum",
+                        height = 42.dp
+                    )
+                }
+
+                if (mode != ControlMode.BASIC) {
+                    PowerampHardwarePanel(contentPadding = 12.dp) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "GAIN SCALE RANGE",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold
+                            )
+                            PowerampMetricBadge(text = "±${eq.gainRangeDb.roundToInt()} dB", highlighted = true)
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        PowerampSegmentedTabs(
+                            items = EqualizerState.SUPPORTED_GAIN_RANGES_DB,
+                            selectedItem = eq.gainRangeDb,
+                            labelFor = { "±${it.roundToInt()} dB" },
+                            onSelect = onChangeGainRange
+                        )
+                    }
+                }
+
+                EqualizerPresetManagerPanel(
+                    uiState = uiState,
+                    activePresetId = eq.activePresetId,
+                    newPresetName = newPresetName,
+                    onNewPresetNameChange = { newPresetName = it },
+                    onSaveNewPreset = {
+                        if (newPresetName.isNotBlank()) {
+                            onSavePreset(newPresetName)
+                            newPresetName = ""
+                        }
+                    },
+                    onOpenImport = { showImportDialog = true },
+                    onClearTransferStatus = onClearTransferStatus,
+                    onApplyPreset = onApplyPreset,
+                    onDuplicatePreset = onDuplicatePreset,
+                    onExportPreset = { preset ->
+                        exportedPresetTitle = preset.name
+                        onExportPreset(preset.id) { json -> exportedJsonPayload = json }
+                    },
+                    onUpdatePreset = onUpdatePreset,
+                    onRequestRename = { preset ->
+                        renameTarget = preset
+                        renameText = preset.name
+                    },
+                    onRequestDelete = { preset -> deletePresetTarget = preset }
+                )
+            }
+
+            EqualizerWorkspaceTab.PARAMETRIC -> {
+                val selectedIndex = eq.parametricBands.indexOfFirst { it.id == eq.selectedParametricBandId }
+                    .let { if (it >= 0) it else 0 }
+                val selectedBand = eq.parametricBands.getOrNull(selectedIndex)
+                val selectedColor = ParametricBandColorPalette.colorForIndex(selectedIndex)
+
+                PowerampHardwarePanel(contentPadding = 12.dp) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "PARAMETRIC RESPONSE CURVE",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = "±${eq.gainRangeDb.roundToInt()} dB · Drag nodes",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    InteractiveEqFrequencyGraph(
+                        equalizerState = eq,
+                        onSelectParametricBand = onSelectParametricBand,
+                        onMoveParametricBand = { bandId, freq, gain ->
+                            onUpdateParametricBand(bandId, null, freq, gain, null, null, null)
+                        }
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
+                            Text("Stereo Channel Link", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                             Text(
-                                text = formatFrequency(band.centerFrequencyHz),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = if (band.enabled) {
-                                    MaterialTheme.colorScheme.onSurface
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                }
-                            )
-                            Text(
-                                text = if (band.enabled) "${formatDb(band.gainDb)} dB" else "Bypassed (${formatDb(band.gainDb)} dB)",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (band.enabled) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                }
+                                text = if (eq.stereoLinkEnabled) "Linked L+R" else "Dual-Mono L / R independent",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        FilterChip(
-                            selected = band.enabled,
-                            onClick = { onToggleGraphicBand(band.index, !band.enabled) },
-                            label = { Text(if (band.enabled) "Active" else "Off", maxLines = 1) }
-                        )
-                    }
-                    Slider(
-                        value = band.gainDb,
-                        onValueChange = { onChangeGraphicBand(band.index, it) },
-                        valueRange = -eq.gainRangeDb..eq.gainRangeDb,
-                        enabled = band.enabled
-                    )
-                }
-            } else {
-                // PARAMETRIC EQUALIZER MODE
-                val selectedBand = eq.parametricBands.find { it.id == eq.selectedParametricBandId }
-                    ?: eq.parametricBands.firstOrNull()
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Parametric Bands (${eq.parametricBands.size}/${EqualizerState.MAX_PARAMETRIC_BANDS})",
-                        style = MaterialTheme.typography.titleMedium
-                    )
-                    if (mode != ControlMode.BASIC) {
-                        OutlinedButton(
-                            onClick = onAddParametricBand,
-                            enabled = eq.parametricBands.size < EqualizerState.MAX_PARAMETRIC_BANDS
-                        ) {
-                            Icon(Icons.Outlined.Add, contentDescription = "Add band")
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Add")
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                // Stereo L/R Link Toggle
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Stereo Channel Linking", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            text = if (eq.stereoLinkEnabled) {
-                                "Linked (L+R) — unified stereo curve"
-                            } else {
-                                "Dual-Mono / Independent L & R bands active"
-                            },
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Switch(
-                        checked = eq.stereoLinkEnabled,
-                        onCheckedChange = onToggleStereoLink
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                // Band selector chips
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    eq.parametricBands.forEachIndexed { index, band ->
-                        FilterChip(
-                            selected = band.id == selectedBand?.id,
-                            onClick = { onSelectParametricBand(band.id) },
-                            label = {
-                                Text(
-                                    text = "B${index + 1} · ${band.filterType.shortLabel}" +
-                                        if (!band.enabled) " (Off)" else "",
-                                    maxLines = 1
-                                )
-                            }
+                        Switch(
+                            checked = eq.stereoLinkEnabled,
+                            onCheckedChange = onToggleStereoLink
                         )
                     }
                 }
 
-                if (selectedBand != null) {
-                    Spacer(modifier = Modifier.height(12.dp))
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
-                    Spacer(modifier = Modifier.height(12.dp))
-
+                // Color-Coded Band Strip & Editor
+                PowerampHardwarePanel(
+                    contentPadding = 12.dp,
+                    borderColor = selectedColor.copy(alpha = 0.55f)
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Band Active (${formatFrequency(selectedBand.frequencyHz)})",
-                            style = MaterialTheme.typography.bodyLarge
+                            text = "BANDS (${eq.parametricBands.size}/${EqualizerState.MAX_PARAMETRIC_BANDS})",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold
                         )
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Switch(
-                                checked = selectedBand.enabled,
-                                onCheckedChange = { enabled ->
-                                    onUpdateParametricBand(selectedBand.id, enabled, null, null, null, null, null)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (mode != ControlMode.BASIC) {
+                                OutlinedButton(
+                                    onClick = onAddParametricBand,
+                                    enabled = eq.parametricBands.size < EqualizerState.MAX_PARAMETRIC_BANDS
+                                ) {
+                                    Icon(Icons.Outlined.Add, contentDescription = "Add band", modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Add")
                                 }
-                            )
-                            if (eq.parametricBands.size > 1 && mode != ControlMode.BASIC) {
-                                IconButton(onClick = { onRemoveParametricBand(selectedBand.id) }) {
-                                    Icon(Icons.Outlined.Delete, contentDescription = "Remove band")
+                            }
+                            OutlinedButton(onClick = onResetEqualizer) {
+                                Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Flat")
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        eq.parametricBands.forEachIndexed { index, band ->
+                            val tint = ParametricBandColorPalette.colorForIndex(index)
+                            val isSelected = band.id == selectedBand?.id
+                            Surface(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { onSelectParametricBand(band.id) },
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (isSelected) tint.copy(alpha = 0.18f) else MaterialTheme.colorScheme.background,
+                                border = BorderStroke(
+                                    width = if (isSelected) 1.5.dp else 1.dp,
+                                    color = if (isSelected) tint else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
+                                )
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(8.dp)
+                                            .clip(CircleShape)
+                                            .background(if (band.enabled) tint else MaterialTheme.colorScheme.outline)
+                                    )
+                                    Text(
+                                        text = "B${index + 1} ${band.filterType.shortLabel}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (isSelected) tint else MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = formatFreqCompact(band.frequencyHz),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                 }
                             }
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(12.dp))
+                    if (selectedBand != null) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+                        Spacer(modifier = Modifier.height(10.dp))
 
-                    // Rotary Knobs for Frequency (log), Gain, and Q Factor
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column {
+                                Text(
+                                    text = "Band ${selectedIndex + 1} · ${selectedBand.filterType.label}",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = selectedColor
+                                )
+                                Text(
+                                    text = "${formatFrequency(selectedBand.frequencyHz)} · ${formatDb(selectedBand.gainDb)} dB · Q ${String.format("%.2f", selectedBand.qFactor)}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Switch(
+                                    checked = selectedBand.enabled,
+                                    onCheckedChange = { enabled ->
+                                        onUpdateParametricBand(selectedBand.id, enabled, null, null, null, null, null)
+                                    }
+                                )
+                                if (eq.parametricBands.size > 1 && mode != ControlMode.BASIC) {
+                                    IconButton(onClick = { onRemoveParametricBand(selectedBand.id) }) {
+                                        Icon(Icons.Outlined.Delete, contentDescription = "Remove band")
+                                    }
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceEvenly
+                        ) {
+                            RotaryKnob(
+                                label = "Frequency",
+                                value = selectedBand.frequencyHz,
+                                valueRange = 20f..20000f,
+                                defaultValue = 1000f,
+                                formattedValue = formatFrequency(selectedBand.frequencyHz),
+                                logarithmic = true,
+                                accentColor = selectedColor,
+                                onValueChange = { freq ->
+                                    onUpdateParametricBand(selectedBand.id, null, freq, null, null, null, null)
+                                }
+                            )
+                            RotaryKnob(
+                                label = "Gain",
+                                value = selectedBand.gainDb,
+                                valueRange = -eq.gainRangeDb..eq.gainRangeDb,
+                                defaultValue = 0f,
+                                formattedValue = "${formatDb(selectedBand.gainDb)} dB",
+                                accentColor = selectedColor,
+                                onValueChange = { gain ->
+                                    onUpdateParametricBand(selectedBand.id, null, null, gain, null, null, null)
+                                }
+                            )
+                            RotaryKnob(
+                                label = "Q Factor",
+                                value = selectedBand.qFactor,
+                                valueRange = 0.2f..12f,
+                                defaultValue = 1.0f,
+                                formattedValue = String.format("%.2f", selectedBand.qFactor),
+                                accentColor = selectedColor,
+                                onValueChange = { q ->
+                                    onUpdateParametricBand(selectedBand.id, null, null, null, q, null, null)
+                                }
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text("Filter Shape", style = MaterialTheme.typography.labelLarge)
+                        Spacer(modifier = Modifier.height(6.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            ParametricFilterType.entries.forEach { type ->
+                                FilterChip(
+                                    selected = selectedBand.filterType == type,
+                                    onClick = {
+                                        onUpdateParametricBand(selectedBand.id, null, null, null, null, type, null)
+                                    },
+                                    label = { Text(type.label, maxLines = 1) }
+                                )
+                            }
+                        }
+
+                        if (!eq.stereoLinkEnabled) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Text("Channel Target", style = MaterialTheme.typography.labelLarge)
+                            Spacer(modifier = Modifier.height(6.dp))
+                            PowerampSegmentedTabs(
+                                items = EqChannelAssignment.entries,
+                                selectedItem = selectedBand.channel,
+                                labelFor = { it.label },
+                                onSelect = { ch ->
+                                    onUpdateParametricBand(selectedBand.id, null, null, null, null, null, ch)
+                                }
+                            )
+                        }
+                    }
+                }
+
+                if (mode != ControlMode.BASIC) {
+                    PowerampHardwarePanel(contentPadding = 12.dp) {
+                        Text("GAIN SCALE RANGE", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                        Spacer(modifier = Modifier.height(8.dp))
+                        PowerampSegmentedTabs(
+                            items = EqualizerState.SUPPORTED_GAIN_RANGES_DB,
+                            selectedItem = eq.gainRangeDb,
+                            labelFor = { "±${it.roundToInt()} dB" },
+                            onSelect = onChangeGainRange
+                        )
+                    }
+                }
+
+                EqualizerPresetManagerPanel(
+                    uiState = uiState,
+                    activePresetId = eq.activePresetId,
+                    newPresetName = newPresetName,
+                    onNewPresetNameChange = { newPresetName = it },
+                    onSaveNewPreset = {
+                        if (newPresetName.isNotBlank()) {
+                            onSavePreset(newPresetName)
+                            newPresetName = ""
+                        }
+                    },
+                    onOpenImport = { showImportDialog = true },
+                    onClearTransferStatus = onClearTransferStatus,
+                    onApplyPreset = onApplyPreset,
+                    onDuplicatePreset = onDuplicatePreset,
+                    onExportPreset = { preset ->
+                        exportedPresetTitle = preset.name
+                        onExportPreset(preset.id) { json -> exportedJsonPayload = json }
+                    },
+                    onUpdatePreset = onUpdatePreset,
+                    onRequestRename = { preset ->
+                        renameTarget = preset
+                        renameText = preset.name
+                    },
+                    onRequestDelete = { preset -> deletePresetTarget = preset }
+                )
+            }
+
+            EqualizerWorkspaceTab.TONE -> {
+                // Iconic Large Poweramp Bass / Treble / Preamp Hardware Dials
+                PowerampHardwarePanel(contentPadding = 14.dp) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text(
+                                text = "GLOBAL TONE DIALS",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = "Hardware Bass & Treble shelving across all EQ curves",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        TextButton(
+                            onClick = {
+                                onChangeBass(0f)
+                                onChangeTreble(0f)
+                                onChangePreamp(0f)
+                            }
+                        ) { Text("Zero Dials") }
+                    }
+                    Spacer(modifier = Modifier.height(14.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceEvenly
                     ) {
                         RotaryKnob(
-                            label = "Frequency",
-                            value = selectedBand.frequencyHz,
-                            valueRange = 20f..20000f,
-                            defaultValue = 1000f,
-                            formattedValue = formatFrequency(selectedBand.frequencyHz),
-                            logarithmic = true,
-                            onValueChange = { freq ->
-                                onUpdateParametricBand(selectedBand.id, null, freq, null, null, null, null)
-                            }
-                        )
-                        RotaryKnob(
-                            label = "Gain",
-                            value = selectedBand.gainDb,
-                            valueRange = -eq.gainRangeDb..eq.gainRangeDb,
+                            label = "BASS",
+                            value = eq.bassDb,
+                            valueRange = -12f..12f,
                             defaultValue = 0f,
-                            formattedValue = "${formatDb(selectedBand.gainDb)} dB",
-                            onValueChange = { gain ->
-                                onUpdateParametricBand(selectedBand.id, null, null, gain, null, null, null)
-                            }
+                            size = 86.dp,
+                            formattedValue = "${formatDb(eq.bassDb)} dB",
+                            onValueChange = onChangeBass
                         )
                         RotaryKnob(
-                            label = "Q Factor",
-                            value = selectedBand.qFactor,
-                            valueRange = 0.2f..12f,
-                            defaultValue = 1.0f,
-                            formattedValue = String.format("%.2f", selectedBand.qFactor),
-                            onValueChange = { q ->
-                                onUpdateParametricBand(selectedBand.id, null, null, null, q, null, null)
-                            }
+                            label = "TREBLE",
+                            value = eq.trebleDb,
+                            valueRange = -12f..12f,
+                            defaultValue = 0f,
+                            size = 86.dp,
+                            formattedValue = "${formatDb(eq.trebleDb)} dB",
+                            onValueChange = onChangeTreble
                         )
-                    }
-
-                    Spacer(modifier = Modifier.height(14.dp))
-                    Text("Filter Type", style = MaterialTheme.typography.bodyMedium)
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        ParametricFilterType.entries.forEach { type ->
-                            FilterChip(
-                                selected = selectedBand.filterType == type,
-                                onClick = {
-                                    onUpdateParametricBand(selectedBand.id, null, null, null, null, type, null)
-                                },
-                                label = { Text(type.label, maxLines = 1) }
+                        if (mode != ControlMode.BASIC) {
+                            RotaryKnob(
+                                label = "PREAMP",
+                                value = eq.preampDb,
+                                valueRange = -12f..12f,
+                                defaultValue = 0f,
+                                size = 86.dp,
+                                accentColor = MaterialTheme.colorScheme.secondary,
+                                formattedValue = "${formatDb(eq.preampDb)} dB",
+                                onValueChange = onChangePreamp
                             )
                         }
                     }
+                }
 
-                    if (!eq.stereoLinkEnabled) {
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Text("Channel Target", style = MaterialTheme.typography.bodyMedium)
+                // DSP Tone Shelf Boost Engine (connected to AudioEffectsState)
+                PowerampHardwarePanel(contentPadding = 14.dp) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("DSP TONE ENHANCEMENT SHELVES", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                            Text(
+                                text = if (fx.effectsMasterEnabled) "Effects Master Active" else "Enable Effects Master to engage shelves",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = fx.effectsMasterEnabled,
+                            onCheckedChange = { enabled ->
+                                onUpdateEffects { it.copy(effectsMasterEnabled = enabled) }
+                            }
+                        )
+                    }
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp), color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Sub-Bass Boost", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                        Switch(
+                            checked = fx.bassBoostEnabled,
+                            onCheckedChange = { enabled ->
+                                onUpdateEffects { it.copy(bassBoostEnabled = enabled) }
+                            }
+                        )
+                    }
+                    if (mode == ControlMode.BASIC) {
+                        Slider(
+                            value = fx.bassBoostStrength,
+                            onValueChange = { v -> onUpdateEffects { it.copy(bassBoostStrength = v) } },
+                            valueRange = 0f..1f,
+                            enabled = fx.bassBoostEnabled
+                        )
+                    } else {
                         Spacer(modifier = Modifier.height(6.dp))
-                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                            EqChannelAssignment.entries.forEachIndexed { index, ch ->
-                                SegmentedButton(
-                                    selected = selectedBand.channel == ch,
-                                    onClick = {
-                                        onUpdateParametricBand(selectedBand.id, null, null, null, null, null, ch)
-                                    },
-                                    shape = SegmentedButtonDefaults.itemShape(
-                                        index = index,
-                                        count = EqChannelAssignment.entries.size
-                                    ),
-                                    label = { Text(ch.shortLabel, maxLines = 1) }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceEvenly
+                        ) {
+                            RotaryKnob(
+                                label = "Bass Depth",
+                                value = fx.bassBoostStrength,
+                                valueRange = 0f..1f,
+                                defaultValue = 0f,
+                                formattedValue = "${(fx.bassBoostStrength * 100).roundToInt()}%",
+                                onValueChange = { v -> onUpdateEffects { it.copy(bassBoostStrength = v) } }
+                            )
+                            if (mode == ControlMode.EXPERT) {
+                                RotaryKnob(
+                                    label = "Corner Freq",
+                                    value = fx.bassCenterFreqHz,
+                                    valueRange = 40f..160f,
+                                    defaultValue = 85f,
+                                    formattedValue = "${fx.bassCenterFreqHz.roundToInt()} Hz",
+                                    onValueChange = { v -> onUpdateEffects { it.copy(bassCenterFreqHz = v.roundToInt().toFloat()) } }
+                                )
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp), color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Air / Treble Boost", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                        Switch(
+                            checked = fx.trebleBoostEnabled,
+                            onCheckedChange = { enabled ->
+                                onUpdateEffects { it.copy(trebleBoostEnabled = enabled) }
+                            }
+                        )
+                    }
+                    if (mode == ControlMode.BASIC) {
+                        Slider(
+                            value = fx.trebleBoostStrength,
+                            onValueChange = { v -> onUpdateEffects { it.copy(trebleBoostStrength = v) } },
+                            valueRange = 0f..1f,
+                            enabled = fx.trebleBoostEnabled
+                        )
+                    } else {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceEvenly
+                        ) {
+                            RotaryKnob(
+                                label = "Air Depth",
+                                value = fx.trebleBoostStrength,
+                                valueRange = 0f..1f,
+                                defaultValue = 0f,
+                                formattedValue = "${(fx.trebleBoostStrength * 100).roundToInt()}%",
+                                onValueChange = { v -> onUpdateEffects { it.copy(trebleBoostStrength = v) } }
+                            )
+                            if (mode == ControlMode.EXPERT) {
+                                RotaryKnob(
+                                    label = "Corner Freq",
+                                    value = fx.trebleCenterFreqHz,
+                                    valueRange = 4000f..16000f,
+                                    defaultValue = 9500f,
+                                    logarithmic = true,
+                                    formattedValue = "${String.format("%.1f", fx.trebleCenterFreqHz / 1000f)} kHz",
+                                    onValueChange = { v -> onUpdateEffects { it.copy(trebleCenterFreqHz = v.roundToInt().toFloat()) } }
                                 )
                             }
                         }
                     }
                 }
+
+                if (mode == ControlMode.EXPERT) {
+                    val diag = uiState.eqDiagnostics
+                    PowerampHardwarePanel(contentPadding = 12.dp) {
+                        Text("LIVE EQ DSP DIAGNOSTICS (EXPERT)", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "Format: ${diag.sampleRateHz} Hz · ${diag.channelCount}ch · ${diag.encodingLabel}\n" +
+                                "Active Biquads: L=${diag.activeLeftFilterCount} / R=${diag.activeRightFilterCount} · " +
+                                "Preamp ${formatDb(diag.eqPreampDb)} dB · ReplayGain ${formatDb(diag.replayGainDb)} dB",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
-            OutlinedButton(
-                onClick = onResetEqualizer,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("Reset Equalizer to Flat")
+            EqualizerWorkspaceTab.EFFECTS -> {
+                EffectsRackContent(
+                    uiState = uiState,
+                    onUpdateEffects = onUpdateEffects,
+                    onSelectReverbPreset = onSelectReverbPreset,
+                    onResetEffects = onResetEffects,
+                    onApplyEffectPreset = onApplyEffectPreset,
+                    onSaveEffectPreset = onSaveEffectPreset,
+                    onUpdateEffectPreset = onUpdateEffectPreset,
+                    onRenameEffectPreset = onRenameEffectPreset,
+                    onDuplicateEffectPreset = onDuplicateEffectPreset,
+                    onExportEffectPreset = onExportEffectPreset,
+                    onImportEffectPresetJson = onImportEffectPresetJson,
+                    onClearTransferStatus = onClearTransferStatus,
+                    onDeleteEffectPreset = onDeleteEffectPreset
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EqualizerPresetManagerPanel(
+    uiState: AuralisUiState,
+    activePresetId: String?,
+    newPresetName: String,
+    onNewPresetNameChange: (String) -> Unit,
+    onSaveNewPreset: () -> Unit,
+    onOpenImport: () -> Unit,
+    onClearTransferStatus: () -> Unit,
+    onApplyPreset: (AudioPreset) -> Unit,
+    onDuplicatePreset: (String) -> Unit,
+    onExportPreset: (AudioPreset) -> Unit,
+    onUpdatePreset: (String) -> Unit,
+    onRequestRename: (AudioPreset) -> Unit,
+    onRequestDelete: (AudioPreset) -> Unit
+) {
+    PowerampHardwarePanel(contentPadding = 12.dp) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "EQ PRESET BANK (${uiState.presets.size})",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold
+            )
+            OutlinedButton(onClick = onOpenImport) {
+                Icon(Icons.Outlined.Upload, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Import JSON")
             }
         }
 
-        if (mode == ControlMode.EXPERT) {
-            val diag = uiState.eqDiagnostics
-            SectionSurfaceCard {
-                Text(
-                    text = "Live EQ DSP Diagnostics (Expert)",
-                    style = MaterialTheme.typography.titleMedium
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = "Format: ${diag.sampleRateHz} Hz · ${diag.channelCount}ch · ${diag.encodingLabel}\n" +
-                        "Active Biquads: L=${diag.activeLeftFilterCount} / R=${diag.activeRightFilterCount} · " +
-                        "Preamp ${formatDb(diag.eqPreampDb)} dB · ReplayGain ${formatDb(diag.replayGainDb)} dB",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-
-        // Preset Management (Create, Edit/Update, Rename, Duplicate, Export/Import, Delete, Apply)
-        SectionSurfaceCard {
+        uiState.presetTransferStatus?.let { status ->
+            Spacer(modifier = Modifier.height(6.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "EQ Preset Manager (Room)",
-                    style = MaterialTheme.typography.titleMedium
-                )
-                OutlinedButton(onClick = { showImportDialog = true }) {
-                    Icon(Icons.Outlined.Upload, contentDescription = null)
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Import")
-                }
-            }
-            uiState.presetTransferStatus?.let { status ->
-                Spacer(modifier = Modifier.height(6.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = status,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.weight(1f)
-                    )
-                    TextButton(onClick = onClearTransferStatus) {
-                        Text("Dismiss")
-                    }
-                }
-            }
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                OutlinedTextField(
-                    value = newPresetName,
-                    onValueChange = { newPresetName = it },
-                    label = { Text("New Preset Name") },
-                    singleLine = true,
+                    text = status,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.weight(1f)
                 )
-                Button(
-                    onClick = {
-                        if (newPresetName.isNotBlank()) {
-                            onSavePreset(newPresetName)
-                            newPresetName = ""
-                        }
-                    }
-                ) {
-                    Text("Save")
-                }
+                TextButton(onClick = onClearTransferStatus) { Text("Dismiss") }
             }
+        }
 
-            Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            OutlinedTextField(
+                value = newPresetName,
+                onValueChange = onNewPresetNameChange,
+                label = { Text("Save Current Curve As") },
+                singleLine = true,
+                modifier = Modifier.weight(1f)
+            )
+            Button(
+                onClick = onSaveNewPreset,
+                enabled = newPresetName.isNotBlank()
+            ) {
+                Text("Save")
+            }
+        }
 
-            uiState.presets.forEach { preset ->
-                val isActive = preset.id == eq.activePresetId
+        Spacer(modifier = Modifier.height(10.dp))
+
+        uiState.presets.forEach { preset ->
+            val isActive = preset.id == activePresetId
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 3.dp),
+                shape = RoundedCornerShape(8.dp),
+                color = if (isActive) {
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                } else {
+                    MaterialTheme.colorScheme.background
+                },
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = if (isActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                    else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+                )
+            ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 6.dp),
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = if (isActive) "• ${preset.name}" else preset.name,
-                            style = MaterialTheme.typography.bodyLarge,
+                            text = preset.name,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
                             color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
                         )
                         Text(
                             text = "${preset.equalizerState.topology.displayName} · " +
                                 if (preset.isBuiltIn) "Built-in" else "Custom",
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = { onDuplicatePreset(preset.id) }) {
-                            Icon(Icons.Outlined.ContentCopy, contentDescription = "Duplicate preset")
+                            Icon(Icons.Outlined.ContentCopy, contentDescription = "Duplicate", modifier = Modifier.size(18.dp))
                         }
-                        IconButton(
-                            onClick = {
-                                exportedPresetTitle = preset.name
-                                onExportPreset(preset.id) { json ->
-                                    exportedJsonPayload = json
-                                }
-                            }
-                        ) {
-                            Icon(Icons.Outlined.Download, contentDescription = "Export preset JSON")
+                        IconButton(onClick = { onExportPreset(preset) }) {
+                            Icon(Icons.Outlined.Download, contentDescription = "Export JSON", modifier = Modifier.size(18.dp))
                         }
                         if (!preset.isBuiltIn) {
                             IconButton(onClick = { onUpdatePreset(preset.id) }) {
-                                Icon(Icons.Outlined.Save, contentDescription = "Overwrite preset with current EQ")
+                                Icon(Icons.Outlined.Save, contentDescription = "Overwrite", modifier = Modifier.size(18.dp))
                             }
-                            IconButton(
-                                onClick = {
-                                    renameTarget = preset
-                                    renameText = preset.name
-                                }
-                            ) {
-                                Icon(Icons.Outlined.Edit, contentDescription = "Rename preset")
+                            IconButton(onClick = { onRequestRename(preset) }) {
+                                Icon(Icons.Outlined.Edit, contentDescription = "Rename", modifier = Modifier.size(18.dp))
                             }
-                            IconButton(onClick = { onDeletePreset(preset.id) }) {
-                                Icon(Icons.Outlined.Delete, contentDescription = "Delete preset")
+                            IconButton(onClick = { onRequestDelete(preset) }) {
+                                Icon(
+                                    Icons.Outlined.Delete,
+                                    contentDescription = "Delete",
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(18.dp)
+                                )
                             }
                         }
                         OutlinedButton(onClick = { onApplyPreset(preset) }) {
-                            Text("Apply")
+                            Text(if (isActive) "Active" else "Apply")
                         }
                     }
                 }
@@ -780,7 +1234,27 @@ private fun formatFrequency(hz: Float): String =
         "${hz.roundToInt()} Hz"
     }
 
+private fun formatFreqCompact(hz: Float): String =
+    when {
+        hz >= 1000f -> {
+            val khz = hz / 1000f
+            if (khz >= 10f || kotlin.math.abs(khz - khz.roundToInt()) < 0.05f) "${khz.roundToInt()}k"
+            else "${((khz * 10f).roundToInt() / 10f)}k"
+        }
+        hz < 100f && kotlin.math.abs(hz - hz.roundToInt()) > 0.1f -> String.format("%.0f", hz)
+        else -> "${hz.roundToInt()}"
+    }
+
 private fun formatDb(db: Float): String {
     val rounded = (db * 10f).roundToInt() / 10f
     return if (rounded > 0f) "+$rounded" else "$rounded"
+}
+
+private fun formatDbShort(db: Float): String {
+    val rounded = (db * 10f).roundToInt() / 10f
+    return when {
+        kotlin.math.abs(rounded) < 0.05f -> "0.0"
+        rounded > 0f -> "+$rounded"
+        else -> "$rounded"
+    }
 }

@@ -24,13 +24,17 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.QueueMusic
 import androidx.compose.material.icons.outlined.Album
 import androidx.compose.material.icons.outlined.AutoGraph
+import androidx.compose.material.icons.outlined.Category
 import androidx.compose.material.icons.outlined.Equalizer
 import androidx.compose.material.icons.outlined.Favorite
 import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.material.icons.outlined.NewReleases
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.outlined.PlayArrow
@@ -38,6 +42,7 @@ import androidx.compose.material.icons.outlined.QueueMusic
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Shuffle
 import androidx.compose.material.icons.outlined.SkipNext
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledIconButton
@@ -146,17 +151,23 @@ fun DashboardScreen(
         library.tracks.size,
         library.albums.size,
         library.artists.size,
+        library.genres.size,
         library.folders.size,
         library.playlists.size,
-        library.favoriteTrackIds.size
+        library.favoriteTrackIds.size,
+        library.recentlyPlayedIds.size,
+        playback.queue.size
     ) {
         listOf(
             QuickDestinationTile("Songs", "${library.tracks.size}", Icons.Outlined.MusicNote, AuralisDestination.SONGS),
             QuickDestinationTile("Albums", "${library.albums.size}", Icons.Outlined.Album, AuralisDestination.ALBUMS),
             QuickDestinationTile("Artists", "${library.artists.size}", Icons.Outlined.PersonOutline, AuralisDestination.ARTISTS),
+            QuickDestinationTile("Genres", "${library.genres.size}", Icons.Outlined.Category, AuralisDestination.GENRES),
             QuickDestinationTile("Folders", "${library.folders.size}", Icons.Outlined.FolderOpen, AuralisDestination.FOLDERS),
-            QuickDestinationTile("Playlists", "${library.playlists.size}", Icons.Outlined.QueueMusic, AuralisDestination.PLAYLISTS),
-            QuickDestinationTile("Favorites", "${library.favoriteTrackIds.size}", Icons.Outlined.Favorite, AuralisDestination.FAVORITES)
+            QuickDestinationTile("Playlists", "${library.playlists.size}", Icons.Outlined.LibraryMusic, AuralisDestination.PLAYLISTS),
+            QuickDestinationTile("Favorites", "${library.favoriteTrackIds.size}", Icons.Outlined.Favorite, AuralisDestination.FAVORITES),
+            QuickDestinationTile("Recent", "${library.recentlyPlayedIds.size}", Icons.Outlined.History, AuralisDestination.RECENTLY_PLAYED),
+            QuickDestinationTile("Queue", "${playback.queue.size}", Icons.AutoMirrored.Outlined.QueueMusic, AuralisDestination.QUEUE)
         )
     }
 
@@ -491,8 +502,8 @@ fun DashboardScreen(
             item(key = "recently_played_header") {
                 SectionHeaderRow(
                     title = "Recently Played",
-                    actionLabel = "All Songs",
-                    onAction = { onNavigate(AuralisDestination.SONGS) }
+                    actionLabel = "See All",
+                    onAction = { onNavigate(AuralisDestination.RECENTLY_PLAYED) }
                 )
             }
             item(key = "recently_played_carousel") {
@@ -571,8 +582,8 @@ fun DashboardScreen(
             item(key = "recently_added_header") {
                 SectionHeaderRow(
                     title = "Recently Added",
-                    actionLabel = "Browse",
-                    onAction = { onNavigate(AuralisDestination.SONGS) }
+                    actionLabel = "See All",
+                    onAction = { onNavigate(AuralisDestination.RECENTLY_ADDED) }
                 )
             }
             item(key = "recently_added_carousel") {

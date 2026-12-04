@@ -87,10 +87,36 @@ fun RotaryKnob(
                 }
         ) {
             val strokePx = 4.dp.toPx()
-            val arcSize = Size(this.size.width - strokePx * 2f, this.size.height - strokePx * 2f)
-            val topLeft = Offset(strokePx, strokePx)
+            val tickMargin = 4.dp.toPx()
+            val arcSize = Size(
+                this.size.width - (strokePx + tickMargin) * 2f,
+                this.size.height - (strokePx + tickMargin) * 2f
+            )
+            val topLeft = Offset(strokePx + tickMargin, strokePx + tickMargin)
             val startAngle = 135f
             val totalSweep = 270f
+            val center = Offset(this.size.width / 2f, this.size.height / 2f)
+
+            // Outer radial scale ticks
+            val outerR = this.size.minDimension / 2f
+            val tickInnerR = outerR - 3.dp.toPx()
+            for (t in 0..10) {
+                val deg = startAngle + totalSweep * (t / 10f)
+                val rad = deg * PI / 180.0
+                drawLine(
+                    color = trackColor.copy(alpha = if (t == 0 || t == 5 || t == 10) 0.85f else 0.45f),
+                    start = Offset(
+                        center.x + (tickInnerR * cos(rad)).toFloat(),
+                        center.y + (tickInnerR * sin(rad)).toFloat()
+                    ),
+                    end = Offset(
+                        center.x + (outerR * cos(rad)).toFloat(),
+                        center.y + (outerR * sin(rad)).toFloat()
+                    ),
+                    strokeWidth = if (t == 0 || t == 5 || t == 10) 1.5.dp.toPx() else 1.dp.toPx(),
+                    cap = StrokeCap.Round
+                )
+            }
 
             // Background arc
             drawArc(
@@ -130,30 +156,35 @@ fun RotaryKnob(
                 )
             }
 
-            // Inner metallic dial body
-            val center = Offset(this.size.width / 2f, this.size.height / 2f)
-            val innerRadius = (this.size.minDimension / 2f) - strokePx * 2.1f
+            // Inner anodized metallic dial body
+            val innerRadius = (this.size.minDimension / 2f) - tickMargin - strokePx * 2.1f
             drawCircle(
                 color = dialSurfaceColor,
                 radius = innerRadius,
                 center = center
             )
+            drawCircle(
+                color = trackColor.copy(alpha = 0.7f),
+                radius = innerRadius,
+                center = center,
+                style = Stroke(width = 1.dp.toPx())
+            )
 
             // Pointer line
             val angleRad = ((startAngle + totalSweep * normalized) * PI / 180.0)
             val pointerStart = Offset(
-                center.x + (innerRadius * 0.25f * cos(angleRad)).toFloat(),
-                center.y + (innerRadius * 0.25f * sin(angleRad)).toFloat()
+                center.x + (innerRadius * 0.28f * cos(angleRad)).toFloat(),
+                center.y + (innerRadius * 0.28f * sin(angleRad)).toFloat()
             )
             val pointerEnd = Offset(
-                center.x + (innerRadius * 0.85f * cos(angleRad)).toFloat(),
-                center.y + (innerRadius * 0.85f * sin(angleRad)).toFloat()
+                center.x + (innerRadius * 0.84f * cos(angleRad)).toFloat(),
+                center.y + (innerRadius * 0.84f * sin(angleRad)).toFloat()
             )
             drawLine(
                 color = centerMarkerColor,
                 start = pointerStart,
                 end = pointerEnd,
-                strokeWidth = 2.5.dp.toPx(),
+                strokeWidth = 2.4.dp.toPx(),
                 cap = StrokeCap.Round
             )
         }
@@ -376,24 +407,25 @@ fun InteractiveEqFrequencyGraph(
 
             // Draw interactive handles
             if (equalizerState.topology == EqualizerTopology.PARAMETRIC) {
-                equalizerState.parametricBands.forEach { band ->
+                equalizerState.parametricBands.forEachIndexed { idx, band ->
                     val cx = freqToX(band.frequencyHz, w)
                     val cy = gainToY(band.gainDb, h, rangeDb)
                     val isSelected = band.id == equalizerState.selectedParametricBandId
+                    val bandTint = ParametricBandColorPalette.colorForIndex(idx)
                     val nodeColor = when {
                         !band.enabled -> gridColor
                         band.channel == EqChannelAssignment.RIGHT_ONLY -> rightCurveColor
-                        else -> primaryCurveColor
+                        else -> bandTint
                     }
                     drawCircle(
-                        color = if (isSelected) nodeColor else nodeColor.copy(alpha = 0.7f),
-                        radius = if (isSelected) 7.dp.toPx() else 5.dp.toPx(),
+                        color = if (isSelected) nodeColor else nodeColor.copy(alpha = 0.78f),
+                        radius = if (isSelected) 7.5.dp.toPx() else 5.5.dp.toPx(),
                         center = Offset(cx, cy)
                     )
                     if (isSelected) {
                         drawCircle(
                             color = Color.White,
-                            radius = 2.5.dp.toPx(),
+                            radius = 2.6.dp.toPx(),
                             center = Offset(cx, cy)
                         )
                     }

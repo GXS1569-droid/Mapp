@@ -74,8 +74,11 @@ class AudioSessionRepository(
 
     private val surfaceLock = Any()
     private val activeVisualizerSurfaces = mutableSetOf<String>()
+    private val activeSpectrumConsumers = mutableSetOf<String>()
     private val isVisualizerSurfaceActive: Boolean
         get() = synchronized(surfaceLock) { activeVisualizerSurfaces.isNotEmpty() }
+    val hasActiveSpectrumConsumer: Boolean
+        get() = synchronized(surfaceLock) { activeSpectrumConsumers.isNotEmpty() }
 
     @Volatile
     private var sessionPersistenceArmed: Boolean = false
@@ -666,9 +669,25 @@ class AudioSessionRepository(
         }
     }
 
+    fun setSpectrumConsumerActive(consumerToken: String, active: Boolean) {
+        val changed = synchronized(surfaceLock) {
+            if (active) activeSpectrumConsumers.add(consumerToken)
+            else activeSpectrumConsumers.remove(consumerToken)
+        }
+        if (changed) {
+            syncVisualizerTapState()
+        }
+    }
+
+    fun sampleSpectrumBars(outBands: FloatArray): Boolean =
+        visualizerEngine.sampleLogSpectrumBars(outBands)
+
     private fun syncVisualizerTapState() {
         val visEnabled = visualizerEngine.visualizerState.value.enabled
-        dspEngine.visualizerTapAudioProcessor.tapEnabled = visEnabled && isVisualizerSurfaceActive
+        val spectrumActive = hasActiveSpectrumConsumer
+        (visualizerEngine as? AuralisVisualizerEngine)?.spectrumConsumerActive = spectrumActive
+        dspEngine.visualizerTapAudioProcessor.tapEnabled =
+            (visEnabled && isVisualizerSurfaceActive) || spectrumActive
     }
 
     suspend fun setVisualizerEnabled(enabled: Boolean) {

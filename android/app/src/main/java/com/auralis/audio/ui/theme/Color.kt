@@ -2,7 +2,12 @@ package com.auralis.audio.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Original Auralis acoustic obsidian palette (dark-first & light)
+// Poweramp-inspired obsidian matte dark palette & Neon Green signature accents
+val AuralisNeonGreenDark = Color(0xFF2BFF7C)
+val AuralisOnNeonGreenDark = Color(0xFF04140B)
+val AuralisNeonGreenContainerDark = Color(0xFF0D2E1B)
+val AuralisOnNeonGreenContainerDark = Color(0xFFB5FFCE)
+
 val AuralisCyanPrimaryDark = Color(0xFF56CCF2)
 val AuralisOnCyanDark = Color(0xFF002736)
 val AuralisCyanContainerDark = Color(0xFF0A4358)
@@ -13,12 +18,13 @@ val AuralisOnAmberDark = Color(0xFF332000)
 val AuralisAmberContainerDark = Color(0xFF4D3208)
 val AuralisOnAmberContainerDark = Color(0xFFFFE1B3)
 
-val AuralisDarkBackground = Color(0xFF090C11)
-val AuralisDarkSurface = Color(0xFF11161E)
-val AuralisDarkSurfaceVariant = Color(0xFF18202B)
-val AuralisDarkOutline = Color(0xFF2B3748)
+val AuralisDarkBackground = Color(0xFF050608)
+val AuralisDarkSurface = Color(0xFF0D1015)
+val AuralisDarkSurfaceVariant = Color(0xFF151922)
+val AuralisDarkSurfaceElevated = Color(0xFF1A202B)
+val AuralisDarkOutline = Color(0xFF222936)
 val AuralisDarkOnSurface = Color(0xFFE9EFF7)
-val AuralisDarkOnSurfaceVariant = Color(0xFF9AA8BA)
+val AuralisDarkOnSurfaceVariant = Color(0xFF8E9BAE)
 
 val AuralisCyanPrimaryLight = Color(0xFF006788)
 val AuralisOnCyanLight = Color(0xFFFFFFFF)
@@ -30,9 +36,9 @@ val AuralisOnAmberLight = Color(0xFFFFFFFF)
 val AuralisAmberContainerLight = Color(0xFFFFDFB8)
 val AuralisOnAmberContainerLight = Color(0xFF2C1700)
 
-val AuralisLightBackground = Color(0xFFF4F7FA)
+val AuralisLightBackground = Color(0xFFF2F5F8)
 val AuralisLightSurface = Color(0xFFFFFFFF)
-val AuralisLightSurfaceVariant = Color(0xFFE7EEF5)
+val AuralisLightSurfaceVariant = Color(0xFFE6ECF2)
 val AuralisLightOutline = Color(0xFFC4D0DD)
 val AuralisLightOnSurface = Color(0xFF10161D)
 val AuralisLightOnSurfaceVariant = Color(0xFF4C5968)

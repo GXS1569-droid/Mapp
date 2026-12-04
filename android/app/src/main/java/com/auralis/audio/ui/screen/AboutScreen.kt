@@ -29,7 +29,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.auralis.audio.R
-import com.auralis.audio.ui.components.SectionSurfaceCard
+import com.auralis.audio.domain.model.VisualizationEngineMode
+import com.auralis.audio.ui.components.PowerampHardwarePanel
+import com.auralis.audio.ui.components.PowerampMetricBadge
 import com.auralis.audio.ui.viewmodel.AuralisUiState
 
 @Composable
@@ -41,10 +43,10 @@ fun AboutScreen(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        SectionSurfaceCard {
+        PowerampHardwarePanel(contentPadding = 16.dp) {
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally
@@ -52,12 +54,12 @@ fun AboutScreen(
                 Box(
                     modifier = Modifier
                         .size(72.dp)
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(Color(0xFF090C11))
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xFF050608))
                         .border(
                             width = 1.dp,
-                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
-                            shape = RoundedCornerShape(18.dp)
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.65f),
+                            shape = RoundedCornerShape(14.dp)
                         ),
                     contentAlignment = Alignment.Center
                 ) {
@@ -67,29 +69,36 @@ fun AboutScreen(
                         modifier = Modifier.size(46.dp)
                     )
                 }
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(10.dp))
                 Text(
                     text = stringResource(R.string.app_name),
                     style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Spacer(modifier = Modifier.height(4.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    PowerampMetricBadge(text = "64-BIT RBJ DSP", highlighted = true)
+                    PowerampMetricBadge(text = "GLES 3.0")
+                    PowerampMetricBadge(text = "MEDIA3")
+                }
+                Spacer(modifier = Modifier.height(8.dp))
                 Text(
                     text = "Precision Music Player, 64-bit DSP & Native OpenGL ES 3.0 Visualizer",
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
 
-        SectionSurfaceCard {
+        PowerampHardwarePanel(contentPadding = 12.dp) {
             Text(
-                text = "Audio & Visualization Architecture",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
+                text = "AUDIO & VISUALIZATION ARCHITECTURE",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
             )
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(8.dp))
             AboutInfoRow("Package ID", "com.auralis.audio")
             AboutDivider()
             AboutInfoRow("Android SDK Support", "API 26 – 36")
@@ -103,16 +112,17 @@ fun AboutScreen(
             AboutInfoRow("Visualizer Engine", "Native Auralis OpenGL ES 3.0 Engine (58 Visuals) & Dual-Mode Oscilloscopes")
         }
 
-        SectionSurfaceCard {
+        PowerampHardwarePanel(contentPadding = 12.dp) {
             Text(
-                text = "Current Library & Presets",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
+                text = "CURRENT LIBRARY & PRESET BANK",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
             )
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(8.dp))
             AboutInfoRow("Indexed Tracks", "${uiState.library.tracks.size}")
             AboutDivider()
-            AboutInfoRow("Albums / Artists", "${uiState.library.albums.size} / ${uiState.library.artists.size}")
+            AboutInfoRow("Albums / Artists / Genres", "${uiState.library.albums.size} / ${uiState.library.artists.size} / ${uiState.library.genres.size}")
             AboutDivider()
             AboutInfoRow("Playlists", "${uiState.library.playlists.size}")
             AboutDivider()
@@ -120,7 +130,7 @@ fun AboutScreen(
             AboutDivider()
             AboutInfoRow(
                 "Active Visualizer",
-                if (uiState.visualizer.visualizationMode == com.auralis.audio.domain.model.VisualizationEngineMode.AURALIS_VISUAL_ENGINE) {
+                if (uiState.visualizer.visualizationMode == VisualizationEngineMode.AURALIS_VISUAL_ENGINE) {
                     "${uiState.visualizer.activeVisualizationName} (Cat ${uiState.visualizer.activeVisualizationCategory.code})"
                 } else {
                     uiState.visualizer.visualizationMode.displayName
@@ -157,5 +167,5 @@ private fun AboutInfoRow(label: String, value: String) {
 
 @Composable
 private fun AboutDivider() {
-    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.28f))
+    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
 }

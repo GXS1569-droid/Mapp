@@ -30,6 +30,7 @@ enum class AudioOutputRouting(val displayName: String) {
 }
 
 enum class AccentColorPreset(val displayName: String, val darkArgb: Long, val lightArgb: Long) {
+    NEON_GREEN("Poweramp Neon", 0xFF2BFF7CL, 0xFF007A33L),
     CYAN("Auralis Cyan", 0xFF56CCF2L, 0xFF006788L),
     AMBER("Warm Amber", 0xFFF0B45AL, 0xFF8C5300L),
     EMERALD("Studio Emerald", 0xFF4ADE80L, 0xFF0B7A43L),
@@ -44,8 +45,9 @@ data class AppSettings(
     val replayGainEnabled: Boolean = false,
     val keepScreenOnVisualizer: Boolean = true,
     val blurredNowPlayingBackground: Boolean = true,
+    val playerInlineVisualizer: Boolean = false,
     val dynamicAccentEnabled: Boolean = true,
-    val manualAccentPreset: AccentColorPreset = AccentColorPreset.CYAN,
+    val manualAccentPreset: AccentColorPreset = AccentColorPreset.NEON_GREEN,
     val outputRouting: AudioOutputRouting = AudioOutputRouting.AUTO,
     val activePresetId: String? = null
 )

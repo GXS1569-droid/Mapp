@@ -1,25 +1,34 @@
 package com.auralis.audio.ui.screen
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -35,22 +44,60 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.auralis.audio.domain.model.AudioEffectsState
+import com.auralis.audio.domain.model.AudioPreset
 import com.auralis.audio.domain.model.CompressorDetectorMode
 import com.auralis.audio.domain.model.ControlMode
 import com.auralis.audio.domain.model.EffectPreset
+import com.auralis.audio.domain.model.EqChannelAssignment
+import com.auralis.audio.domain.model.EqualizerTopology
+import com.auralis.audio.domain.model.ParametricFilterType
 import com.auralis.audio.domain.model.ReverbPreset
-import com.auralis.audio.ui.components.ControlModeSelector
+import com.auralis.audio.ui.components.PowerampHardwarePanel
 import com.auralis.audio.ui.components.RotaryKnob
-import com.auralis.audio.ui.components.SectionSurfaceCard
-import com.auralis.audio.ui.components.StudioStatusHeader
+import com.auralis.audio.ui.navigation.EqualizerWorkspaceTab
+import com.auralis.audio.ui.viewmodel.AuralisMainViewModel
 import com.auralis.audio.ui.viewmodel.AuralisUiState
 import kotlin.math.roundToInt
 
-@OptIn(ExperimentalLayoutApi::class)
+/**
+ * Effects destination delegates to the unified Poweramp Equalizer & Effects Workspace on the Effects tab.
+ */
 @Composable
 fun EffectsScreen(
     uiState: AuralisUiState,
+    viewModel: AuralisMainViewModel,
+    onNavigateWorkspaceTab: (EqualizerWorkspaceTab) -> Unit,
     onSelectControlMode: (ControlMode) -> Unit,
+    onToggleEqualizer: (Boolean) -> Unit,
+    onSelectTopology: (EqualizerTopology) -> Unit,
+    onChangePreamp: (Float) -> Unit,
+    onChangeBass: (Float) -> Unit,
+    onChangeTreble: (Float) -> Unit,
+    onChangeGainRange: (Float) -> Unit,
+    onToggleStereoLink: (Boolean) -> Unit,
+    onSelectParametricBand: (String) -> Unit,
+    onAddParametricBand: () -> Unit,
+    onRemoveParametricBand: (String) -> Unit,
+    onChangeGraphicBand: (Int, Float) -> Unit,
+    onToggleGraphicBand: (Int, Boolean) -> Unit,
+    onUpdateParametricBand: (
+        bandId: String,
+        enabled: Boolean?,
+        frequencyHz: Float?,
+        gainDb: Float?,
+        qFactor: Float?,
+        filterType: ParametricFilterType?,
+        channel: EqChannelAssignment?
+    ) -> Unit,
+    onResetEqualizer: () -> Unit,
+    onApplyPreset: (AudioPreset) -> Unit,
+    onSavePreset: (String) -> Unit,
+    onUpdatePreset: (String) -> Unit,
+    onRenamePreset: (String, String) -> Unit,
+    onDuplicatePreset: (String) -> Unit,
+    onExportPreset: (String, (String) -> Unit) -> Unit,
+    onImportPresetJson: (String) -> Unit,
+    onDeletePreset: (String) -> Unit,
     onUpdateEffects: ((AudioEffectsState) -> AudioEffectsState) -> Unit,
     onSelectReverbPreset: (ReverbPreset) -> Unit,
     onResetEffects: () -> Unit,
@@ -65,89 +112,92 @@ fun EffectsScreen(
     onDeleteEffectPreset: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    EqualizerScreen(
+        uiState = uiState,
+        viewModel = viewModel,
+        activeWorkspaceTab = EqualizerWorkspaceTab.EFFECTS,
+        onSelectWorkspaceTab = onNavigateWorkspaceTab,
+        onSelectControlMode = onSelectControlMode,
+        onToggleEqualizer = onToggleEqualizer,
+        onSelectTopology = onSelectTopology,
+        onChangePreamp = onChangePreamp,
+        onChangeBass = onChangeBass,
+        onChangeTreble = onChangeTreble,
+        onChangeGainRange = onChangeGainRange,
+        onToggleStereoLink = onToggleStereoLink,
+        onSelectParametricBand = onSelectParametricBand,
+        onAddParametricBand = onAddParametricBand,
+        onRemoveParametricBand = onRemoveParametricBand,
+        onChangeGraphicBand = onChangeGraphicBand,
+        onToggleGraphicBand = onToggleGraphicBand,
+        onUpdateParametricBand = onUpdateParametricBand,
+        onResetEqualizer = onResetEqualizer,
+        onApplyPreset = onApplyPreset,
+        onSavePreset = onSavePreset,
+        onUpdatePreset = onUpdatePreset,
+        onRenamePreset = onRenamePreset,
+        onDuplicatePreset = onDuplicatePreset,
+        onExportPreset = onExportPreset,
+        onImportPresetJson = onImportPresetJson,
+        onClearTransferStatus = onClearTransferStatus,
+        onDeletePreset = onDeletePreset,
+        onUpdateEffects = onUpdateEffects,
+        onSelectReverbPreset = onSelectReverbPreset,
+        onResetEffects = onResetEffects,
+        onApplyEffectPreset = onApplyEffectPreset,
+        onSaveEffectPreset = onSaveEffectPreset,
+        onUpdateEffectPreset = onUpdateEffectPreset,
+        onRenameEffectPreset = onRenameEffectPreset,
+        onDuplicateEffectPreset = onDuplicateEffectPreset,
+        onExportEffectPreset = onExportEffectPreset,
+        onImportEffectPresetJson = onImportEffectPresetJson,
+        onDeleteEffectPreset = onDeleteEffectPreset,
+        modifier = modifier
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun EffectsRackContent(
+    uiState: AuralisUiState,
+    onUpdateEffects: ((AudioEffectsState) -> AudioEffectsState) -> Unit,
+    onSelectReverbPreset: (ReverbPreset) -> Unit,
+    onResetEffects: () -> Unit,
+    onApplyEffectPreset: (EffectPreset) -> Unit,
+    onSaveEffectPreset: (String) -> Unit,
+    onUpdateEffectPreset: (String) -> Unit,
+    onRenameEffectPreset: (String, String) -> Unit,
+    onDuplicateEffectPreset: (String) -> Unit,
+    onExportEffectPreset: (String, (String) -> Unit) -> Unit,
+    onImportEffectPresetJson: (String) -> Unit,
+    onClearTransferStatus: () -> Unit,
+    onDeleteEffectPreset: (String) -> Unit
+) {
     val fx = uiState.effects
     val mode = uiState.settings.controlMode
-    val activePreset = uiState.effectPresets.firstOrNull { it.id == fx.activeEffectPresetId }
     val clipboardManager = LocalClipboardManager.current
 
     var showSaveDialog by remember { mutableStateOf(false) }
     var newPresetName by remember { mutableStateOf("") }
     var renameTarget by remember { mutableStateOf<EffectPreset?>(null) }
     var renameInput by remember { mutableStateOf("") }
+    var deleteTarget by remember { mutableStateOf<EffectPreset?>(null) }
     var exportedJsonPayload by remember { mutableStateOf<String?>(null) }
     var exportedPresetTitle by remember { mutableStateOf("") }
     var showImportDialog by remember { mutableStateOf(false) }
     var importJsonInput by remember { mutableStateOf("") }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        StudioStatusHeader(
-            title = "Audio Effects Rack",
-            subtitle = if (fx.effectsMasterEnabled) {
-                "Preamp, tone shelves, M/S stereo matrix, crossfeed, dynamics, reverb & limiter"
-            } else {
-                "Master effects rack is currently bypassed"
-            },
-            badgeText = if (fx.effectsMasterEnabled && fx.isDspEngineActive) {
-                "Active"
-            } else if (fx.effectsMasterEnabled) {
-                "Ready"
-            } else {
-                "Bypassed"
-            },
-            isActive = fx.effectsMasterEnabled
-        )
-
-        SectionSurfaceCard {
-            ControlModeSelector(
-                selectedMode = mode,
-                onSelectMode = onSelectControlMode
-            )
-        }
-
-        // Master Bypass & Input/Output Gain Stage
-        SectionSurfaceCard {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Effects Master Engine", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        text = if (fx.effectsMasterEnabled) {
-                            "Active · ${activePreset?.name ?: "Custom Chain"}"
-                        } else {
-                            "Bypassed"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Switch(
-                    checked = fx.effectsMasterEnabled,
-                    onCheckedChange = { enabled ->
-                        onUpdateEffects { it.copy(effectsMasterEnabled = enabled) }
-                    }
-                )
-            }
-
-            if (mode != ControlMode.BASIC) {
-                Spacer(modifier = Modifier.height(10.dp))
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // Gain Stage (Preamp + Output Trim)
+        if (mode != ControlMode.BASIC) {
+            PowerampHardwarePanel(contentPadding = 12.dp) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Gain Stage", style = MaterialTheme.typography.bodyMedium)
-                    TextButton(
-                        onClick = { onUpdateEffects { it.copy(preampDb = 0f, outputGainDb = 0f) } }
-                    ) {
+                    Text("GAIN STAGE", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    TextButton(onClick = { onUpdateEffects { it.copy(preampDb = 0f, outputGainDb = 0f) } }) {
                         Text("Reset")
                     }
                 }
@@ -164,7 +214,7 @@ fun EffectsScreen(
                         onValueChange = { v -> onUpdateEffects { it.copy(preampDb = roundOne(v)) } }
                     )
                     RotaryKnob(
-                        label = "Output Gain",
+                        label = "Output",
                         value = fx.outputGainDb,
                         valueRange = -24f..12f,
                         defaultValue = 0f,
@@ -175,139 +225,14 @@ fun EffectsScreen(
             }
         }
 
-        // Bass & Treble Enhancement
-        SectionSurfaceCard {
+        // Stereo Field & Channel Matrix
+        PowerampHardwarePanel(contentPadding = 12.dp) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Tone Enhancement", style = MaterialTheme.typography.titleMedium)
-                TextButton(
-                    onClick = {
-                        onUpdateEffects {
-                            it.copy(
-                                bassBoostEnabled = false,
-                                bassBoostStrength = 0f,
-                                bassCenterFreqHz = 85f,
-                                trebleBoostEnabled = false,
-                                trebleBoostStrength = 0f,
-                                trebleCenterFreqHz = 9500f
-                            )
-                        }
-                    }
-                ) {
-                    Text("Reset")
-                }
-            }
-            Spacer(modifier = Modifier.height(6.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("Bass Enhancement", style = MaterialTheme.typography.bodyLarge)
-                Switch(
-                    checked = fx.bassBoostEnabled,
-                    onCheckedChange = { enabled ->
-                        onUpdateEffects { it.copy(bassBoostEnabled = enabled) }
-                    }
-                )
-            }
-            if (mode == ControlMode.BASIC) {
-                Slider(
-                    value = fx.bassBoostStrength,
-                    onValueChange = { v -> onUpdateEffects { it.copy(bassBoostStrength = v) } },
-                    valueRange = 0f..1f,
-                    enabled = fx.bassBoostEnabled
-                )
-            } else {
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly
-                ) {
-                    RotaryKnob(
-                        label = "Bass Boost",
-                        value = fx.bassBoostStrength,
-                        valueRange = 0f..1f,
-                        defaultValue = 0f,
-                        formattedValue = "${(fx.bassBoostStrength * 100).roundToInt()}%",
-                        onValueChange = { v -> onUpdateEffects { it.copy(bassBoostStrength = v) } }
-                    )
-                    if (mode == ControlMode.EXPERT) {
-                        RotaryKnob(
-                            label = "Bass Freq",
-                            value = fx.bassCenterFreqHz,
-                            valueRange = 40f..160f,
-                            defaultValue = 85f,
-                            formattedValue = "${fx.bassCenterFreqHz.roundToInt()} Hz",
-                            onValueChange = { v -> onUpdateEffects { it.copy(bassCenterFreqHz = v.roundToInt().toFloat()) } }
-                        )
-                    }
-                }
-            }
-
-            HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("Treble Enhancement", style = MaterialTheme.typography.bodyLarge)
-                Switch(
-                    checked = fx.trebleBoostEnabled,
-                    onCheckedChange = { enabled ->
-                        onUpdateEffects { it.copy(trebleBoostEnabled = enabled) }
-                    }
-                )
-            }
-            if (mode == ControlMode.BASIC) {
-                Slider(
-                    value = fx.trebleBoostStrength,
-                    onValueChange = { v -> onUpdateEffects { it.copy(trebleBoostStrength = v) } },
-                    valueRange = 0f..1f,
-                    enabled = fx.trebleBoostEnabled
-                )
-            } else {
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly
-                ) {
-                    RotaryKnob(
-                        label = "Treble Boost",
-                        value = fx.trebleBoostStrength,
-                        valueRange = 0f..1f,
-                        defaultValue = 0f,
-                        formattedValue = "${(fx.trebleBoostStrength * 100).roundToInt()}%",
-                        onValueChange = { v -> onUpdateEffects { it.copy(trebleBoostStrength = v) } }
-                    )
-                    if (mode == ControlMode.EXPERT) {
-                        RotaryKnob(
-                            label = "Treble Freq",
-                            value = fx.trebleCenterFreqHz,
-                            valueRange = 4000f..16000f,
-                            defaultValue = 9500f,
-                            logarithmic = true,
-                            formattedValue = "${String.format("%.1f", fx.trebleCenterFreqHz / 1000f)} kHz",
-                            onValueChange = { v -> onUpdateEffects { it.copy(trebleCenterFreqHz = v.roundToInt().toFloat()) } }
-                        )
-                    }
-                }
-            }
-        }
-
-        // Stereo Widening, Balance & Channel Controls
-        SectionSurfaceCard {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("Stereo Field & Channel Matrix", style = MaterialTheme.typography.titleMedium)
+                Text("STEREO FIELD & MATRIX", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                 TextButton(
                     onClick = {
                         onUpdateEffects {
@@ -326,23 +251,18 @@ fun EffectsScreen(
                             )
                         }
                     }
-                ) {
-                    Text("Reset")
-                }
+                ) { Text("Reset") }
             }
-            Spacer(modifier = Modifier.height(6.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Stereo Widening (${String.format("%.2f", fx.stereoWidth)}x)")
+                Text("Stereo Widening (${String.format("%.2f", fx.stereoWidth)}x)", style = MaterialTheme.typography.bodyMedium)
                 Switch(
                     checked = fx.stereoWidenerEnabled,
-                    onCheckedChange = { enabled ->
-                        onUpdateEffects { it.copy(stereoWidenerEnabled = enabled) }
-                    }
+                    onCheckedChange = { enabled -> onUpdateEffects { it.copy(stereoWidenerEnabled = enabled) } }
                 )
             }
 
@@ -353,7 +273,6 @@ fun EffectsScreen(
                     valueRange = 0f..2f,
                     enabled = fx.stereoWidenerEnabled
                 )
-                Spacer(modifier = Modifier.height(6.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
@@ -367,7 +286,7 @@ fun EffectsScreen(
                     valueRange = -1f..1f
                 )
             } else {
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(6.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceEvenly
@@ -407,16 +326,14 @@ fun EffectsScreen(
                     Text("Headphone Crossfeed", style = MaterialTheme.typography.bodyMedium)
                     Switch(
                         checked = fx.crossfeedEnabled,
-                        onCheckedChange = { enabled ->
-                            onUpdateEffects { it.copy(crossfeedEnabled = enabled) }
-                        }
+                        onCheckedChange = { enabled -> onUpdateEffects { it.copy(crossfeedEnabled = enabled) } }
                     )
                 }
             }
 
             if (mode == ControlMode.EXPERT) {
-                HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
-                Text("Per-Channel Calibration (Expert)", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp), color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+                Text("Per-Channel Calibration (Expert)", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium)
                 Spacer(modifier = Modifier.height(8.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -469,14 +386,14 @@ fun EffectsScreen(
         }
 
         // Dynamics Compressor
-        SectionSurfaceCard {
+        PowerampHardwarePanel(contentPadding = 12.dp) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Dynamics Compressor", style = MaterialTheme.typography.titleMedium)
+                    Text("DYNAMICS COMPRESSOR", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                     Text(
                         text = "${fx.compressorThresholdDb.roundToInt()} dB · ${String.format("%.1f", fx.compressorRatio)}:1 · ${fx.compressorDetectorMode.displayName}",
                         style = MaterialTheme.typography.bodySmall,
@@ -500,20 +417,16 @@ fun EffectsScreen(
                                 )
                             }
                         }
-                    ) {
-                        Text("Reset")
-                    }
+                    ) { Text("Reset") }
                     Switch(
                         checked = fx.compressorEnabled,
-                        onCheckedChange = { enabled ->
-                            onUpdateEffects { it.copy(compressorEnabled = enabled) }
-                        }
+                        onCheckedChange = { enabled -> onUpdateEffects { it.copy(compressorEnabled = enabled) } }
                     )
                 }
             }
 
             if (mode != ControlMode.BASIC) {
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(10.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceEvenly
@@ -546,7 +459,7 @@ fun EffectsScreen(
             }
 
             if (mode == ControlMode.EXPERT) {
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(12.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceEvenly
@@ -579,7 +492,7 @@ fun EffectsScreen(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(10.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -588,9 +501,7 @@ fun EffectsScreen(
                     Text("Stereo Link (Sidechain)", style = MaterialTheme.typography.bodyMedium)
                     Switch(
                         checked = fx.compressorStereoLinked,
-                        onCheckedChange = { linked ->
-                            onUpdateEffects { it.copy(compressorStereoLinked = linked) }
-                        }
+                        onCheckedChange = { linked -> onUpdateEffects { it.copy(compressorStereoLinked = linked) } }
                     )
                 }
                 Spacer(modifier = Modifier.height(6.dp))
@@ -610,13 +521,13 @@ fun EffectsScreen(
         }
 
         // Algorithmic Reverb
-        SectionSurfaceCard {
+        PowerampHardwarePanel(contentPadding = 12.dp) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Algorithmic Reverb", style = MaterialTheme.typography.titleMedium)
+                Text("ALGORITHMIC REVERB", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TextButton(
                         onClick = {
@@ -633,25 +544,25 @@ fun EffectsScreen(
                                 )
                             }
                         }
-                    ) {
-                        Text("Reset")
-                    }
+                    ) { Text("Reset") }
                     Switch(
                         checked = fx.reverbEnabled,
                         onCheckedChange = { enabled ->
                             onUpdateEffects {
                                 it.copy(
                                     reverbEnabled = enabled,
-                                    reverbPreset = if (!enabled) ReverbPreset.NONE else if (it.reverbPreset == ReverbPreset.NONE) ReverbPreset.STUDIO else it.reverbPreset
+                                    reverbPreset = if (!enabled) ReverbPreset.NONE
+                                    else if (it.reverbPreset == ReverbPreset.NONE) ReverbPreset.STUDIO
+                                    else it.reverbPreset
                                 )
                             }
                         }
                     )
                 }
             }
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
             FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 ReverbPreset.entries.forEach { preset ->
@@ -664,13 +575,13 @@ fun EffectsScreen(
             }
 
             if (mode != ControlMode.BASIC) {
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(10.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceEvenly
                 ) {
                     RotaryKnob(
-                        label = "Wet Level",
+                        label = "Wet",
                         value = fx.reverbWetMix,
                         valueRange = 0f..1f,
                         defaultValue = 0.25f,
@@ -678,7 +589,7 @@ fun EffectsScreen(
                         onValueChange = { v -> onUpdateEffects { it.copy(reverbWetMix = v, reverbPreset = ReverbPreset.CUSTOM) } }
                     )
                     RotaryKnob(
-                        label = "Dry Level",
+                        label = "Dry",
                         value = fx.reverbDryLevel,
                         valueRange = 0f..1f,
                         defaultValue = 0.9f,
@@ -686,7 +597,7 @@ fun EffectsScreen(
                         onValueChange = { v -> onUpdateEffects { it.copy(reverbDryLevel = v, reverbPreset = ReverbPreset.CUSTOM) } }
                     )
                     RotaryKnob(
-                        label = "Room Size",
+                        label = "Room",
                         value = fx.reverbRoomSize,
                         valueRange = 0f..1f,
                         defaultValue = 0.45f,
@@ -697,7 +608,7 @@ fun EffectsScreen(
             }
 
             if (mode == ControlMode.EXPERT) {
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(12.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceEvenly
@@ -730,33 +641,30 @@ fun EffectsScreen(
             }
         }
 
-        // Peak Limiter
-        SectionSurfaceCard {
+        // Brickwall Limiter
+        PowerampHardwarePanel(contentPadding = 12.dp) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Brickwall Limiter (${String.format("%.1f", fx.limiterCeilingDb)} dBFS)", modifier = Modifier.weight(1f))
+                Text(
+                    text = "BRICKWALL LIMITER (${String.format("%.1f", fx.limiterCeilingDb)} dBFS)",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f)
+                )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TextButton(
                         onClick = {
                             onUpdateEffects {
-                                it.copy(
-                                    limiterEnabled = true,
-                                    limiterCeilingDb = -0.3f,
-                                    limiterReleaseMs = 50f
-                                )
+                                it.copy(limiterEnabled = true, limiterCeilingDb = -0.3f, limiterReleaseMs = 50f)
                             }
                         }
-                    ) {
-                        Text("Reset")
-                    }
+                    ) { Text("Reset") }
                     Switch(
                         checked = fx.limiterEnabled,
-                        onCheckedChange = { enabled ->
-                            onUpdateEffects { it.copy(limiterEnabled = enabled) }
-                        }
+                        onCheckedChange = { enabled -> onUpdateEffects { it.copy(limiterEnabled = enabled) } }
                     )
                 }
             }
@@ -788,8 +696,8 @@ fun EffectsScreen(
 
         if (mode == ControlMode.EXPERT) {
             val diag = uiState.effectsDiagnostics
-            SectionSurfaceCard {
-                Text("Live Effects DSP Diagnostics (Expert)", style = MaterialTheme.typography.titleMedium)
+            PowerampHardwarePanel(contentPadding = 12.dp) {
+                Text("LIVE EFFECTS DSP DIAGNOSTICS (EXPERT)", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = "Format: ${diag.sampleRateHz} Hz · ${diag.channelCount}ch · ${diag.encodingLabel}\n" +
@@ -800,21 +708,17 @@ fun EffectsScreen(
             }
         }
 
-        // Effect Preset Manager (Create, Apply, Update, Rename, Duplicate, Export/Import, Delete)
-        SectionSurfaceCard {
+        // Effect Preset Manager
+        PowerampHardwarePanel(contentPadding = 12.dp) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Effect Presets", style = MaterialTheme.typography.titleMedium)
+                Text("EFFECT PRESETS (${uiState.effectPresets.size})", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedButton(onClick = { showImportDialog = true }) {
-                        Text("Import")
-                    }
-                    OutlinedButton(onClick = { showSaveDialog = true }) {
-                        Text("Save New")
-                    }
+                    OutlinedButton(onClick = { showImportDialog = true }) { Text("Import") }
+                    OutlinedButton(onClick = { showSaveDialog = true }) { Text("Save New") }
                 }
             }
             uiState.presetTransferStatus?.let { status ->
@@ -830,62 +734,81 @@ fun EffectsScreen(
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.weight(1f)
                     )
-                    TextButton(onClick = onClearTransferStatus) {
-                        Text("Dismiss")
-                    }
+                    TextButton(onClick = onClearTransferStatus) { Text("Dismiss") }
                 }
             }
             Spacer(modifier = Modifier.height(8.dp))
 
             uiState.effectPresets.forEach { preset ->
                 val isSelected = preset.id == fx.activeEffectPresetId
-                Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 3.dp),
+                    shape = RoundedCornerShape(8.dp),
+                    color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                    else MaterialTheme.colorScheme.background,
+                    border = BorderStroke(
+                        1.dp,
+                        if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                        else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+                    )
+                ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = preset.name,
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                 color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
                             )
                             Text(
                                 text = if (preset.isBuiltIn) "Built-in" else "Custom",
-                                style = MaterialTheme.typography.bodySmall,
+                                style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        TextButton(onClick = { onApplyEffectPreset(preset) }) {
-                            Text(if (isSelected) "Active" else "Apply")
-                        }
-                        TextButton(onClick = { onDuplicateEffectPreset(preset.id) }) {
-                            Text("Dup")
-                        }
-                        TextButton(
-                            onClick = {
-                                exportedPresetTitle = preset.name
-                                onExportEffectPreset(preset.id) { json ->
-                                    exportedJsonPayload = json
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = { onDuplicateEffectPreset(preset.id) }) {
+                                Icon(Icons.Outlined.ContentCopy, contentDescription = "Duplicate", modifier = Modifier.size(18.dp))
+                            }
+                            IconButton(
+                                onClick = {
+                                    exportedPresetTitle = preset.name
+                                    onExportEffectPreset(preset.id) { json -> exportedJsonPayload = json }
+                                }
+                            ) {
+                                Icon(Icons.Outlined.Download, contentDescription = "Export JSON", modifier = Modifier.size(18.dp))
+                            }
+                            if (!preset.isBuiltIn) {
+                                IconButton(onClick = { onUpdateEffectPreset(preset.id) }) {
+                                    Icon(Icons.Outlined.Save, contentDescription = "Save overwrite", modifier = Modifier.size(18.dp))
+                                }
+                                IconButton(
+                                    onClick = {
+                                        renameTarget = preset
+                                        renameInput = preset.name
+                                    }
+                                ) {
+                                    Icon(Icons.Outlined.Edit, contentDescription = "Rename", modifier = Modifier.size(18.dp))
+                                }
+                                IconButton(onClick = { deleteTarget = preset }) {
+                                    Icon(
+                                        Icons.Outlined.Delete,
+                                        contentDescription = "Delete",
+                                        tint = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.size(18.dp)
+                                    )
                                 }
                             }
-                        ) {
-                            Text("Export")
-                        }
-                        if (!preset.isBuiltIn) {
-                            TextButton(onClick = { onUpdateEffectPreset(preset.id) }) {
-                                Text("Save")
-                            }
-                            TextButton(onClick = {
-                                renameTarget = preset
-                                renameInput = preset.name
-                            }) {
-                                Text("Rename")
-                            }
-                            TextButton(onClick = { onDeleteEffectPreset(preset.id) }) {
-                                Text("Delete", color = MaterialTheme.colorScheme.error)
+                            OutlinedButton(onClick = { onApplyEffectPreset(preset) }) {
+                                Text(if (isSelected) "Active" else "Apply")
                             }
                         }
                     }
@@ -954,6 +877,25 @@ fun EffectsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { renameTarget = null }) { Text("Cancel") }
+            }
+        )
+    }
+
+    deleteTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            title = { Text("Delete Effect Preset") },
+            text = { Text("Delete custom effect preset \"${target.name}\"? This cannot be undone.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeleteEffectPreset(target.id)
+                        deleteTarget = null
+                    }
+                ) { Text("Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteTarget = null }) { Text("Cancel") }
             }
         )
     }
