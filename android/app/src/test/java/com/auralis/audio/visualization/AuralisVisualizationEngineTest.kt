@@ -54,7 +54,7 @@ class AuralisVisualizationEngineTest {
             "geom_wireframe_structures", "geom_layered_tunnels", "geom_fractal_inspired",
             "abs_fluid_color_fields", "abs_gradient_landscapes", "abs_reactive_light_fields",
             "abs_flowing_ribbons", "abs_energy_waves", "abs_layered_shapes",
-            "abs_ambient_backgrounds", "abs_noise_displacement",
+            "abs_ambient_backgrounds", "abs_organic_wave_fields",
             "retro_eq_display", "retro_digital_waveform", "retro_matrix_field", "retro_neon_grid",
             "retro_digital_spectrum", "retro_vector_display", "retro_wireframe_grid",
             "retro_digital_pulse",
@@ -62,9 +62,12 @@ class AuralisVisualizationEngineTest {
             "spatial_stereo_field", "spatial_orbit", "spatial_lr_separation"
         )
         assertEquals(58, original58Ids.size)
-        for (legacyId in original58Ids) {
-            assertTrue("Original ID missing: $legacyId", VisualizationRegistry.isKnownId(legacyId))
-        }
+        assertEquals(58, original58Ids.distinct().size)
+        val registeredIds = all.map { it.id }.toSet()
+        val missingLegacy = original58Ids.filterNot { it in registeredIds }
+        assertTrue("Missing original visualization IDs: $missingLegacy", missingLegacy.isEmpty())
+        val expansionIds = registeredIds - original58Ids.toSet()
+        assertEquals("Expected 242 expansion visualizations alongside 58 legacy IDs", 242, expansionIds.size)
 
         // Permanent oscilloscopes remain strictly 2 in A_OSCILLOSCOPE
         assertEquals(2, VisualizationRegistry.byCategory(VisualizationCategory.A_OSCILLOSCOPE).size)
@@ -402,6 +405,88 @@ class AuralisVisualizationEngineTest {
         )
         assertEquals("frac_julia_orbit_bloom", shuffled)
         assertNotEquals("spec_classic_bars", shuffled)
+    }
+
+    @Test
+    fun smartNextHandlesExhaustionOutOfPoolRecentsEmptyPlaylistsAndInvalidQueues() {
+        val smallPlaylist = VisualizationPlaylist(
+            id = "small_pool",
+            name = "Small Pool",
+            visualizationIds = listOf("spec_classic_bars", "wave_neon", "part_explosion_field", "geom_layered_tunnels")
+        )
+
+        // 1. Out-of-pool and currentId entries in recentIds must not consume avoid-recent capacity
+        val (avoidedWithNoise, _) = VisualizationRegistry.resolveNextSmartVisualization(
+            currentId = "spec_classic_bars",
+            queueIds = emptyList(),
+            activePlaylist = smallPlaylist,
+            categoryFilter = null,
+            shuffle = true,
+            recentIds = listOf(
+                "spec_classic_bars",
+                "cosmic_black_hole_accretion",
+                "frac_mandelbrot_beat_zoom",
+                "wave_neon",
+                "part_explosion_field"
+            ),
+            avoidRecent = true,
+            random = Random(7)
+        )
+        assertEquals("geom_layered_tunnels", avoidedWithNoise)
+
+        // 2. When all non-current playlist entries are recent (newest-first), pick the least-recently-played item
+        val (leastRecentPick, _) = VisualizationRegistry.resolveNextSmartVisualization(
+            currentId = "spec_classic_bars",
+            queueIds = emptyList(),
+            activePlaylist = smallPlaylist,
+            categoryFilter = null,
+            shuffle = true,
+            recentIds = listOf("spec_classic_bars", "geom_layered_tunnels", "part_explosion_field", "wave_neon"),
+            avoidRecent = true,
+            random = Random(99)
+        )
+        assertEquals("wave_neon", leastRecentPick)
+
+        // 3. Invalid-only queue falls through cleanly to playlist and returns empty remaining queue
+        val (afterInvalidQueue, remainingAfterInvalid) = VisualizationRegistry.resolveNextSmartVisualization(
+            currentId = "spec_classic_bars",
+            queueIds = listOf("missing_1", "missing_2"),
+            activePlaylist = smallPlaylist,
+            categoryFilter = null,
+            shuffle = false,
+            recentIds = emptyList(),
+            avoidRecent = true
+        )
+        assertEquals("wave_neon", afterInvalidQueue)
+        assertTrue(remainingAfterInvalid.isEmpty())
+
+        // 4. Empty playlist falls back cleanly to categoryFilter or full non-oscilloscope library
+        val emptyPlaylist = VisualizationPlaylist(id = "empty_pl", name = "Empty", visualizationIds = emptyList())
+        val (catFallback, _) = VisualizationRegistry.resolveNextSmartVisualization(
+            currentId = "spec_classic_bars",
+            queueIds = emptyList(),
+            activePlaylist = emptyPlaylist,
+            categoryFilter = VisualizationMainCategory.FRACTALS,
+            shuffle = true,
+            recentIds = emptyList(),
+            avoidRecent = true,
+            random = Random(11)
+        )
+        assertTrue(
+            VisualizationRegistry.findDescriptor(catFallback)!!.belongsToMainCategory(VisualizationMainCategory.FRACTALS)
+        )
+
+        // 5. Sequential wrap-around returns to the start of the playlist when at the end
+        val (wrappedNext, _) = VisualizationRegistry.resolveNextSmartVisualization(
+            currentId = "geom_layered_tunnels",
+            queueIds = emptyList(),
+            activePlaylist = smallPlaylist,
+            categoryFilter = null,
+            shuffle = false,
+            recentIds = emptyList(),
+            avoidRecent = true
+        )
+        assertEquals("spec_classic_bars", wrappedNext)
     }
 
     @Test

@@ -343,13 +343,23 @@ object VisualizationRegistry {
             return pool[nextIdx].id to emptyList()
         }
 
-        val recentWindow = if (avoidRecent) {
-            recentIds.take((pool.size / 2).coerceIn(1, 12)).toSet() + currentId
+        val nonCurrent = pool.filter { it.id != currentId }.ifEmpty { pool }
+        val candidates = if (!avoidRecent || recentIds.isEmpty()) {
+            nonCurrent
         } else {
-            setOf(currentId)
-        }
-        val candidates = pool.filter { it.id !in recentWindow }.ifEmpty {
-            pool.filter { it.id != currentId }.ifEmpty { pool }
+            val poolIds = nonCurrent.mapTo(HashSet(nonCurrent.size)) { it.id }
+            var remaining = nonCurrent
+            var avoidedCount = 0
+            for (recentId in recentIds) {
+                if (recentId == currentId || recentId !in poolIds) continue
+                if (avoidedCount >= 24) break
+                val filtered = remaining.filter { it.id != recentId }
+                if (filtered.isEmpty()) break
+                remaining = filtered
+                avoidedCount++
+                if (remaining.distinctBy { it.id }.size <= 1) break
+            }
+            remaining
         }
         val picked = candidates[random.nextInt(candidates.size)].id
         return picked to emptyList()
