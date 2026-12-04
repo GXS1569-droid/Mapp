@@ -7,6 +7,7 @@ import com.auralis.audio.visualization.analysis.AuralisAudioAnalysisSnapshot
 import com.auralis.audio.visualization.gl.GlColorMath
 import com.auralis.audio.visualization.gl.GlRenderToolkit
 import com.auralis.audio.visualization.gl.GlShaderProgram
+import kotlin.math.roundToInt
 
 data class TouchState(
     val normalizedX: Float = 0.5f,
@@ -147,6 +148,27 @@ abstract class BaseAuralisVisualization(
 
     protected fun workloadParticleDensity(toolkit: GlRenderToolkit, config: VisualizationConfig): Float =
         (config.particleCount * toolkit.workloadScale).coerceIn(0.25f, 2.2f)
+
+    internal fun samplePaletteColor(
+        t: Float,
+        config: VisualizationConfig,
+        intensityScale: Float = 1f,
+        outRgb: FloatArray = rgbTmp
+    ) {
+        sampleColor(t, config, outRgb)
+        val gain = intensityScale.coerceIn(0f, 1.5f)
+        outRgb[0] = (outRgb[0] * gain).coerceIn(0f, 1f)
+        outRgb[1] = (outRgb[1] * gain).coerceIn(0f, 1f)
+        outRgb[2] = (outRgb[2] * gain).coerceIn(0f, 1f)
+    }
+
+    internal fun scaledParticleCount(
+        baseCount: Int,
+        toolkit: GlRenderToolkit,
+        config: VisualizationConfig,
+        minCount: Int = 8,
+        maxCount: Int = 420
+    ): Int = (baseCount * workloadParticleDensity(toolkit, config)).roundToInt().coerceIn(minCount, maxCount)
 
     protected fun focusedEnergy(audio: AuralisAudioAnalysisSnapshot, config: VisualizationConfig): Float {
         val f = config.frequencyFocus.coerceIn(0f, 1f)

@@ -12,7 +12,6 @@ import com.auralis.audio.domain.model.VisualizationSpecificParamDef
 import com.auralis.audio.domain.model.VisualizationThumbnailMotif
 import com.auralis.audio.domain.model.VisualizationThumbnailSpec
 import com.auralis.audio.visualization.engine.AuralisVisualization
-import com.auralis.audio.visualization.gl.GlColorMath
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -155,8 +154,8 @@ object GeoAndParticleExpansionVisualizations {
             lineWidthScale = 2.2f
         ) { viz, toolkit, audio, config, animTimeSec, rgb ->
             val geom = toolkit.geometry
-            val aspect = toolkit.viewportAspect
-            val shells = viz.customParam(config, "nested_shells", 2.0f).roundToInt().coerceIn(1, 3)
+            val aspect = toolkit.aspectRatio()
+            val shells = config.getExtraParameter("nested_shells", 2.0f).roundToInt().coerceIn(1, 3)
             val rotY = animTimeSec * (0.45f + config.rotation * 0.8f)
             val rotX = animTimeSec * 0.31f + audio.bass * 0.5f
             val cy = cos(rotY); val sy = sin(rotY)
@@ -168,8 +167,8 @@ object GeoAndParticleExpansionVisualizations {
                 val proj = Array(rawVerts.size) { FloatArray(3) }
                 for (i in rawVerts.indices) {
                     val v = rawVerts[i]
-                    val band = audio.bandAt(i * 2)
-                    val s = scaleBase * (1f + band * 0.28f * config.sensitivity)
+                    val band = audio.logBands[(i * 10).coerceIn(0, 127)] * config.sensitivity
+                    val s = scaleBase * (1f + band * 0.28f)
                     val x0 = v[0] * s; val y0 = v[1] * s; val z0 = v[2] * s
                     val x1 = x0 * cy - z0 * sy
                     val z1 = x0 * sy + z0 * cy
@@ -182,11 +181,11 @@ object GeoAndParticleExpansionVisualizations {
                 }
                 edges.forEachIndexed { idx, (a, b) ->
                     val pa = proj[a]; val pb = proj[b]
-                    GlColorMath.paletteRgb(config.palette, idx / 30f + shell * 0.2f + viz.colorPhase, config.intensity * (0.7f + audio.mid * 0.4f), rgb)
+                    viz.samplePaletteColor(idx / 30f + shell * 0.2f, config, config.intensity * (0.7f + audio.mid * 0.4f), rgb)
                     geom.addLine(pa[0], pa[1], pb[0], pb[1], rgb[0], rgb[1], rgb[2], 0.9f)
                 }
                 proj.forEachIndexed { idx, p ->
-                    GlColorMath.paletteRgb(config.palette, idx / 12f + viz.colorPhase + 0.3f, config.glow + 0.4f, rgb)
+                    viz.samplePaletteColor(idx / 12f + 0.3f, config, config.glow + 0.4f, rgb)
                     geom.addPoint(p[0], p[1], 7f + audio.beatPulse * 6f, rgb[0], rgb[1], rgb[2], 0.95f)
                 }
             }
@@ -198,7 +197,7 @@ object GeoAndParticleExpansionVisualizations {
             id = "geom_sacred_metatron",
             name = "Sacred Metatron Lattice",
             description = "Thirteen-node Fruit of Life sacred geometry connected by harmonic chord matrices.",
-            palette = AuralisColorPalette.SOLAR_GOLD,
+            palette = AuralisColorPalette.EMBER,
             motif = VisualizationThumbnailMotif.GEOMETRIC_RINGS,
             secondary = setOf(VisualizationMainCategory.KALEIDOSCOPE, VisualizationMainCategory.MATHEMATICAL),
             tags = listOf("metatron", "sacred", "fruit-of-life", "mandala")
@@ -206,7 +205,7 @@ object GeoAndParticleExpansionVisualizations {
         lineWidthScale = 1.6f
     ) { viz, toolkit, audio, config, animTimeSec, rgb ->
         val geom = toolkit.geometry
-        val aspect = toolkit.viewportAspect
+        val aspect = toolkit.aspectRatio()
         val scale = 0.24f * config.scale * (1f + audio.bass * 0.18f)
         val rot = animTimeSec * 0.18f * (0.3f + config.rotation)
         val nodes = ArrayList<Pair<Float, Float>>(13)
@@ -214,25 +213,30 @@ object GeoAndParticleExpansionVisualizations {
         for (ring in 1..2) {
             val r = scale * ring * (1f + (if (ring == 1) audio.mid else audio.treble) * 0.15f)
             for (k in 0 until 6) {
-                val a = rot + k * (PI.toFloat() / 3f) + (if (ring == 2) 0f else 0f)
+                val a = rot + k * (PI.toFloat() / 3f)
                 nodes.add((cos(a) * r) / max(aspect, 0.5f) to sin(a) * r)
             }
         }
         var lineIdx = 0
         for (i in nodes.indices) {
             for (j in i + 1 until nodes.size) {
-                val band = audio.bandAt(lineIdx % 32)
+                val band = audio.logBands[((lineIdx % 32) * 4).coerceIn(0, 127)] * config.sensitivity
                 if (band > 0.08f || (i == 0) || (j - i == 1)) {
-                    GlColorMath.paletteRgb(config.palette, lineIdx / 78f + viz.colorPhase, 0.55f + band * 0.7f, rgb)
+                    viz.samplePaletteColor(lineIdx / 78f, config, 0.55f + band * 0.7f, rgb)
                     geom.addLine(nodes[i].first, nodes[i].second, nodes[j].first, nodes[j].second, rgb[0], rgb[1], rgb[2], 0.35f + band * 0.55f)
                 }
                 lineIdx++
             }
         }
         nodes.forEachIndexed { idx, (nx, ny) ->
-            val r = scale * 0.48f * (1f + audio.bandAt(idx * 2) * 0.35f)
-            GlColorMath.paletteRgb(config.palette, idx / 13f + viz.colorPhase, config.glow + 0.3f, rgb)
-            geom.addRing(nx, ny, r / max(aspect, 0.5f), r, 0.01f, 28, rgb[0], rgb[1], rgb[2], 0.85f)
+            val r = scale * 0.48f * (1f + audio.logBands[(idx * 10).coerceIn(0, 127)] * 0.35f * config.sensitivity)
+            viz.samplePaletteColor(idx / 13f, config, config.glow + 0.3f, rgb)
+            val segs = 28
+            for (s in 0 until segs) {
+                val a0 = s * (2f * PI.toFloat() / segs)
+                val a1 = (s + 1) * (2f * PI.toFloat() / segs)
+                geom.addRingSegment(nx, ny, r, r + 0.01f, a0, a1, aspect, rgb[0], rgb[1], rgb[2], 0.85f)
+            }
         }
     }
 
@@ -252,22 +256,22 @@ object GeoAndParticleExpansionVisualizations {
                 vec2 p = (vUv - 0.5) * vec2(aspect, 1.0);
                 float r = length(p);
                 float a = atan(p.y, p.x + 1e-5) + uTime * 0.2;
-                float poly = cos(6.0 * a) * 0.08 * (1.0 + uAudio0.y);
+                float poly = cos(6.0 * a) * 0.08 * (1.0 + uAudio.y);
                 float ring = exp(-abs(r - 0.38 - poly) * 14.0);
-                vec3 col = paletteColor(fract(r * 1.4 + uColorPhase), 0.75 + uAudio0.x * 0.5);
-                fragColor = vec4(col * ring * uParams1.y, 1.0);
+                vec3 col = mix(uColBg, samplePalette(r * 1.4), ring * (0.75 + uAudio.x * 0.5));
+                fragColor = vec4(clamp(col * uParams0.w, 0.0, 1.0), uBlendAlpha);
             }
         """
     ) { viz, toolkit, audio, config, animTimeSec ->
         val geom = toolkit.geometry
-        val aspect = toolkit.viewportAspect
+        val aspect = toolkit.aspectRatio()
         val rgb = FloatArray(3)
         val count = (5 + config.density * 5f).roundToInt().coerceIn(4, 12)
         for (i in 0 until count) {
             val sides = 3 + (i % 4)
-            val rad = (0.12f + i * 0.065f) * config.scale * (1f + audio.bandAt(i * 2) * 0.25f)
+            val rad = (0.12f + i * 0.065f) * config.scale * (1f + audio.logBands[(i * 10).coerceIn(0, 127)] * 0.25f * config.sensitivity)
             val angle = animTimeSec * (if (i % 2 == 0) 0.5f else -0.4f) + i * 0.35f
-            GlColorMath.paletteRgb(config.palette, i / count.toFloat() + viz.colorPhase, config.glow + 0.3f, rgb)
+            viz.samplePaletteColor(i / count.toFloat(), config, config.glow + 0.3f, rgb)
             for (s in 0 until sides) {
                 val a0 = angle + s * (2f * PI.toFloat() / sides)
                 val a1 = angle + (s + 1) * (2f * PI.toFloat() / sides)
@@ -292,7 +296,7 @@ object GeoAndParticleExpansionVisualizations {
         lineWidthScale = 1.5f
     ) { viz, toolkit, audio, config, animTimeSec, rgb ->
         val geom = toolkit.geometry
-        val aspect = toolkit.viewportAspect
+        val aspect = toolkit.aspectRatio()
         val latBands = (6 + config.density * 4f).roundToInt().coerceIn(5, 11)
         val lonSegs = (10 + config.density * 8f).roundToInt().coerceIn(8, 20)
         val yaw = animTimeSec * (0.35f + config.rotation * 0.6f)
@@ -302,7 +306,7 @@ object GeoAndParticleExpansionVisualizations {
         fun project(lat: Int, lon: Int): Pair<Float, Float> {
             val phi = (lat.toFloat() / latBands) * PI.toFloat() - PI.toFloat() * 0.5f
             val theta = (lon.toFloat() / lonSegs) * 2f * PI.toFloat() + (if (lat % 2 == 1) PI.toFloat() / lonSegs else 0f)
-            val amp = 1f + audio.bandAt((lat * 3 + lon) % 32) * 0.24f * config.sensitivity
+            val amp = 1f + audio.logBands[(((lat * 3 + lon) % 32) * 4).coerceIn(0, 127)] * 0.24f * config.sensitivity
             val r = 0.58f * config.scale * amp
             val x0 = cos(phi) * cos(theta) * r
             val y0 = sin(phi) * r
@@ -320,7 +324,7 @@ object GeoAndParticleExpansionVisualizations {
                 val p00 = project(lat, lon)
                 val p01 = project(lat, (lon + 1) % lonSegs)
                 val p10 = project(lat + 1, lon)
-                GlColorMath.paletteRgb(config.palette, lat / latBands.toFloat() + viz.colorPhase, 0.7f + audio.mid * 0.3f, rgb)
+                viz.samplePaletteColor(lat / latBands.toFloat(), config, 0.7f + audio.mid * 0.3f, rgb)
                 geom.addLine(p00.first, p00.second, p01.first, p01.second, rgb[0], rgb[1], rgb[2], 0.72f)
                 geom.addLine(p00.first, p00.second, p10.first, p10.second, rgb[0], rgb[1], rgb[2], 0.62f)
                 if (lat > 0 && lat < latBands - 1) {
@@ -350,13 +354,13 @@ object GeoAndParticleExpansionVisualizations {
                 for (int i = 0; i < 5; i++) {
                     float a = float(i) * 1.256637 + uTime * 0.12 * uParams0.x;
                     vec2 dir = vec2(cos(a), sin(a));
-                    float w = dot(p, dir) * (1.2 + 0.4 * uParams0.z) + uTime * 0.35 + audioBand(float(i) * 0.2) * 1.6;
+                    float w = dot(p, dir) * (1.2 + 0.4 * uParams0.z) + uTime * 0.35 + sampleSpectrum(float(i) * 0.2) * 1.6 * uParams0.y;
                     sum += cos(w * 3.14159);
                     edge += smoothstep(0.92, 1.0, abs(cos(w * 1.5708)));
                 }
                 float val = clamp(abs(sum) * 0.28 + edge * 0.6, 0.0, 1.0);
-                vec3 col = paletteColor(fract(sum * 0.12 + uColorPhase), val * (0.9 + uAudio1.x * 0.6));
-                fragColor = vec4(col * uParams1.y, 1.0);
+                vec3 col = mix(uColBg, samplePalette(sum * 0.12), val * (0.9 + uPulse.x * 0.6));
+                fragColor = vec4(clamp(col * uParams0.w, 0.0, 1.0), uBlendAlpha);
             }
         """
     )
@@ -373,7 +377,7 @@ object GeoAndParticleExpansionVisualizations {
         lineWidthScale = 2.0f
     ) { viz, toolkit, audio, config, animTimeSec, rgb ->
         val geom = toolkit.geometry
-        val aspect = toolkit.viewportAspect
+        val aspect = toolkit.aspectRatio()
         val rotXW = animTimeSec * (0.4f + config.rotation * 0.6f)
         val rotYZ = animTimeSec * 0.31f + audio.bass * 0.3f
         val rotXY = animTimeSec * 0.21f
@@ -406,12 +410,12 @@ object GeoAndParticleExpansionVisualizations {
             for (bit in 0 until 4) {
                 val j = i xor (1 shl bit)
                 if (i < j) {
-                    GlColorMath.paletteRgb(config.palette, edgeIdx / 32f + viz.colorPhase, 0.65f + wDepths[i] * 0.45f + audio.beatPulse * 0.35f, rgb)
+                    viz.samplePaletteColor(edgeIdx / 32f, config, 0.65f + wDepths[i] * 0.45f + audio.beatPulse * 0.35f, rgb)
                     geom.addLine(projected[i][0], projected[i][1], projected[j][0], projected[j][1], rgb[0], rgb[1], rgb[2], 0.85f)
                     edgeIdx++
                 }
             }
-            GlColorMath.paletteRgb(config.palette, wDepths[i] + viz.colorPhase, config.glow + 0.4f, rgb)
+            viz.samplePaletteColor(wDepths[i], config, config.glow + 0.4f, rgb)
             geom.addPoint(projected[i][0], projected[i][1], 6f + audio.beatPulse * 5f, rgb[0], rgb[1], rgb[2], 0.9f)
         }
     }
@@ -422,7 +426,7 @@ object GeoAndParticleExpansionVisualizations {
             name = "Star Rosette Tessellation",
             description = "Intricate multi-pointed radial star rosettes interlocking harmoniously across beats.",
             tech = VisualizationRenderTech.OPENGL_ES_SHADER_FIELD,
-            palette = AuralisColorPalette.SOLAR_GOLD,
+            palette = AuralisColorPalette.EMBER,
             motif = VisualizationThumbnailMotif.GEOMETRIC_KALEIDOSCOPE,
             secondary = setOf(VisualizationMainCategory.KALEIDOSCOPE, VisualizationMainCategory.ARCHITECTURE),
             tags = listOf("rosette", "tessellation", "star", "geometric")
@@ -434,12 +438,12 @@ object GeoAndParticleExpansionVisualizations {
                 vec2 cell = fract(p) - 0.5;
                 float r = length(cell);
                 float a = atan(cell.y, cell.x + 1e-5) + uTime * 0.25 * uParams0.x;
-                float star = abs(cos(a * 4.0)) * 0.16 + 0.24 + uAudio0.y * 0.08;
+                float star = abs(cos(a * 4.0)) * 0.16 + 0.24 + uAudio.y * 0.08;
                 float d1 = exp(-abs(r - star) * 26.0);
                 float d2 = exp(-abs(r - (0.44 - star * 0.45)) * 22.0);
                 float glow = clamp(d1 + d2 * 0.85, 0.0, 1.0);
-                vec3 col = paletteColor(fract(length(floor(p)) * 0.2 + r + uColorPhase), glow * (0.9 + uAudio1.x * 0.5));
-                fragColor = vec4(col * uParams1.y, 1.0);
+                vec3 col = mix(uColBg, samplePalette(length(floor(p)) * 0.2 + r), glow * (0.9 + uPulse.x * 0.5));
+                fragColor = vec4(clamp(col * uParams0.w, 0.0, 1.0), uBlendAlpha);
             }
         """
     )
@@ -470,12 +474,12 @@ object GeoAndParticleExpansionVisualizations {
                 vec2 id = uv - gv;
                 float hd = hexDist(gv);
                 float distC = length(id) * 0.12;
-                float band = audioBand(clamp(distC, 0.0, 1.0));
+                float band = sampleSpectrum(clamp(distC, 0.0, 1.0)) * uParams0.y;
                 float pulse = 0.5 + 0.5 * sin(length(id) * 1.4 - uTime * 3.5 * uParams0.x);
                 float cell = smoothstep(0.47, 0.36, hd) * (0.25 + band * 1.1 + pulse * 0.3);
-                float border = smoothstep(0.42, 0.48, hd) * (0.4 + uAudio1.x * 0.7);
-                vec3 col = paletteColor(fract(distC + uColorPhase), cell + border * 0.6);
-                fragColor = vec4(col * uParams1.y, 1.0);
+                float border = smoothstep(0.42, 0.48, hd) * (0.4 + uPulse.x * 0.7);
+                vec3 col = mix(uColBg, samplePalette(distC), cell + border * 0.6);
+                fragColor = vec4(clamp(col * uParams0.w, 0.0, 1.0), uBlendAlpha);
             }
         """
     )
@@ -492,7 +496,7 @@ object GeoAndParticleExpansionVisualizations {
         lineWidthScale = 1.6f
     ) { viz, toolkit, audio, config, animTimeSec, rgb ->
         val geom = toolkit.geometry
-        val aspect = toolkit.viewportAspect
+        val aspect = toolkit.aspectRatio()
         val uSteps = (36 + config.density * 28f).roundToInt().coerceIn(28, 72)
         val vSteps = 5
         val yaw = animTimeSec * (0.4f + config.rotation * 0.6f)
@@ -501,7 +505,7 @@ object GeoAndParticleExpansionVisualizations {
 
         fun pt(uIdx: Int, vIdx: Int): Pair<Float, Float> {
             val u = (uIdx.toFloat() / uSteps) * 2f * PI.toFloat()
-            val v = ((vIdx.toFloat() / (vSteps - 1)) - 0.5f) * 0.44f * (1f + audio.bandAt(uIdx % 32) * 0.6f)
+            val v = ((vIdx.toFloat() / (vSteps - 1)) - 0.5f) * 0.44f * (1f + audio.logBands[((uIdx % 32) * 4).coerceIn(0, 127)] * 0.6f * config.sensitivity)
             val rad = 0.56f * config.scale
             val halfU = u * 0.5f
             val x0 = (rad + v * cos(halfU)) * cos(u)
@@ -516,7 +520,7 @@ object GeoAndParticleExpansionVisualizations {
         }
 
         for (i in 0 until uSteps) {
-            GlColorMath.paletteRgb(config.palette, i / uSteps.toFloat() + viz.colorPhase, 0.7f + audio.mid * 0.35f, rgb)
+            viz.samplePaletteColor(i / uSteps.toFloat(), config, 0.7f + audio.mid * 0.35f, rgb)
             for (v in 0 until vSteps) {
                 val p0 = pt(i, v)
                 val p1 = pt((i + 1) % uSteps, if (i + 1 == uSteps) (vSteps - 1 - v) else v)
@@ -552,7 +556,7 @@ object GeoAndParticleExpansionVisualizations {
                     for (int i = -1; i <= 1; i++) {
                         vec2 g = vec2(float(i), float(j));
                         vec2 o = vec2(hash21(n + g), hash21(n + g + 17.3));
-                        o = 0.5 + 0.42 * sin(uTime * 0.8 * uParams0.x + 6.2831 * o + uAudio0.x * 1.5);
+                        o = 0.5 + 0.42 * sin(uTime * 0.8 * uParams0.x + 6.2831 * o + uAudio.x * 1.5);
                         vec2 r = g + o - f;
                         float d = dot(r, r);
                         if (d < md) {
@@ -566,9 +570,9 @@ object GeoAndParticleExpansionVisualizations {
                 }
                 float edge = exp(-abs(sqrt(md2) - sqrt(md)) * 18.0);
                 float tone = hash21(cid);
-                float band = audioBand(tone);
-                vec3 col = paletteColor(fract(tone + uColorPhase), 0.25 + band * 0.85 + edge * (0.6 + uAudio1.x * 0.6));
-                fragColor = vec4(col * uParams1.y, 1.0);
+                float band = sampleSpectrum(tone) * uParams0.y;
+                vec3 col = mix(uColBg, samplePalette(tone), 0.25 + band * 0.85 + edge * (0.6 + uPulse.x * 0.6));
+                fragColor = vec4(clamp(col * uParams0.w, 0.0, 1.0), uBlendAlpha);
             }
         """
     )
@@ -586,15 +590,15 @@ object GeoAndParticleExpansionVisualizations {
         lineWidthScale = 1.25f
     ) { viz, toolkit, audio, config, animTimeSec, rgb ->
         val geom = toolkit.geometry
-        val aspect = toolkit.viewportAspect
+        val aspect = toolkit.aspectRatio()
         val n = (48 + config.density * 48f).roundToInt().coerceIn(36, 120)
         val mult = 2f + sin(animTimeSec * 0.2f * config.speed) * 1.5f + audio.bass * 1.2f
         val r = 0.72f * config.scale
         for (i in 0 until n) {
             val a0 = (i.toFloat() / n) * 2f * PI.toFloat() + animTimeSec * 0.1f * config.rotation
             val a1 = ((i * mult) / n) * 2f * PI.toFloat() + animTimeSec * 0.1f * config.rotation
-            val band = audio.bandAt(i % 32)
-            GlColorMath.paletteRgb(config.palette, i / n.toFloat() + viz.colorPhase, 0.45f + band * 0.8f, rgb)
+            val band = audio.logBands[((i % 32) * 4).coerceIn(0, 127)] * config.sensitivity
+            viz.samplePaletteColor(i / n.toFloat(), config, 0.45f + band * 0.8f, rgb)
             geom.addLine(
                 cos(a0) * r / max(aspect, 0.5f), sin(a0) * r,
                 cos(a1) * r / max(aspect, 0.5f), sin(a1) * r,
@@ -608,7 +612,7 @@ object GeoAndParticleExpansionVisualizations {
             id = "geom_origami_fold_planes",
             name = "Origami Fold Planes",
             description = "Faceted triangular origami planes folding smoothly along beat-reactive hinge axes.",
-            palette = AuralisColorPalette.SUNSET,
+            palette = AuralisColorPalette.EMBER,
             secondary = setOf(VisualizationMainCategory.ABSTRACT_ART, VisualizationMainCategory.ARCHITECTURE),
             tags = listOf("origami", "planes", "facets", "fold")
         ),
@@ -616,14 +620,14 @@ object GeoAndParticleExpansionVisualizations {
         lineWidthScale = 1.4f
     ) { viz, toolkit, audio, config, animTimeSec, rgb ->
         val geom = toolkit.geometry
-        val aspect = toolkit.viewportAspect
+        val aspect = toolkit.aspectRatio()
         val cols = 6; val rows = 5
         val pts = Array(cols + 1) { FloatArray((rows + 1) * 2) }
         for (x in 0..cols) {
             for (y in 0..rows) {
                 val nx = (x.toFloat() / cols - 0.5f) * 1.55f * config.scale
                 val ny = (y.toFloat() / rows - 0.5f) * 1.45f * config.scale
-                val band = audio.bandAt((x * 5 + y * 3) % 32)
+                val band = audio.logBands[(((x * 5 + y * 3) % 32) * 4).coerceIn(0, 127)] * config.sensitivity
                 val dz = sin(animTimeSec * 1.6f * config.speed + x * 0.9f + y * 1.1f) * (0.08f + band * 0.2f)
                 pts[x][y * 2] = (nx + dz * 0.4f) / max(aspect, 0.5f)
                 pts[x][y * 2 + 1] = ny + dz
@@ -635,11 +639,11 @@ object GeoAndParticleExpansionVisualizations {
                 val x10 = pts[x + 1][y * 2]; val y10 = pts[x + 1][y * 2 + 1]
                 val x01 = pts[x][(y + 1) * 2]; val y01 = pts[x][(y + 1) * 2 + 1]
                 val x11 = pts[x + 1][(y + 1) * 2]; val y11 = pts[x + 1][(y + 1) * 2 + 1]
-                val b = audio.bandAt((x + y * 2) % 32)
-                GlColorMath.paletteRgb(config.palette, (x + y) / 11f + viz.colorPhase, 0.45f + b * 0.8f, rgb)
-                geom.addTriangle(x00, y00, x10, y10, x11, y11, rgb[0], rgb[1], rgb[2], 0.55f)
-                GlColorMath.paletteRgb(config.palette, (x + y + 0.5f) / 11f + viz.colorPhase, 0.35f + b * 0.7f, rgb)
-                geom.addTriangle(x00, y00, x11, y11, x01, y01, rgb[0], rgb[1], rgb[2], 0.55f)
+                val b = audio.logBands[(((x + y * 2) % 32) * 4).coerceIn(0, 127)] * config.sensitivity
+                viz.samplePaletteColor((x + y) / 11f, config, 0.45f + b * 0.8f, rgb)
+                geom.addTriangle(x00, y00, rgb[0], rgb[1], rgb[2], 0.55f, x10, y10, rgb[0], rgb[1], rgb[2], 0.55f, x11, y11, rgb[0], rgb[1], rgb[2], 0.55f)
+                viz.samplePaletteColor((x + y + 0.5f) / 11f, config, 0.35f + b * 0.7f, rgb)
+                geom.addTriangle(x00, y00, rgb[0], rgb[1], rgb[2], 0.55f, x11, y11, rgb[0], rgb[1], rgb[2], 0.55f, x01, y01, rgb[0], rgb[1], rgb[2], 0.55f)
                 geom.addLine(x00, y00, x11, y11, 1f, 1f, 1f, 0.25f + b * 0.3f)
             }
         }
@@ -659,19 +663,19 @@ object GeoAndParticleExpansionVisualizations {
         lineWidthScale = 1.6f
     ) { viz, toolkit, audio, config, animTimeSec, rgb ->
         val geom = toolkit.geometry
-        val count = viz.workloadParticleDensity(140, 1.0f, config)
-        val aspect = toolkit.viewportAspect
+        val count = viz.scaledParticleCount(140, toolkit, config)
+        val aspect = toolkit.aspectRatio()
         val t = animTimeSec * (0.7f + config.speed * 0.5f)
         for (i in 0 until count) {
             val seed = i * 0.6180339f
-            val band = audio.bandAt(i % 32)
+            val band = audio.logBands[((i % 32) * 4).coerceIn(0, 127)] * config.sensitivity
             val ang = t * (0.8f + (i % 5) * 0.14f) + seed * 12f
             val rx = sin(ang * 0.7f + cos(t * 0.4f + seed * 3f)) * (0.65f + band * 0.25f) * config.scale
             val ry = cos(ang * 0.9f + sin(t * 0.5f + seed * 5f)) * (0.55f + audio.mid * 0.25f) * config.scale
             val px = rx / max(aspect, 0.5f)
             val dx = cos(ang) * 0.045f * (1f + audio.beatPulse)
             val dy = -sin(ang) * 0.045f * (1f + audio.beatPulse)
-            GlColorMath.paletteRgb(config.palette, i / count.toFloat() + viz.colorPhase, 0.65f + band * 0.6f, rgb)
+            viz.samplePaletteColor(i / count.toFloat(), config, 0.65f + band * 0.6f, rgb)
             geom.addPoint(px, ry, 5f + band * 7f, rgb[0], rgb[1], rgb[2], 0.92f)
             geom.addLine(px, ry, px - dx / max(aspect, 0.5f), ry - dy, rgb[0], rgb[1], rgb[2], 0.55f)
         }
@@ -689,8 +693,8 @@ object GeoAndParticleExpansionVisualizations {
         lineWidthScale = 1.4f
     ) { viz, toolkit, audio, config, animTimeSec, rgb ->
         val geom = toolkit.geometry
-        val aspect = toolkit.viewportAspect
-        val count = viz.workloadParticleDensity(160, 1.0f, config)
+        val aspect = toolkit.aspectRatio()
+        val count = viz.scaledParticleCount(160, toolkit, config)
         val poleSep = 0.42f * config.scale
         for (i in 0 until count) {
             val lineId = i % 10
@@ -700,14 +704,14 @@ object GeoAndParticleExpansionVisualizations {
             val sinU = sin(u)
             val rad = r0 * sinU * sinU
             val x = (rad * cos(u) + (if (cos(u) >= 0f) 0.02f else -0.02f))
-            val y = sign * rad * sinU * (1f + audio.bandAt(lineId * 3) * 0.35f)
+            val y = sign * rad * sinU * (1f + audio.logBands[(lineId * 12).coerceIn(0, 127)] * 0.35f * config.sensitivity)
             val px = (x * 1.15f + (lineId - 4.5f) * 0.005f) / max(aspect, 0.5f)
-            GlColorMath.paletteRgb(config.palette, lineId / 10f + viz.colorPhase, 0.6f + audio.mid * 0.5f, rgb)
+            viz.samplePaletteColor(lineId / 10f, config, 0.6f + audio.mid * 0.5f, rgb)
             geom.addPoint(px, y, 4.5f + audio.beatPulse * 5f, rgb[0], rgb[1], rgb[2], 0.9f)
         }
-        GlColorMath.paletteRgb(config.palette, viz.colorPhase, config.glow + 0.5f, rgb)
-        geom.addPoint(-poleSep / max(aspect, 0.5f), 0f, 16f + audio.leftLevel * 12f, rgb[0], rgb[1], rgb[2], 0.95f)
-        geom.addPoint(poleSep / max(aspect, 0.5f), 0f, 16f + audio.rightLevel * 12f, rgb[0], rgb[1], rgb[2], 0.95f)
+        viz.samplePaletteColor(0f, config, config.glow + 0.5f, rgb)
+        geom.addPoint(-poleSep / max(aspect, 0.5f), 0f, 16f + audio.rmsLeft * 12f, rgb[0], rgb[1], rgb[2], 0.95f)
+        geom.addPoint(poleSep / max(aspect, 0.5f), 0f, 16f + audio.rmsRight * 12f, rgb[0], rgb[1], rgb[2], 0.95f)
     }
 
     private fun partAuroraSnowfall() = geomEntry(
@@ -721,15 +725,15 @@ object GeoAndParticleExpansionVisualizations {
         )
     ) { viz, toolkit, audio, config, animTimeSec, rgb ->
         val geom = toolkit.geometry
-        val count = viz.workloadParticleDensity(180, 1.0f, config)
+        val count = viz.scaledParticleCount(180, toolkit, config)
         for (i in 0 until count) {
             val h1 = ((i * 37 % 100) / 100f)
             val h2 = ((i * 73 % 100) / 100f)
             val speed = 0.14f + h1 * 0.25f + audio.treble * 0.22f
             val y = (((h2 + animTimeSec * speed * config.speed) % 1f) * 2.1f) - 1.05f
             val x = (h1 * 2f - 1f) + sin(animTimeSec * 1.4f + i) * (0.06f + audio.mid * 0.08f)
-            val band = audio.bandAt(i % 32)
-            GlColorMath.paletteRgb(config.palette, h1 + viz.colorPhase, 0.5f + band * 0.8f, rgb)
+            val band = audio.logBands[((i % 32) * 4).coerceIn(0, 127)] * config.sensitivity
+            viz.samplePaletteColor(h1, config, 0.5f + band * 0.8f, rgb)
             geom.addPoint(x, y, 3.5f + band * 10f + audio.beatPulse * 4f, rgb[0], rgb[1], rgb[2], 0.88f)
         }
     }
@@ -747,8 +751,8 @@ object GeoAndParticleExpansionVisualizations {
         lineWidthScale = 1.3f
     ) { viz, toolkit, audio, config, animTimeSec, rgb ->
         val geom = toolkit.geometry
-        val aspect = toolkit.viewportAspect
-        val steps = viz.workloadParticleDensity(220, 1.0f, config)
+        val aspect = toolkit.aspectRatio()
+        val steps = viz.scaledParticleCount(220, toolkit, config)
         var x = 0.1f + sin(animTimeSec * 0.4f) * 0.05f
         var y = 0.0f
         var z = 25.0f
@@ -766,8 +770,8 @@ object GeoAndParticleExpansionVisualizations {
             x += dx * dt; y += dy * dt; z += dz * dt
             val sx = (x * cr - (z - 25f) * sr) * 0.032f * config.scale / max(aspect, 0.5f)
             val sy = (y * 0.028f + (z - 25f) * 0.012f) * config.scale
-            val band = audio.bandAt(i % 32)
-            GlColorMath.paletteRgb(config.palette, i / steps.toFloat() + viz.colorPhase, 0.65f + band * 0.55f, rgb)
+            val band = audio.logBands[((i % 32) * 4).coerceIn(0, 127)] * config.sensitivity
+            viz.samplePaletteColor(i / steps.toFloat(), config, 0.65f + band * 0.55f, rgb)
             geom.addPoint(sx, sy, 3.8f + band * 6f, rgb[0], rgb[1], rgb[2], 0.9f)
             if (i > 0) geom.addLine(prevX, prevY, sx, sy, rgb[0], rgb[1], rgb[2], 0.45f)
             prevX = sx; prevY = sy
@@ -779,14 +783,14 @@ object GeoAndParticleExpansionVisualizations {
             id = "part_shockwave_fountain",
             name = "Beat Fountain Cascade",
             description = "Parabolic particle jets arcing upward from the bass floor and cascading cleanly downward.",
-            palette = AuralisColorPalette.SOLAR_GOLD,
+            palette = AuralisColorPalette.EMBER,
             motif = VisualizationThumbnailMotif.PARTICLE_BURST,
             secondary = setOf(VisualizationMainCategory.LIGHT_ENERGY),
             tags = listOf("fountain", "jets", "gravity", "cascade")
         )
     ) { viz, toolkit, audio, config, animTimeSec, rgb ->
         val geom = toolkit.geometry
-        val count = viz.workloadParticleDensity(180, 1.0f, config)
+        val count = viz.scaledParticleCount(180, toolkit, config)
         val gravity = 1.65f
         for (i in 0 until count) {
             val phase = ((animTimeSec * (0.65f + config.speed * 0.35f) + (i * 0.037f)) % 1.35f)
@@ -797,8 +801,8 @@ object GeoAndParticleExpansionVisualizations {
             val vy = cos(angle) * v0
             val px = vx * phase
             val py = -0.88f + vy * phase - 0.5f * gravity * phase * phase
-            val band = audio.bandAt(i % 32)
-            GlColorMath.paletteRgb(config.palette, norm + viz.colorPhase, (1f - norm * 0.5f) * (0.8f + band * 0.6f), rgb)
+            val band = audio.logBands[((i % 32) * 4).coerceIn(0, 127)] * config.sensitivity
+            viz.samplePaletteColor(norm, config, (1f - norm * 0.5f) * (0.8f + band * 0.6f), rgb)
             geom.addPoint(px, py, (1f - norm * 0.4f) * (5f + band * 7f), rgb[0], rgb[1], rgb[2], 1f - norm * 0.7f)
         }
     }
@@ -808,14 +812,14 @@ object GeoAndParticleExpansionVisualizations {
             id = "part_acoustic_chladni_sand",
             name = "Chladni Nodal Sand",
             description = "Luminous particles migrating into resonant acoustic Chladni nodal patterns.",
-            palette = AuralisColorPalette.SOLAR_GOLD,
+            palette = AuralisColorPalette.EMBER,
             secondary = setOf(VisualizationMainCategory.MATHEMATICAL, VisualizationMainCategory.MINIMAL_CLEAN),
             tags = listOf("chladni", "cymatics", "nodes", "sand")
         )
     ) { viz, toolkit, audio, config, animTimeSec, rgb ->
         val geom = toolkit.geometry
-        val aspect = toolkit.viewportAspect
-        val count = viz.workloadParticleDensity(240, 1.0f, config)
+        val aspect = toolkit.aspectRatio()
+        val count = viz.scaledParticleCount(240, toolkit, config)
         val n = 2f + (audio.bass * 4f).roundToInt().toFloat()
         val m = 3f + (audio.mid * 4f).roundToInt().toFloat()
         for (i in 0 until count) {
@@ -826,7 +830,7 @@ object GeoAndParticleExpansionVisualizations {
             val px = (u * 0.85f * config.scale + sin(animTimeSec * 4f + i) * jitter) / max(aspect, 0.5f)
             val py = v * 0.85f * config.scale + cos(animTimeSec * 3.5f + i) * jitter
             val nodeGlow = (1f - min(1f, abs(chladni) * 1.4f))
-            GlColorMath.paletteRgb(config.palette, nodeGlow + viz.colorPhase, 0.45f + nodeGlow * 0.85f, rgb)
+            viz.samplePaletteColor(nodeGlow, config, 0.45f + nodeGlow * 0.85f, rgb)
             geom.addPoint(px, py, 3.5f + nodeGlow * 6f, rgb[0], rgb[1], rgb[2], 0.35f + nodeGlow * 0.65f)
         }
     }
@@ -843,16 +847,16 @@ object GeoAndParticleExpansionVisualizations {
         lineWidthScale = 1.5f
     ) { viz, toolkit, audio, config, animTimeSec, rgb ->
         val geom = toolkit.geometry
-        val aspect = toolkit.viewportAspect
+        val aspect = toolkit.aspectRatio()
         val n = 36
         val xs = FloatArray(n)
         val ys = FloatArray(n)
         for (i in 0 until n) {
             val a = i * 0.42f + animTimeSec * (0.4f + (i % 3) * 0.15f) * config.speed
-            val r = (0.25f + (i % 6) * 0.11f + audio.bandAt(i % 32) * 0.14f) * config.scale
+            val r = (0.25f + (i % 6) * 0.11f + audio.logBands[((i % 32) * 4).coerceIn(0, 127)] * 0.14f * config.sensitivity) * config.scale
             xs[i] = cos(a) * r / max(aspect, 0.5f)
             ys[i] = sin(a * 1.15f + i) * r
-            GlColorMath.paletteRgb(config.palette, i / n.toFloat() + viz.colorPhase, 0.7f + audio.beatPulse * 0.5f, rgb)
+            viz.samplePaletteColor(i / n.toFloat(), config, 0.7f + audio.beatPulse * 0.5f, rgb)
             geom.addPoint(xs[i], ys[i], 5.5f + audio.beatPulse * 5f, rgb[0], rgb[1], rgb[2], 0.95f)
         }
         val thresh = 0.36f + audio.mid * 0.22f
@@ -862,7 +866,7 @@ object GeoAndParticleExpansionVisualizations {
                 val d = sqrt(dx * dx + dy * dy)
                 if (d < thresh) {
                     val alpha = (1f - d / thresh) * (0.45f + audio.beatPulse * 0.5f)
-                    GlColorMath.paletteRgb(config.palette, (i + j) / 72f + viz.colorPhase, 0.85f, rgb)
+                    viz.samplePaletteColor((i + j) / 72f, config, 0.85f, rgb)
                     geom.addLine(xs[i], ys[i], xs[j], ys[j], rgb[0], rgb[1], rgb[2], alpha)
                 }
             }
@@ -887,21 +891,21 @@ object GeoAndParticleExpansionVisualizations {
                 float r = length(p);
                 float a = atan(p.y, p.x + 1e-5);
                 float lobe = abs(cos(a * 2.0 + uTime * 0.4)) * 0.22 + 0.14;
-                float cloud = exp(-abs(r - lobe) * 9.0) * (0.6 + uAudio0.x * 0.8);
-                vec3 col = paletteColor(fract(r * 1.5 + uColorPhase), cloud);
-                fragColor = vec4(col * uParams1.y, 1.0);
+                float cloud = exp(-abs(r - lobe) * 9.0) * (0.6 + uAudio.x * 0.8);
+                vec3 col = mix(uColBg, samplePalette(r * 1.5), cloud);
+                fragColor = vec4(clamp(col * uParams0.w, 0.0, 1.0), uBlendAlpha);
             }
         """
     ) { viz, toolkit, audio, config, animTimeSec ->
         val geom = toolkit.geometry
-        val aspect = toolkit.viewportAspect
+        val aspect = toolkit.aspectRatio()
         val rgb = FloatArray(3)
-        val count = viz.workloadParticleDensity(160, 1.0f, config)
+        val count = viz.scaledParticleCount(160, toolkit, config)
         for (i in 0 until count) {
             val shell = 1 + (i % 3)
             val a = animTimeSec * (0.8f / shell) * config.speed + i * 0.39f
-            val r = (shell * 0.21f + sin(a * 2f) * 0.08f) * config.scale * (1f + audio.bandAt(i % 32) * 0.2f)
-            GlColorMath.paletteRgb(config.palette, shell / 3f + viz.colorPhase, 0.7f + audio.treble * 0.5f, rgb)
+            val r = (shell * 0.21f + sin(a * 2f) * 0.08f) * config.scale * (1f + audio.logBands[((i % 32) * 4).coerceIn(0, 127)] * 0.2f * config.sensitivity)
+            viz.samplePaletteColor(shell / 3f, config, 0.7f + audio.treble * 0.5f, rgb)
             geom.addPoint(cos(a) * r / max(aspect, 0.5f), sin(a) * r, 4f + audio.beatPulse * 4f, rgb[0], rgb[1], rgb[2], 0.88f)
         }
     }
@@ -920,15 +924,15 @@ object GeoAndParticleExpansionVisualizations {
         lineWidthScale = 2.0f
     ) { viz, toolkit, audio, config, animTimeSec, rgb ->
         val geom = toolkit.geometry
-        val aspect = toolkit.viewportAspect
+        val aspect = toolkit.aspectRatio()
         val comets = (16 + config.particleCount * 16f).roundToInt().coerceIn(12, 42)
         for (i in 0 until comets) {
-            val band = audio.bandAt(i % 32)
+            val band = audio.logBands[((i % 32) * 4).coerceIn(0, 127)] * config.sensitivity
             val baseA = animTimeSec * (1.2f + (i % 4) * 0.25f) * config.speed + i * 0.62f
             val r = (0.14f + (i / comets.toFloat()) * 0.68f) * config.scale * (1f + band * 0.2f)
             val x0 = cos(baseA) * r / max(aspect, 0.5f); val y0 = sin(baseA) * r
             val x1 = cos(baseA - 0.18f) * (r * 0.95f) / max(aspect, 0.5f); val y1 = sin(baseA - 0.18f) * (r * 0.95f)
-            GlColorMath.paletteRgb(config.palette, i / comets.toFloat() + viz.colorPhase, 0.7f + band * 0.6f, rgb)
+            viz.samplePaletteColor(i / comets.toFloat(), config, 0.7f + band * 0.6f, rgb)
             geom.addPoint(x0, y0, 6f + band * 7f, rgb[0], rgb[1], rgb[2], 0.95f)
             geom.addLine(x0, y0, x1, y1, rgb[0], rgb[1], rgb[2], 0.7f)
         }
@@ -946,19 +950,30 @@ object GeoAndParticleExpansionVisualizations {
         lineWidthScale = 1.4f
     ) { viz, toolkit, audio, config, animTimeSec, rgb ->
         val geom = toolkit.geometry
+        val aspect = toolkit.aspectRatio()
         val drops = (10 + config.particleCount * 10f).roundToInt().coerceIn(8, 24)
         for (i in 0 until drops) {
             val cycle = (animTimeSec * (0.7f + (i % 5) * 0.12f) * config.speed + i * 0.37f) % 1.4f
             val x = (((i * 53 % 100) / 100f) * 1.7f - 0.85f)
             val impactY = -0.35f + ((i * 19 % 100) / 100f) * 0.55f
-            GlColorMath.paletteRgb(config.palette, i / drops.toFloat() + viz.colorPhase, 0.7f + audio.treble * 0.5f, rgb)
+            viz.samplePaletteColor(i / drops.toFloat(), config, 0.7f + audio.treble * 0.5f, rgb)
             if (cycle < 0.5f) {
                 val dropY = 0.95f - (cycle / 0.5f) * (0.95f - impactY)
                 geom.addLine(x, dropY, x, dropY + 0.08f, rgb[0], rgb[1], rgb[2], 0.85f)
             } else {
                 val r = (cycle - 0.5f) * (0.28f + audio.bass * 0.18f) * config.scale
                 val alpha = 1f - (cycle - 0.5f) / 0.9f
-                geom.addRing(x, impactY, r, r * 0.35f, 0.01f, 24, rgb[0], rgb[1], rgb[2], alpha)
+                val segs = 24
+                val safeAspect = max(aspect, 0.5f)
+                for (s in 0 until segs) {
+                    val a0 = s * (2f * PI.toFloat() / segs)
+                    val a1 = (s + 1) * (2f * PI.toFloat() / segs)
+                    geom.addCapsuleSegment(
+                        x + cos(a0) * r / safeAspect, impactY + sin(a0) * r * 0.35f,
+                        x + cos(a1) * r / safeAspect, impactY + sin(a1) * r * 0.35f,
+                        0.0045f, safeAspect, rgb[0], rgb[1], rgb[2], alpha
+                    )
+                }
                 geom.addPoint(x, impactY + sin((cycle - 0.5f) * PI.toFloat()) * 0.2f, 4.5f, rgb[0], rgb[1], rgb[2], alpha)
             }
         }
@@ -975,16 +990,16 @@ object GeoAndParticleExpansionVisualizations {
         )
     ) { viz, toolkit, audio, config, animTimeSec, rgb ->
         val geom = toolkit.geometry
-        val count = viz.workloadParticleDensity(200, 1.0f, config)
+        val count = viz.scaledParticleCount(200, toolkit, config)
         for (i in 0 until count) {
             val bandIdx = i % 32
             val bandNorm = bandIdx / 31f
-            val band = audio.bandAt(bandIdx)
+            val band = audio.logBands[(bandIdx * 4).coerceIn(0, 127)] * config.sensitivity
             val t = ((animTimeSec * (0.4f + band * 0.35f) * config.speed + (i * 0.023f)) % 1f)
             val px = -0.95f + t * 1.9f
             val spread = (bandNorm - 0.5f) * 1.25f * (0.2f + t) * config.scale
             val py = spread + sin(animTimeSec * 2f + i) * 0.02f
-            GlColorMath.paletteRgb(config.palette, bandNorm + viz.colorPhase, 0.55f + band * 0.85f, rgb)
+            viz.samplePaletteColor(bandNorm, config, 0.55f + band * 0.85f, rgb)
             geom.addPoint(px, py, 3.8f + band * 8f, rgb[0], rgb[1], rgb[2], (1f - t * 0.4f) * (0.4f + band * 0.6f))
         }
     }
@@ -1002,15 +1017,15 @@ object GeoAndParticleExpansionVisualizations {
         trailScale = 0.88f
     ) { viz, toolkit, audio, config, animTimeSec, rgb ->
         val geom = toolkit.geometry
-        val aspect = toolkit.viewportAspect
-        val count = viz.workloadParticleDensity(170, 1.0f, config)
+        val aspect = toolkit.aspectRatio()
+        val count = viz.scaledParticleCount(170, toolkit, config)
         val aScale = 0.68f * config.scale * (1f + audio.bass * 0.16f)
         for (i in 0 until count) {
             val t = animTimeSec * (0.85f + config.speed * 0.45f) + i * 0.09f
             val denom = 1f + sin(t) * sin(t)
             val lx = (aScale * cos(t) / denom) / max(aspect, 0.5f)
-            val ly = (aScale * sin(t) * cos(t) / denom) * (1f + audio.bandAt(i % 32) * 0.35f)
-            GlColorMath.paletteRgb(config.palette, i / count.toFloat() + viz.colorPhase, 0.65f + audio.mid * 0.5f, rgb)
+            val ly = (aScale * sin(t) * cos(t) / denom) * (1f + audio.logBands[((i % 32) * 4).coerceIn(0, 127)] * 0.35f * config.sensitivity)
+            viz.samplePaletteColor(i / count.toFloat(), config, 0.65f + audio.mid * 0.5f, rgb)
             geom.addPoint(lx, ly, 4.5f + audio.beatPulse * 5f, rgb[0], rgb[1], rgb[2], 0.9f)
         }
     }
