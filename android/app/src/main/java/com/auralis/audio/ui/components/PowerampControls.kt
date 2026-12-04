@@ -101,6 +101,7 @@ fun PowerampHardwarePanel(
             modifier = modifier.fillMaxWidth(),
             shape = RoundedCornerShape(resolvedRadius),
             color = containerColor.copy(alpha = uiConfig.colors.surfaceAlpha),
+            contentColor = MaterialTheme.colorScheme.onSurface,
             border = if (bw > 0.dp) BorderStroke(bw, resolvedBorderColor) else null
         ) {
             Column(modifier = Modifier.padding(resolvedPadding), content = content)
@@ -125,6 +126,7 @@ fun PowerampMetricBadge(
         UiDesignSystem.MODERN_GLASS -> 10.dp
         UiDesignSystem.NEON_FLOW -> 6.dp
     }
+    val resolvedFg = if (highlighted) accentColor else MaterialTheme.colorScheme.onSurfaceVariant
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(badgeRadius),
@@ -133,6 +135,7 @@ fun PowerampMetricBadge(
         } else {
             MaterialTheme.colorScheme.surfaceVariant.copy(alpha = uiConfig.colors.surfaceAlpha)
         },
+        contentColor = resolvedFg,
         border = BorderStroke(
             width = uiConfig.componentStyle.borderWidthDp.coerceIn(0.6f, 1.5f).dp,
             color = if (highlighted) {
@@ -146,7 +149,7 @@ fun PowerampMetricBadge(
             text = text,
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.SemiBold,
-            color = if (highlighted) accentColor else MaterialTheme.colorScheme.onSurfaceVariant,
+            color = resolvedFg,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
@@ -166,6 +169,7 @@ fun <T> PowerampSegmentedTabs(
     modifier: Modifier = Modifier
 ) {
     val uiConfig = LocalAuralisUiConfig.current
+    val semanticColors = com.auralis.audio.ui.design.LocalAuralisSemanticColors.current
     val outerRadius = when (uiConfig.designSystem) {
         UiDesignSystem.MINIMAL_FUSION -> 3.dp
         UiDesignSystem.LIQUID_UI -> 22.dp
@@ -176,6 +180,7 @@ fun <T> PowerampSegmentedTabs(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(outerRadius),
         color = MaterialTheme.colorScheme.background.copy(alpha = uiConfig.colors.surfaceAlpha),
+        contentColor = MaterialTheme.colorScheme.onSurface,
         border = BorderStroke(
             width = uiConfig.componentStyle.borderWidthDp.coerceIn(0.6f, 1.5f).dp,
             color = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)
@@ -195,7 +200,7 @@ fun <T> PowerampSegmentedTabs(
                         .clip(RoundedCornerShape(innerRadius))
                         .background(
                             if (isSelected) {
-                                MaterialTheme.colorScheme.primary.copy(
+                                semanticColors.selectedState.copy(
                                     alpha = if (uiConfig.designSystem == UiDesignSystem.NEON_FLOW) 0.22f else 0.16f
                                 )
                             } else {
@@ -210,7 +215,7 @@ fun <T> PowerampSegmentedTabs(
                         text = labelFor(item),
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (isSelected) semanticColors.selectedState else MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         textAlign = TextAlign.Center

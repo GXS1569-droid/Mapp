@@ -213,6 +213,7 @@ fun VisualizerBrowserScreen(
                                         .clickable { onApplyPreset(preset) },
                                     shape = RoundedCornerShape(cardRadius),
                                     color = MaterialTheme.colorScheme.surface.copy(alpha = uiConfig.colors.surfaceAlpha),
+                                    contentColor = MaterialTheme.colorScheme.onSurface,
                                     border = BorderStroke(
                                         cardBorderWidth,
                                         if (vis.activePresetId == preset.id) {
@@ -277,6 +278,7 @@ fun VisualizerBrowserScreen(
                             .padding(vertical = 24.dp),
                         shape = RoundedCornerShape(cardRadius),
                         color = MaterialTheme.colorScheme.surface.copy(alpha = uiConfig.colors.surfaceAlpha),
+                        contentColor = MaterialTheme.colorScheme.onSurface,
                         border = BorderStroke(cardBorderWidth, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
                     ) {
                         Column(
@@ -342,6 +344,7 @@ private fun VisualizationGridCard(
             .clickable(onClick = onSelect),
         shape = RoundedCornerShape(cardRadius),
         color = MaterialTheme.colorScheme.surface.copy(alpha = uiConfig.colors.surfaceAlpha),
+        contentColor = MaterialTheme.colorScheme.onSurface,
         border = BorderStroke(if (isSelected) (cardBorderWidth + 0.6.dp) else cardBorderWidth, borderColor)
     ) {
         Column {
@@ -362,6 +365,7 @@ private fun VisualizationGridCard(
                         .padding(7.dp),
                     shape = RoundedCornerShape(6.dp),
                     color = Color.Black.copy(alpha = 0.72f),
+                    contentColor = Color.White,
                     border = BorderStroke(
                         1.dp,
                         if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.7f) else Color.White.copy(alpha = 0.2f)

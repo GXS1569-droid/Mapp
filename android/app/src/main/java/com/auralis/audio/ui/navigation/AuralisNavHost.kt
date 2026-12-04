@@ -197,7 +197,8 @@ fun AuralisRootScaffold(
         drawerContent = {
             ModalDrawerSheet(
                 modifier = Modifier.width(304.dp),
-                drawerContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = uiConfig.colors.surfaceAlpha.coerceAtLeast(0.88f))
+                drawerContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = uiConfig.colors.surfaceAlpha.coerceAtLeast(0.88f)),
+                drawerContentColor = MaterialTheme.colorScheme.onSurface
             ) {
                 AuralisDrawerContent(
                     uiState = uiState,
@@ -222,6 +223,7 @@ fun AuralisRootScaffold(
             Scaffold(
                 modifier = Modifier.fillMaxSize(),
                 containerColor = if (isFullScreenVisualizer) Color.Black else Color.Transparent,
+                contentColor = if (isFullScreenVisualizer) Color.White else MaterialTheme.colorScheme.onBackground,
                 topBar = {
                     if (!isFullScreenVisualizer) {
                         Column(modifier = Modifier.fillMaxWidth()) {
@@ -235,14 +237,16 @@ fun AuralisRootScaffold(
                                         IconButton(onClick = { navController.popBackStack() }) {
                                             Icon(
                                                 imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                                                contentDescription = "Back"
+                                                contentDescription = "Back",
+                                                tint = MaterialTheme.colorScheme.onSurface
                                             )
                                         }
                                     } else {
                                         IconButton(onClick = { coroutineScope.launch { drawerState.open() } }) {
                                             Icon(
                                                 imageVector = Icons.Outlined.Menu,
-                                                contentDescription = "Open navigation drawer"
+                                                contentDescription = "Open navigation drawer",
+                                                tint = MaterialTheme.colorScheme.onSurface
                                             )
                                         }
                                     }
@@ -321,7 +325,9 @@ fun AuralisRootScaffold(
                                     containerColor = MaterialTheme.colorScheme.surface.copy(
                                         alpha = if (uiConfig.designSystem == UiDesignSystem.MINIMAL_FUSION) 0.96f else 0.72f
                                     ),
-                                    titleContentColor = MaterialTheme.colorScheme.onBackground
+                                    titleContentColor = MaterialTheme.colorScheme.onSurface,
+                                    navigationIconContentColor = MaterialTheme.colorScheme.onSurface,
+                                    actionIconContentColor = MaterialTheme.colorScheme.onSurface
                                 )
                             )
 
@@ -343,6 +349,7 @@ fun AuralisRootScaffold(
                                 Surface(
                                     modifier = Modifier.fillMaxWidth(),
                                     color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                                    contentColor = MaterialTheme.colorScheme.onSurface,
                                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
                                 ) {
                                     Row(
@@ -835,10 +842,13 @@ private fun AuralisAdaptiveNavBar(
         Modifier.fillMaxWidth()
     }
 
+    val semanticColors = com.auralis.audio.ui.design.LocalAuralisSemanticColors.current
+
     Surface(
         modifier = outerModifier,
         shape = RoundedCornerShape(radius),
         color = containerColor,
+        contentColor = MaterialTheme.colorScheme.onSurface,
         border = border,
         shadowElevation = if (isFloating || style == UiNavBarStyle.GLASS_FLOAT) 10.dp else 0.dp,
         tonalElevation = 0.dp
@@ -865,15 +875,21 @@ private fun AuralisAdaptiveNavBar(
                     } else {
                         currentDestination == targetDestination
                     }
-                    val pillCorner = if (style == UiNavBarStyle.LIQUID_CAPSULE) 20.dp else 10.dp
+                    val pillCorner = when (uiConfig.componentStyle.iconStyle) {
+                        com.auralis.audio.domain.model.UiIconStyle.SHARP -> 4.dp
+                        com.auralis.audio.domain.model.UiIconStyle.ROUNDED -> 18.dp
+                        com.auralis.audio.domain.model.UiIconStyle.OUTLINED ->
+                            if (style == UiNavBarStyle.LIQUID_CAPSULE) 20.dp else 10.dp
+                    }
+                    val tabColor = if (selected) semanticColors.selectedState else semanticColors.secondaryIcon
                     Column(
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(pillCorner))
                             .background(
                                 if (selected) {
-                                    MaterialTheme.colorScheme.primary.copy(
-                                        alpha = if (style == UiNavBarStyle.MINIMAL_HAIRLINE) 0.10f else 0.18f
+                                    semanticColors.selectedState.copy(
+                                        alpha = if (style == UiNavBarStyle.MINIMAL_HAIRLINE) 0.12f else 0.18f
                                     )
                                 } else {
                                     Color.Transparent
@@ -887,7 +903,7 @@ private fun AuralisAdaptiveNavBar(
                         Icon(
                             imageVector = tabId.resolveIcon(),
                             contentDescription = nav.labelFor(tabId),
-                            tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = tabColor,
                             modifier = Modifier.size(21.dp)
                         )
                         if (nav.showNavLabels) {
@@ -895,7 +911,7 @@ private fun AuralisAdaptiveNavBar(
                                 text = nav.labelFor(tabId),
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = tabColor,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -1046,6 +1062,7 @@ private fun AuralisDrawerContent(
                                 .clickable(onClick = onOpenNowPlaying),
                             shape = RoundedCornerShape(uiConfig.componentStyle.cornerRadiusDp.coerceIn(6f, 18f).dp),
                             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = uiConfig.colors.surfaceAlpha),
+                            contentColor = MaterialTheme.colorScheme.onSurface,
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f))
                         ) {
                             Row(
@@ -1153,7 +1170,9 @@ private fun AuralisDrawerContent(
                                 colors = NavigationDrawerItemDefaults.colors(
                                     selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
                                     selectedIconColor = MaterialTheme.colorScheme.primary,
-                                    selectedTextColor = MaterialTheme.colorScheme.primary
+                                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    unselectedTextColor = MaterialTheme.colorScheme.onSurface
                                 ),
                                 modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
                             )

@@ -72,6 +72,7 @@ fun LibraryTrackRow(
         } else {
             MaterialTheme.colorScheme.surface
         },
+        contentColor = MaterialTheme.colorScheme.onSurface,
         border = BorderStroke(
             width = 1.dp,
             color = if (isCurrent) {

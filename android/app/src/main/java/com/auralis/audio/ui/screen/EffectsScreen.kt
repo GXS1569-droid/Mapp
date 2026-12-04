@@ -768,6 +768,7 @@ fun EffectsRackContent(
                                         shape = RoundedCornerShape(8.dp),
                                         color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
                                         else MaterialTheme.colorScheme.background,
+                                        contentColor = MaterialTheme.colorScheme.onSurface,
                                         border = BorderStroke(
                                             1.dp,
                                             if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)

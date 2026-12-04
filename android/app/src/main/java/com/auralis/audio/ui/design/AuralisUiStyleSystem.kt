@@ -473,10 +473,13 @@ fun AuralisStyledSurface(
         style.shadowElevationDp.dp
     }
 
+    val frostStrength = (uiConfig.colors.blurIntensityDp / 36f).coerceIn(0f, 1f)
+
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(radius),
         color = baseSurfaceColor,
+        contentColor = MaterialTheme.colorScheme.onSurface,
         tonalElevation = if (uiConfig.designSystem == UiDesignSystem.MINIMAL_FUSION) 0.dp else 1.dp,
         shadowElevation = elevation,
         border = if (borderWidth > 0.dp) BorderStroke(borderWidth, borderColor) else null
@@ -486,7 +489,7 @@ fun AuralisStyledSurface(
                 .background(
                     Brush.verticalGradient(
                         colors = listOf(
-                            Color.White.copy(alpha = 0.06f),
+                            Color.White.copy(alpha = 0.04f + frostStrength * 0.08f),
                             Color.Transparent
                         )
                     )
@@ -497,8 +500,8 @@ fun AuralisStyledSurface(
                 .background(
                     Brush.linearGradient(
                         colors = listOf(
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.07f),
-                            MaterialTheme.colorScheme.secondary.copy(alpha = 0.04f)
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.05f + frostStrength * 0.06f),
+                            MaterialTheme.colorScheme.secondary.copy(alpha = 0.03f + frostStrength * 0.04f)
                         )
                     )
                 )
@@ -508,7 +511,7 @@ fun AuralisStyledSurface(
                 .background(
                     Brush.verticalGradient(
                         colors = listOf(
-                            MaterialTheme.colorScheme.primary.copy(alpha = if (highlighted) 0.12f else 0.04f),
+                            MaterialTheme.colorScheme.primary.copy(alpha = if (highlighted) 0.14f else 0.04f),
                             Color.Transparent
                         )
                     )
@@ -534,7 +537,8 @@ fun AuralisSectionSlotWrapper(
     if (!slot.visible) return
     val uiConfig = LocalAuralisUiConfig.current
     val compactAdjustment = if (uiConfig.componentStyle.compactDensity) -4 else 0
-    val afterGap = (slot.spacingAfterDp + compactAdjustment).coerceIn(0, 32).dp
+    val globalSpacingDelta = (uiConfig.componentStyle.sectionSpacingDp - 12f).toInt()
+    val afterGap = (slot.spacingAfterDp + globalSpacingDelta + compactAdjustment).coerceIn(0, 36).dp
 
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
         val targetWidth = when (slot.alignment) {

@@ -188,6 +188,7 @@ fun DashboardScreen(
                 Surface(
                     shape = RoundedCornerShape(20.dp),
                     color = MaterialTheme.colorScheme.surface,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f))
                 ) {
                     Box(
@@ -259,7 +260,11 @@ fun DashboardScreen(
                                         onClick = onSkipNext,
                                         enabled = playback.queue.isNotEmpty()
                                     ) {
-                                        Icon(Icons.Outlined.SkipNext, contentDescription = "Next")
+                                        Icon(
+                                            Icons.Outlined.SkipNext,
+                                            contentDescription = "Next",
+                                            tint = if (playback.queue.isNotEmpty()) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f)
+                                        )
                                     }
                                 }
                             }
@@ -394,6 +399,7 @@ fun DashboardScreen(
                                     .clickable { onNavigate(tile.destination) },
                                 shape = RoundedCornerShape(14.dp),
                                 color = MaterialTheme.colorScheme.surface,
+                                contentColor = MaterialTheme.colorScheme.onSurface,
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
                             ) {
                                 Column(
@@ -442,6 +448,7 @@ fun DashboardScreen(
                             .clickable { onNavigate(AuralisDestination.EQUALIZER) },
                         shape = RoundedCornerShape(14.dp),
                         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                        contentColor = MaterialTheme.colorScheme.onSurface,
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
                     ) {
                         Row(
@@ -451,7 +458,7 @@ fun DashboardScreen(
                         ) {
                             Icon(Icons.Outlined.Equalizer, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                             Column {
-                                Text("Equalizer", style = MaterialTheme.typography.titleSmall)
+                                Text("Equalizer", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
                                 Text(
                                     text = if (uiState.equalizer.enabled) uiState.equalizer.topology.displayName else "Off",
                                     style = MaterialTheme.typography.labelSmall,
@@ -468,6 +475,7 @@ fun DashboardScreen(
                             .clickable { onNavigate(AuralisDestination.VISUALIZER) },
                         shape = RoundedCornerShape(14.dp),
                         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                        contentColor = MaterialTheme.colorScheme.onSurface,
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
                     ) {
                         Row(
@@ -477,7 +485,7 @@ fun DashboardScreen(
                         ) {
                             Icon(Icons.Outlined.AutoGraph, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                             Column {
-                                Text("Visualizer", style = MaterialTheme.typography.titleSmall)
+                                Text("Visualizer", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
                                 Text(
                                     text = when (uiState.visualizer.visualizationMode) {
                                         VisualizationEngineMode.AURALIS_VISUAL_ENGINE ->
@@ -629,6 +637,7 @@ fun DashboardScreen(
                                     },
                                 shape = RoundedCornerShape(14.dp),
                                 color = MaterialTheme.colorScheme.surface,
+                                contentColor = MaterialTheme.colorScheme.onSurface,
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
                             ) {
                                 Row(
@@ -645,6 +654,7 @@ fun DashboardScreen(
                                         Text(
                                             text = playlist.name,
                                             style = MaterialTheme.typography.titleSmall,
+                                            color = MaterialTheme.colorScheme.onSurface,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -707,6 +717,7 @@ private fun TrackCarouselCard(
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surface,
+        contentColor = MaterialTheme.colorScheme.onSurface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
     ) {
         Column(modifier = Modifier.padding(8.dp)) {
@@ -757,6 +768,7 @@ private fun AlbumCarouselCard(
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surface,
+        contentColor = MaterialTheme.colorScheme.onSurface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
     ) {
         Column(modifier = Modifier.padding(8.dp)) {

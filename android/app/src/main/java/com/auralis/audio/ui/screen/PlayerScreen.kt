@@ -109,6 +109,7 @@ import com.auralis.audio.ui.components.VisualizerSurfaceView
 import com.auralis.audio.ui.components.formatTrackDurationMs
 import com.auralis.audio.ui.components.rememberTrackArtwork
 import com.auralis.audio.ui.design.AuralisSectionSlotWrapper
+import com.auralis.audio.ui.design.LocalAuralisSemanticColors
 import com.auralis.audio.ui.design.LocalAuralisUiConfig
 import com.auralis.audio.ui.viewmodel.AuralisMainViewModel
 import com.auralis.audio.ui.viewmodel.AuralisUiState
@@ -161,6 +162,7 @@ fun PlayerScreen(
     val library = uiState.library
     val vis = uiState.visualizer
     val uiConfig = LocalAuralisUiConfig.current
+    val semanticColors = LocalAuralisSemanticColors.current
     val playerLayout = uiConfig.layoutFor(CustomizableScreenId.NOW_PLAYING)
     val heroCfg = uiConfig.playerHero
 
@@ -310,6 +312,7 @@ fun PlayerScreen(
                                             uiConfig.componentStyle.shadowElevationDp.coerceAtLeast(4f).dp
                                         },
                                         color = MaterialTheme.colorScheme.surface.copy(alpha = uiConfig.colors.surfaceAlpha),
+                                        contentColor = MaterialTheme.colorScheme.onSurface,
                                         border = heroBorder
                                     ) {
                                         Box(modifier = Modifier.fillMaxSize()) {
@@ -379,6 +382,7 @@ fun PlayerScreen(
                                                 },
                                             shape = switchShape,
                                             color = MaterialTheme.colorScheme.background.copy(alpha = 0.80f),
+                                            contentColor = MaterialTheme.colorScheme.onSurface,
                                             border = if (heroCfg.artVisSwitchStyle != ArtVisSwitchStyle.MINIMAL_TEXT) {
                                                 BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f))
                                             } else null
@@ -421,7 +425,8 @@ fun PlayerScreen(
                                                 .clip(RoundedCornerShape(hintRadius))
                                                 .clickable(enabled = heroCfg.expandOnTap, onClick = onOpenVisualizer),
                                             shape = RoundedCornerShape(hintRadius),
-                                            color = MaterialTheme.colorScheme.background.copy(alpha = 0.80f)
+                                            color = MaterialTheme.colorScheme.background.copy(alpha = 0.80f),
+                                            contentColor = MaterialTheme.colorScheme.onSurface
                                         ) {
                                             Text(
                                                 text = if (heroCfg.expandOnTap) {
@@ -608,16 +613,16 @@ fun PlayerScreen(
                                     }
                                 )
                                 val containerColor = when (uiConfig.componentStyle.buttonStyle) {
-                                    UiButtonStyle.TONAL -> MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
-                                    UiButtonStyle.GLASS -> MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
+                                    UiButtonStyle.TONAL -> semanticColors.primaryAccent.copy(alpha = 0.22f)
+                                    UiButtonStyle.GLASS -> semanticColors.primaryAccent.copy(alpha = 0.28f)
                                     UiButtonStyle.OUTLINED -> Color.Transparent
-                                    UiButtonStyle.FILLED, UiButtonStyle.PILL -> MaterialTheme.colorScheme.primary
+                                    UiButtonStyle.FILLED, UiButtonStyle.PILL -> semanticColors.buttonBackground
                                 }
                                 val contentColor = when (uiConfig.componentStyle.buttonStyle) {
                                     UiButtonStyle.TONAL, UiButtonStyle.GLASS, UiButtonStyle.OUTLINED ->
-                                        MaterialTheme.colorScheme.primary
+                                        semanticColors.primaryAccent
                                     UiButtonStyle.FILLED, UiButtonStyle.PILL ->
-                                        MaterialTheme.colorScheme.onPrimary
+                                        semanticColors.buttonContent
                                 }
 
                                 Row(
@@ -630,9 +635,9 @@ fun PlayerScreen(
                                             imageVector = Icons.Outlined.Shuffle,
                                             contentDescription = "Shuffle",
                                             tint = if (playback.shuffleEnabled) {
-                                                MaterialTheme.colorScheme.primary
+                                                semanticColors.selectedState
                                             } else {
-                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                                semanticColors.secondaryIcon
                                             }
                                         )
                                     }
@@ -644,6 +649,11 @@ fun PlayerScreen(
                                         Icon(
                                             imageVector = Icons.Outlined.SkipPrevious,
                                             contentDescription = "Previous track",
+                                            tint = if (playback.queue.isNotEmpty()) {
+                                                semanticColors.primaryIcon
+                                            } else {
+                                                semanticColors.disabledState
+                                            },
                                             modifier = Modifier.size(30.dp)
                                         )
                                     }
@@ -653,19 +663,20 @@ fun PlayerScreen(
                                             .clip(playButtonShape)
                                             .clickable(enabled = track != null, onClick = onTogglePlayPause),
                                         shape = playButtonShape,
-                                        color = if (track != null) containerColor else MaterialTheme.colorScheme.surfaceVariant,
+                                        color = if (track != null) containerColor else semanticColors.elevatedSurface,
+                                        contentColor = if (track != null) contentColor else semanticColors.disabledState,
                                         border = if (uiConfig.componentStyle.buttonStyle == UiButtonStyle.OUTLINED ||
                                             uiConfig.componentStyle.buttonStyle == UiButtonStyle.GLASS ||
                                             uiConfig.designSystem == UiDesignSystem.NEON_FLOW
                                         ) {
-                                            BorderStroke(1.4.dp, MaterialTheme.colorScheme.primary)
+                                            BorderStroke(1.4.dp, semanticColors.primaryAccent)
                                         } else null
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
                                             Icon(
                                                 imageVector = if (playback.isPlaying) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
                                                 contentDescription = if (playback.isPlaying) "Pause" else "Play",
-                                                tint = if (track != null) contentColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                tint = if (track != null) contentColor else semanticColors.disabledState,
                                                 modifier = Modifier.size(32.dp)
                                             )
                                         }
@@ -678,6 +689,11 @@ fun PlayerScreen(
                                         Icon(
                                             imageVector = Icons.Outlined.SkipNext,
                                             contentDescription = "Next track",
+                                            tint = if (playback.queue.isNotEmpty()) {
+                                                semanticColors.primaryIcon
+                                            } else {
+                                                semanticColors.disabledState
+                                            },
                                             modifier = Modifier.size(30.dp)
                                         )
                                     }
@@ -702,7 +718,8 @@ fun PlayerScreen(
                                     Surface(
                                         modifier = Modifier.fillMaxWidth(),
                                         shape = RoundedCornerShape(10.dp),
-                                        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f)
+                                        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f),
+                                        contentColor = MaterialTheme.colorScheme.onErrorContainer
                                     ) {
                                         Text(
                                             text = errMsg,
@@ -774,7 +791,8 @@ fun PlayerScreen(
                                     Text(
                                         text = "Load Music Library",
                                         style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Spacer(modifier = Modifier.height(6.dp))
                                     Text(
@@ -941,6 +959,7 @@ fun PlayerScreen(
                                 } else {
                                     MaterialTheme.colorScheme.surfaceVariant
                                 },
+                                contentColor = MaterialTheme.colorScheme.onSurface,
                                 border = BorderStroke(
                                     1.dp,
                                     if (isCurrent) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)

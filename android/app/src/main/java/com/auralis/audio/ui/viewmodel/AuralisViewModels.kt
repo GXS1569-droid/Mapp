@@ -83,6 +83,7 @@ data class UiStudioState(
     val canRedo: Boolean = false,
     val hasUnsavedChanges: Boolean = false,
     val selectedScreen: CustomizableScreenId = CustomizableScreenId.NOW_PLAYING,
+    val recentChanges: List<String> = emptyList(),
     val statusMessage: String? = null,
     val errorMessage: String? = null
 )
@@ -963,13 +964,20 @@ class AuralisMainViewModel(
         studioUndoStack.addLast(base)
         studioRedoStack.clear()
         val active = uiProfileRepository.activeConfig.value
+        val changeSummary = com.auralis.audio.ui.studio.UiStudioChangeDescriber.describeChange(base, next)
         _studioState.update {
+            val nextChanges = if (changeSummary != null) {
+                (listOf(changeSummary) + it.recentChanges.filterNot { item -> item == changeSummary }).take(8)
+            } else {
+                it.recentChanges
+            }
             it.copy(
                 isEditing = true,
                 draftConfig = next,
                 canUndo = studioUndoStack.isNotEmpty(),
                 canRedo = false,
                 hasUnsavedChanges = next != active,
+                recentChanges = nextChanges,
                 statusMessage = null,
                 errorMessage = null
             )
@@ -1024,6 +1032,7 @@ class AuralisMainViewModel(
                     canUndo = false,
                     canRedo = false,
                     hasUnsavedChanges = false,
+                    recentChanges = emptyList(),
                     statusMessage = "Applied '${saved.name}'",
                     errorMessage = null
                 )
@@ -1045,6 +1054,7 @@ class AuralisMainViewModel(
                     canUndo = false,
                     canRedo = false,
                     hasUnsavedChanges = false,
+                    recentChanges = emptyList(),
                     statusMessage = "Saved profile '${created.name}'",
                     errorMessage = null
                 )
@@ -1064,6 +1074,7 @@ class AuralisMainViewModel(
                 canUndo = false,
                 canRedo = false,
                 hasUnsavedChanges = false,
+                recentChanges = emptyList(),
                 statusMessage = "Discarded unsaved changes",
                 errorMessage = null
             )
@@ -1090,6 +1101,7 @@ class AuralisMainViewModel(
                     canUndo = false,
                     canRedo = false,
                     hasUnsavedChanges = false,
+                    recentChanges = listOf("Switched design system to ${system.displayName}"),
                     statusMessage = "Switched to ${system.displayName}",
                     errorMessage = null
                 )
@@ -1108,6 +1120,7 @@ class AuralisMainViewModel(
                     canUndo = false,
                     canRedo = false,
                     hasUnsavedChanges = false,
+                    recentChanges = emptyList(),
                     statusMessage = "Active profile: ${profile.name}",
                     errorMessage = null
                 )

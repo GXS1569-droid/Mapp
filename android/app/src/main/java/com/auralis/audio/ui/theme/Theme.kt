@@ -47,40 +47,44 @@ fun AuralisTheme(
         AlbumArtworkPaletteEngine.fromPreset(manualAccentPreset)
     }
 
+    val resolvedSemantic = remember(
+        sanitizedConfig,
+        useDarkTheme,
+        dynamicAccentEnabled,
+        manualAccentPreset,
+        extractedAccentPalette
+    ) {
+        com.auralis.audio.ui.design.AuralisColorResolver.resolve(
+            uiConfig = sanitizedConfig,
+            useDarkTheme = useDarkTheme,
+            dynamicAccentEnabled = dynamicAccentEnabled,
+            manualAccentPreset = manualAccentPreset,
+            extractedAccentPalette = extractedAccentPalette
+        )
+    }
+
     val customColors = sanitizedConfig.colors
-    val targetPrimary = if (customColors.customColorsEnabled) {
-        Color(customColors.accentArgb)
-    } else {
-        Color(if (useDarkTheme) activePalette.darkPrimaryArgb else activePalette.lightPrimaryArgb)
-    }
-    val targetOnPrimary = if (customColors.customColorsEnabled) {
-        Color(customColors.buttonContentArgb)
-    } else {
-        Color(if (useDarkTheme) activePalette.darkOnPrimaryArgb else activePalette.lightOnPrimaryArgb)
-    }
-    val targetPrimaryContainer = if (customColors.customColorsEnabled) {
-        Color(customColors.surfaceVariantArgb)
+    val targetPrimary = Color(resolvedSemantic.primaryAccentArgb)
+    val targetOnPrimary = Color(resolvedSemantic.buttonContentArgb)
+    val targetPrimaryContainer = if (customColors.customColorsEnabled && useDarkTheme) {
+        Color(resolvedSemantic.elevatedSurfaceArgb)
     } else {
         Color(if (useDarkTheme) activePalette.darkPrimaryContainerArgb else activePalette.lightPrimaryContainerArgb)
     }
-    val targetOnPrimaryContainer = if (customColors.customColorsEnabled) {
-        Color(customColors.primaryTextArgb)
+    val targetOnPrimaryContainer = if (customColors.customColorsEnabled && useDarkTheme) {
+        Color(resolvedSemantic.primaryTextArgb)
     } else {
         Color(if (useDarkTheme) activePalette.darkOnPrimaryContainerArgb else activePalette.lightOnPrimaryContainerArgb)
     }
-    val targetSecondary = if (customColors.customColorsEnabled) {
-        Color(customColors.secondaryAccentArgb)
-    } else {
-        Color(if (useDarkTheme) activePalette.darkSecondaryArgb else activePalette.lightSecondaryArgb)
-    }
+    val targetSecondary = Color(resolvedSemantic.secondaryAccentArgb)
     val targetOnSecondary = Color(if (useDarkTheme) activePalette.darkOnSecondaryArgb else activePalette.lightOnSecondaryArgb)
-    val targetSecondaryContainer = if (customColors.customColorsEnabled) {
-        Color(customColors.surfaceVariantArgb)
+    val targetSecondaryContainer = if (customColors.customColorsEnabled && useDarkTheme) {
+        Color(resolvedSemantic.elevatedSurfaceArgb)
     } else {
         Color(if (useDarkTheme) activePalette.darkSecondaryContainerArgb else activePalette.lightSecondaryContainerArgb)
     }
-    val targetOnSecondaryContainer = if (customColors.customColorsEnabled) {
-        Color(customColors.primaryTextArgb)
+    val targetOnSecondaryContainer = if (customColors.customColorsEnabled && useDarkTheme) {
+        Color(resolvedSemantic.primaryTextArgb)
     } else {
         Color(if (useDarkTheme) activePalette.darkOnSecondaryContainerArgb else activePalette.lightOnSecondaryContainerArgb)
     }
@@ -103,23 +107,23 @@ fun AuralisTheme(
     val onSecondaryContainer by animateColorAsState(targetOnSecondaryContainer, animationSpec = animSpec, label = "on_secondary_container")
 
     val backgroundColor by animateColorAsState(
-        targetValue = if (useDarkTheme) Color(customColors.backgroundArgb) else AuralisLightBackground,
+        targetValue = Color(resolvedSemantic.surfaceBackgroundArgb),
         animationSpec = animSpec,
         label = "bg_color"
     )
     val surfaceColor by animateColorAsState(
-        targetValue = if (useDarkTheme) Color(customColors.surfaceArgb) else AuralisLightSurface,
+        targetValue = Color(resolvedSemantic.cardBackgroundArgb),
         animationSpec = animSpec,
         label = "surface_color"
     )
     val surfaceVariantColor by animateColorAsState(
-        targetValue = if (useDarkTheme) Color(customColors.surfaceVariantArgb) else AuralisLightSurfaceVariant,
+        targetValue = Color(resolvedSemantic.elevatedSurfaceArgb),
         animationSpec = animSpec,
         label = "surface_variant_color"
     )
-    val primaryTextColor = if (useDarkTheme) Color(customColors.primaryTextArgb) else AuralisLightOnSurface
-    val secondaryTextColor = if (useDarkTheme) Color(customColors.secondaryTextArgb) else AuralisLightOnSurfaceVariant
-    val borderColor = if (useDarkTheme) Color(customColors.borderArgb) else AuralisLightOutline
+    val primaryTextColor = Color(resolvedSemantic.primaryTextArgb)
+    val secondaryTextColor = Color(resolvedSemantic.secondaryTextArgb)
+    val borderColor = Color(resolvedSemantic.borderArgb)
 
     val colorScheme = if (useDarkTheme) {
         darkColorScheme(
@@ -142,8 +146,8 @@ fun AuralisTheme(
             surfaceContainerLowest = backgroundColor,
             surfaceContainerLow = surfaceColor,
             surfaceContainer = surfaceVariantColor,
-            surfaceContainerHigh = Color(customColors.surfaceVariantArgb),
-            surfaceContainerHighest = Color(customColors.surfaceVariantArgb),
+            surfaceContainerHigh = surfaceVariantColor,
+            surfaceContainerHighest = surfaceVariantColor,
             outline = borderColor,
             outlineVariant = borderColor.copy(alpha = 0.65f)
         )
@@ -165,12 +169,22 @@ fun AuralisTheme(
             onSurface = primaryTextColor,
             surfaceVariant = surfaceVariantColor,
             onSurfaceVariant = secondaryTextColor,
-            outline = borderColor
+            surfaceContainerLowest = backgroundColor,
+            surfaceContainerLow = surfaceColor,
+            surfaceContainer = surfaceVariantColor,
+            surfaceContainerHigh = surfaceVariantColor,
+            surfaceContainerHighest = surfaceVariantColor,
+            outline = borderColor,
+            outlineVariant = borderColor.copy(alpha = 0.65f)
         )
     }
 
     val resolvedTypography = remember(sanitizedConfig.typography) {
         resolveTypography(sanitizedConfig.typography)
+    }
+
+    val semanticColors = remember(resolvedSemantic) {
+        com.auralis.audio.ui.design.AuralisSemanticColors.fromResolved(resolvedSemantic)
     }
 
     val view = LocalView.current
@@ -188,7 +202,8 @@ fun AuralisTheme(
 
     CompositionLocalProvider(
         LocalAuralisUiConfig provides sanitizedConfig,
-        LocalAuralisMotionReduced provides reducedMotion
+        LocalAuralisMotionReduced provides reducedMotion,
+        com.auralis.audio.ui.design.LocalAuralisSemanticColors provides semanticColors
     ) {
         MaterialTheme(
             colorScheme = colorScheme,

@@ -281,6 +281,7 @@ fun ArtworkFinderDialog(
                 .heightIn(max = 680.dp),
             shape = RoundedCornerShape(20.dp),
             color = MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.onSurface,
             tonalElevation = 6.dp
         ) {
             Column(modifier = Modifier.padding(16.dp)) {

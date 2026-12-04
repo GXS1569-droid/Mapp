@@ -178,6 +178,7 @@ fun VisualizerScreen(
                             text = vis.engineName.uppercase(),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -247,13 +248,18 @@ fun VisualizerScreen(
                         onClick = { onPreviousVisualization(null) },
                         modifier = Modifier.size(32.dp)
                     ) {
-                        Icon(Icons.Outlined.SkipPrevious, contentDescription = "Previous visualization")
+                        Icon(
+                            Icons.Outlined.SkipPrevious,
+                            contentDescription = "Previous visualization",
+                            tint = MaterialTheme.colorScheme.onSurface
+                        )
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = vis.activeVisualizationName,
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -279,7 +285,11 @@ fun VisualizerScreen(
                         onClick = { onNextVisualization(null) },
                         modifier = Modifier.size(32.dp)
                     ) {
-                        Icon(Icons.Outlined.SkipNext, contentDescription = "Next visualization")
+                        Icon(
+                            Icons.Outlined.SkipNext,
+                            contentDescription = "Next visualization",
+                            tint = MaterialTheme.colorScheme.onSurface
+                        )
                     }
                 }
 
@@ -311,6 +321,7 @@ fun VisualizerScreen(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(10.dp),
                 color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f),
+                contentColor = MaterialTheme.colorScheme.onSurface,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.55f))
             ) {
                 Row(
@@ -332,6 +343,7 @@ fun VisualizerScreen(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(10.dp),
                 color = MaterialTheme.colorScheme.surfaceVariant,
+                contentColor = MaterialTheme.colorScheme.onSurface,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
             ) {
                 Text(
@@ -480,7 +492,8 @@ fun VisualizerScreen(
                             "Oscilloscope Engine"
                         },
                         style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
                         text = if (uiState.playback.isPlaying) {
@@ -529,7 +542,8 @@ fun VisualizerScreen(
                 Text(
                     text = "ENGINE GAIN & RENDER PERFORMANCE",
                     style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 SliderControlRow(
@@ -556,7 +570,11 @@ fun VisualizerScreen(
                     )
 
                     Spacer(modifier = Modifier.height(6.dp))
-                    Text("Render Quality & FFT Resolution", style = MaterialTheme.typography.labelLarge)
+                    Text(
+                        text = "Render Quality & FFT Resolution",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
                     Spacer(modifier = Modifier.height(6.dp))
                     PowerampSegmentedTabs(
                         items = VisualizerQuality.entries,
@@ -862,7 +880,10 @@ private fun FullScreenVisualizerOverlay(
                                         onSelectVisualizationMode(nextMode)
                                     }
                                 ) {
-                                    Text(if (activeEngineMode == VisualizationEngineMode.CLASSIC_OSCILLOSCOPE) "XY" else "X-T")
+                                    Text(
+                                        text = if (activeEngineMode == VisualizationEngineMode.CLASSIC_OSCILLOSCOPE) "XY" else "X-T",
+                                        color = Color.White
+                                    )
                                 }
                             }
 
@@ -874,7 +895,11 @@ private fun FullScreenVisualizerOverlay(
                                     onClick = onSkipPrevious,
                                     enabled = uiState.playback.queue.isNotEmpty()
                                 ) {
-                                    Icon(Icons.Outlined.SkipPrevious, contentDescription = "Previous Track", tint = Color.White)
+                                    Icon(
+                                        Icons.Outlined.SkipPrevious,
+                                        contentDescription = "Previous Track",
+                                        tint = if (uiState.playback.queue.isNotEmpty()) Color.White else Color.White.copy(alpha = 0.45f)
+                                    )
                                 }
                                 IconButton(
                                     onClick = onTogglePlayPause,
@@ -893,7 +918,11 @@ private fun FullScreenVisualizerOverlay(
                                     onClick = onSkipNext,
                                     enabled = uiState.playback.queue.isNotEmpty()
                                 ) {
-                                    Icon(Icons.Outlined.SkipNext, contentDescription = "Next Track", tint = Color.White)
+                                    Icon(
+                                        Icons.Outlined.SkipNext,
+                                        contentDescription = "Next Track",
+                                        tint = if (uiState.playback.queue.isNotEmpty()) Color.White else Color.White.copy(alpha = 0.45f)
+                                    )
                                 }
                             }
 
@@ -907,7 +936,10 @@ private fun FullScreenVisualizerOverlay(
                                     onSelectVisualizationMode(target)
                                 }
                             ) {
-                                Text(if (activeEngineMode == VisualizationEngineMode.AURALIS_VISUAL_ENGINE) "Scope" else "Visuals")
+                                Text(
+                                    text = if (activeEngineMode == VisualizationEngineMode.AURALIS_VISUAL_ENGINE) "Scope" else "Visuals",
+                                    color = Color.White
+                                )
                             }
                         }
                     }

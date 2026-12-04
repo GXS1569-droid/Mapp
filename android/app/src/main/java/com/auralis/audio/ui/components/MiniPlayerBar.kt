@@ -90,6 +90,8 @@ fun MiniPlayerBar(
         else -> 10.dp
     }
 
+    val semanticColors = com.auralis.audio.ui.design.LocalAuralisSemanticColors.current
+
     Surface(
         modifier = modifier
             .fillMaxWidth()
@@ -98,6 +100,7 @@ fun MiniPlayerBar(
             .clickable(onClick = onOpenNowPlaying),
         shape = RoundedCornerShape(corner),
         color = MaterialTheme.colorScheme.surface.copy(alpha = uiConfig.colors.surfaceAlpha),
+        contentColor = MaterialTheme.colorScheme.onSurface,
         tonalElevation = 0.dp,
         shadowElevation = if (uiConfig.designSystem == UiDesignSystem.MINIMAL_FUSION) 0.dp else 4.dp,
         border = if (isFloating || uiConfig.designSystem == UiDesignSystem.NEON_FLOW) {
@@ -117,8 +120,8 @@ fun MiniPlayerBar(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(2.dp),
-                    color = MaterialTheme.colorScheme.primary,
-                    trackColor = MaterialTheme.colorScheme.surfaceVariant
+                    color = semanticColors.sliderProgress,
+                    trackColor = semanticColors.sliderTrack
                 )
             }
             Row(
@@ -169,15 +172,16 @@ fun MiniPlayerBar(
                             }
                             UiComponentId.MINI_PREV_BUTTON -> {
                                 if (onSkipPrevious != null) {
+                                    val enabled = playback.queue.isNotEmpty()
                                     IconButton(
                                         onClick = onSkipPrevious,
-                                        enabled = playback.queue.isNotEmpty(),
+                                        enabled = enabled,
                                         modifier = Modifier.size(34.dp)
                                     ) {
                                         Icon(
                                             imageVector = Icons.Outlined.SkipPrevious,
                                             contentDescription = "Previous track",
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                            tint = if (enabled) semanticColors.primaryIcon else semanticColors.disabledState
                                         )
                                     }
                                 }
@@ -188,8 +192,8 @@ fun MiniPlayerBar(
                                     modifier = Modifier.size(38.dp),
                                     shape = RoundedCornerShape(playBtnRadius),
                                     colors = IconButtonDefaults.filledIconButtonColors(
-                                        containerColor = MaterialTheme.colorScheme.primary,
-                                        contentColor = MaterialTheme.colorScheme.onPrimary
+                                        containerColor = semanticColors.buttonBackground,
+                                        contentColor = semanticColors.buttonContent
                                     )
                                 ) {
                                     Icon(
@@ -199,15 +203,16 @@ fun MiniPlayerBar(
                                 }
                             }
                             UiComponentId.MINI_NEXT_BUTTON -> {
+                                val enabled = playback.queue.isNotEmpty()
                                 IconButton(
                                     onClick = onSkipNext,
-                                    enabled = playback.queue.isNotEmpty(),
+                                    enabled = enabled,
                                     modifier = Modifier.size(34.dp)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Outlined.SkipNext,
                                         contentDescription = "Next track",
-                                        tint = MaterialTheme.colorScheme.onSurface
+                                        tint = if (enabled) semanticColors.primaryIcon else semanticColors.disabledState
                                     )
                                 }
                             }

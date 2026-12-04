@@ -284,6 +284,7 @@ fun LibraryScreen(
                                         } else {
                                             MaterialTheme.colorScheme.surface.copy(alpha = surfaceAlpha)
                                         },
+                                        contentColor = MaterialTheme.colorScheme.onSurface,
                                         border = BorderStroke(
                                             1.dp,
                                             if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
@@ -635,6 +636,7 @@ fun LibraryScreen(
                             Surface(
                                 shape = RoundedCornerShape(cardRadius),
                                 color = if (isCurrent) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surface.copy(alpha = surfaceAlpha),
+                                contentColor = MaterialTheme.colorScheme.onSurface,
                                 border = BorderStroke(
                                     1.dp,
                                     if (isCurrent) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
@@ -685,20 +687,35 @@ fun LibraryScreen(
                                         enabled = idx > 0,
                                         modifier = Modifier.size(30.dp)
                                     ) {
-                                        Icon(Icons.Outlined.ArrowUpward, contentDescription = "Move up", modifier = Modifier.size(16.dp))
+                                        Icon(
+                                            Icons.Outlined.ArrowUpward,
+                                            contentDescription = "Move up",
+                                            tint = if (idx > 0) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
+                                            modifier = Modifier.size(16.dp)
+                                        )
                                     }
                                     IconButton(
                                         onClick = { onMoveQueueItem(idx, idx + 1) },
                                         enabled = idx < playback.queue.lastIndex,
                                         modifier = Modifier.size(30.dp)
                                     ) {
-                                        Icon(Icons.Outlined.ArrowDownward, contentDescription = "Move down", modifier = Modifier.size(16.dp))
+                                        Icon(
+                                            Icons.Outlined.ArrowDownward,
+                                            contentDescription = "Move down",
+                                            tint = if (idx < playback.queue.lastIndex) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
+                                            modifier = Modifier.size(16.dp)
+                                        )
                                     }
                                     IconButton(
                                         onClick = { onRemoveFromQueue(idx) },
                                         modifier = Modifier.size(30.dp)
                                     ) {
-                                        Icon(Icons.Outlined.Close, contentDescription = "Remove from queue", modifier = Modifier.size(16.dp))
+                                        Icon(
+                                            Icons.Outlined.Close,
+                                            contentDescription = "Remove from queue",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(16.dp)
+                                        )
                                     }
                                 }
                             }
@@ -731,6 +748,7 @@ fun LibraryScreen(
                             Surface(
                                 shape = RoundedCornerShape(cardRadius),
                                 color = MaterialTheme.colorScheme.surface.copy(alpha = surfaceAlpha),
+                                contentColor = MaterialTheme.colorScheme.onSurface,
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.42f))
                             ) {
                                 Row(
@@ -793,6 +811,7 @@ fun LibraryScreen(
                             Surface(
                                 shape = RoundedCornerShape(cardRadius),
                                 color = MaterialTheme.colorScheme.surface.copy(alpha = surfaceAlpha),
+                                contentColor = MaterialTheme.colorScheme.onSurface,
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.42f))
                             ) {
                                 Row(
@@ -844,6 +863,7 @@ fun LibraryScreen(
                             Surface(
                                 shape = RoundedCornerShape(cardRadius),
                                 color = MaterialTheme.colorScheme.surface.copy(alpha = surfaceAlpha),
+                                contentColor = MaterialTheme.colorScheme.onSurface,
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.42f))
                             ) {
                                 Row(
@@ -895,6 +915,7 @@ fun LibraryScreen(
                             Surface(
                                 shape = RoundedCornerShape(cardRadius),
                                 color = MaterialTheme.colorScheme.surface.copy(alpha = surfaceAlpha),
+                                contentColor = MaterialTheme.colorScheme.onSurface,
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.42f))
                             ) {
                                 Row(
@@ -961,6 +982,7 @@ fun LibraryScreen(
                             Surface(
                                 shape = RoundedCornerShape(cardRadius),
                                 color = MaterialTheme.colorScheme.surface.copy(alpha = surfaceAlpha),
+                                contentColor = MaterialTheme.colorScheme.onSurface,
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.42f))
                             ) {
                                 Row(

@@ -538,6 +538,7 @@ fun EqualizerScreen(
                                                     } else {
                                                         MaterialTheme.colorScheme.surfaceVariant
                                                     },
+                                                    contentColor = MaterialTheme.colorScheme.onSurface,
                                                     border = BorderStroke(
                                                         1.dp,
                                                         if (band.enabled) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
@@ -765,6 +766,7 @@ fun EqualizerScreen(
                                                     .clickable { onSelectParametricBand(band.id) },
                                                 shape = RoundedCornerShape(8.dp),
                                                 color = if (isSelected) tint.copy(alpha = 0.18f) else MaterialTheme.colorScheme.background,
+                                                contentColor = MaterialTheme.colorScheme.onSurface,
                                                 border = BorderStroke(
                                                     width = if (isSelected) 1.5.dp else 1.dp,
                                                     color = if (isSelected) tint else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
@@ -1295,6 +1297,7 @@ private fun EqualizerPresetManagerPanel(
                 } else {
                     MaterialTheme.colorScheme.background
                 },
+                contentColor = MaterialTheme.colorScheme.onSurface,
                 border = BorderStroke(
                     width = 1.dp,
                     color = if (isActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
