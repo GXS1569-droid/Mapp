@@ -137,6 +137,17 @@ abstract class BaseAuralisVisualization(
         )
     }
 
+    protected fun customParam(config: VisualizationConfig, index: Int, fallback: Float = 0f): Float {
+        val def = descriptor.customParameterDefs.getOrNull(index) ?: return fallback
+        return config.getExtraParameter(def.key, def.defaultValue)
+    }
+
+    protected fun workloadDensity(toolkit: GlRenderToolkit, config: VisualizationConfig): Float =
+        (config.density * toolkit.workloadScale).coerceIn(0.25f, 2.2f)
+
+    protected fun workloadParticleDensity(toolkit: GlRenderToolkit, config: VisualizationConfig): Float =
+        (config.particleCount * toolkit.workloadScale).coerceIn(0.25f, 2.2f)
+
     protected fun focusedEnergy(audio: AuralisAudioAnalysisSnapshot, config: VisualizationConfig): Float {
         val f = config.frequencyFocus.coerceIn(0f, 1f)
         val raw = when {
@@ -168,7 +179,7 @@ abstract class BaseAuralisVisualization(
 /**
  * Base class for OpenGL ES 3.0 procedural fragment-field visualizations (fluid color fields,
  * organic wave fields, reactive caustics, fractal fields, ambient gradient landscapes) using
- * shared quad geometry, audio/noise textures, palette uniforms, and optional FBO bloom/trails.
+ * shared quad geometry, audio/noise textures, palette uniforms, custom parameters, and optional FBO bloom/trails.
  */
 abstract class ShaderFieldAuralisVisualization(
     descriptor: VisualizationDescriptor,
@@ -177,6 +188,7 @@ abstract class ShaderFieldAuralisVisualization(
     private val feedbackZoom: Float = 1.0f
 ) : BaseAuralisVisualization(descriptor) {
 
+    private val customScratch = FloatArray(8)
     private val program = GlShaderProgram(
         name = "auralis_vis_${descriptor.id}",
         vertexSource = GlRenderToolkit.QUAD_VERTEX_SHADER,
@@ -199,6 +211,8 @@ abstract class ShaderFieldAuralisVisualization(
             throw IllegalStateException(program.lastError ?: "GLSL unavailable for ${descriptor.id}")
         }
 
+        fillCustomScratch(config)
+
         if (useTrailFbo && toolkit.framebufferPool.isReady) {
             toolkit.beginTrailPass(decay = (config.trailDecay * 0.85f).coerceIn(0f, 0.94f), zoom = feedbackZoom)
             GLES30.glEnable(GLES30.GL_BLEND)
@@ -214,6 +228,11 @@ abstract class ShaderFieldAuralisVisualization(
                 touchY = touchUvY,
                 touchActive = touchState.isPressed,
                 touchStrength = touchPresence
+            )
+            toolkit.bindCustomParamUniforms(
+                program,
+                customScratch[0], customScratch[1], customScratch[2], customScratch[3],
+                customScratch[4], customScratch[5], customScratch[6], customScratch[7]
             )
             program.setFloat("uBlendAlpha", (1.0f - config.trailDecay * 0.62f).coerceIn(0.22f, 1.0f))
             toolkit.drawFullScreenQuad()
@@ -234,11 +253,24 @@ abstract class ShaderFieldAuralisVisualization(
                 touchActive = touchState.isPressed,
                 touchStrength = touchPresence
             )
+            toolkit.bindCustomParamUniforms(
+                program,
+                customScratch[0], customScratch[1], customScratch[2], customScratch[3],
+                customScratch[4], customScratch[5], customScratch[6], customScratch[7]
+            )
             program.setFloat("uBlendAlpha", 1.0f)
             toolkit.drawFullScreenQuad()
         }
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
         GLES30.glUseProgram(0)
+    }
+
+    private fun fillCustomScratch(config: VisualizationConfig) {
+        val defs = descriptor.customParameterDefs
+        for (i in 0 until 8) {
+            val def = if (i < defs.size) defs[i] else null
+            customScratch[i] = if (def != null) config.getExtraParameter(def.key, def.defaultValue) else 0f
+        }
     }
 
     override fun release() {
@@ -252,13 +284,14 @@ abstract class ShaderFieldAuralisVisualization(
     }
 
     companion object {
-        private fun buildFragmentShader(body: String): String = """#version 300 es
+        fun buildFragmentShader(body: String): String = """#version 300 es
             precision highp float;
             uniform sampler2D uAudioTex;
             uniform sampler2D uNoiseTex;
             uniform vec2 uResolution;
             uniform float uTime;
             uniform float uBlendAlpha;
+            uniform float uWorkloadScale;
             uniform vec4 uAudio;      // bass, mid, treble, rms
             uniform vec4 uAudioAtt;   // subBass, bassAtt, midAtt, trebleAtt
             uniform vec4 uPulse;      // beatPulse, onsetPulse, stereoWidth, centroid
@@ -271,6 +304,8 @@ abstract class ShaderFieldAuralisVisualization(
             uniform vec4 uParams0;    // speed, sensitivity, density, intensity*brightness
             uniform vec4 uParams1;    // scale, rotation, glow, colorCycleSpeed
             uniform vec4 uParams2;    // mirrorSymmetry, depthPerspective, thickness, frequencyFocus
+            uniform vec4 uCustom0;    // custom parameter slots 0..3
+            uniform vec4 uCustom1;    // custom parameter slots 4..7
             in vec2 vUv;
             out vec4 fragColor;
 
@@ -311,8 +346,148 @@ abstract class ShaderFieldAuralisVisualization(
                 float c = cos(a), s = sin(a);
                 return mat2(c, -s, s, c);
             }
+            float hash21(vec2 p) {
+                p = fract(p * vec2(123.34, 456.21));
+                p += dot(p, p + 45.32);
+                return fract(p.x * p.y);
+            }
+            float noise2(vec2 p) {
+                vec2 i = floor(p);
+                vec2 f = fract(p);
+                f = f * f * (3.0 - 2.0 * f);
+                float a = hash21(i);
+                float b = hash21(i + vec2(1.0, 0.0));
+                float c = hash21(i + vec2(0.0, 1.0));
+                float d = hash21(i + vec2(1.0, 1.0));
+                return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+            }
+            float fbm2(vec2 p) {
+                float v = 0.0;
+                float a = 0.5;
+                mat2 m = mat2(0.8, 0.6, -0.6, 0.8);
+                for (int i = 0; i < 4; i++) {
+                    v += a * noise2(p);
+                    p = m * p * 2.02;
+                    a *= 0.5;
+                }
+                return v;
+            }
+            float sdCircle(vec2 p, float r) {
+                return length(p) - r;
+            }
+            float sdBox(vec2 p, vec2 b) {
+                vec2 d = abs(p) - b;
+                return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0);
+            }
+            float sdSegment(vec2 p, vec2 a, vec2 b) {
+                vec2 pa = p - a, ba = b - a;
+                float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-6), 0.0, 1.0);
+                return length(pa - ba * h);
+            }
+            vec3 hsv2rgb(vec3 c) {
+                vec4 K = vec4(1.0, 2.0 / 3.0, 1.0 / 3.0, 3.0);
+                vec3 p = abs(fract(c.xxx + K.xyz) * 6.0 - K.www);
+                return c.z * mix(K.xxx, clamp(p - K.xxx, 0.0, 1.0), c.y);
+            }
 
             $body
         """.trimIndent()
     }
 }
+
+/**
+ * Two-pass hybrid OpenGL ES 3.0 visualization combining a procedural shader background quad
+ * (Pass 1) with crisp aspect-corrected [GlDynamicGeometry] overlays (Pass 2) inside one FBO bloom pass.
+ */
+abstract class HybridAuralisVisualization(
+    descriptor: VisualizationDescriptor,
+    backgroundFragmentBodyGlsl: String,
+    private val feedbackZoom: Float = 1.0f,
+    private val additiveGeometryOverlay: Boolean = true
+) : BaseAuralisVisualization(descriptor) {
+
+    private val customScratch = FloatArray(8)
+    private val bgProgram = GlShaderProgram(
+        name = "auralis_hybrid_${descriptor.id}",
+        vertexSource = GlRenderToolkit.QUAD_VERTEX_SHADER,
+        fragmentSource = ShaderFieldAuralisVisualization.buildFragmentShader(backgroundFragmentBodyGlsl)
+    )
+
+    override fun initialize(toolkit: GlRenderToolkit) {
+        if (!bgProgram.compileIfNeeded()) {
+            throw IllegalStateException(bgProgram.lastError ?: "Failed compiling hybrid GLSL for ${descriptor.id}")
+        }
+    }
+
+    protected abstract fun buildGeometryOverlay(
+        toolkit: GlRenderToolkit,
+        audio: AuralisAudioAnalysisSnapshot,
+        config: VisualizationConfig
+    )
+
+    override fun render(
+        toolkit: GlRenderToolkit,
+        audio: AuralisAudioAnalysisSnapshot,
+        config: VisualizationConfig,
+        globalBrightness: Float
+    ) {
+        if (bgProgram.programId == 0 && !bgProgram.compileIfNeeded()) {
+            throw IllegalStateException(bgProgram.lastError ?: "Hybrid GLSL unavailable for ${descriptor.id}")
+        }
+
+        val defs = descriptor.customParameterDefs
+        for (i in 0 until 8) {
+            val def = if (i < defs.size) defs[i] else null
+            customScratch[i] = if (def != null) config.getExtraParameter(def.key, def.defaultValue) else 0f
+        }
+
+        toolkit.geometry.resetBatch()
+        buildGeometryOverlay(toolkit, audio, config)
+
+        toolkit.beginTrailPass(decay = (config.trailDecay * 0.80f).coerceIn(0f, 0.92f), zoom = feedbackZoom)
+
+        // Pass 1: Procedural GLSL atmospheric/field backdrop
+        GLES30.glEnable(GLES30.GL_BLEND)
+        GLES30.glBlendEquation(GLES30.GL_FUNC_ADD)
+        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+        toolkit.bindShaderFieldUniforms(
+            program = bgProgram,
+            timeSec = animTimeSec,
+            audio = audio,
+            config = config,
+            globalBrightness = 1.0f,
+            touchX = touchUvX,
+            touchY = touchUvY,
+            touchActive = touchState.isPressed,
+            touchStrength = touchPresence
+        )
+        toolkit.bindCustomParamUniforms(
+            bgProgram,
+            customScratch[0], customScratch[1], customScratch[2], customScratch[3],
+            customScratch[4], customScratch[5], customScratch[6], customScratch[7]
+        )
+        bgProgram.setFloat("uBlendAlpha", (1.0f - config.trailDecay * 0.55f).coerceIn(0.28f, 1.0f))
+        toolkit.drawFullScreenQuad()
+        GLES30.glDisable(GLES30.GL_BLEND)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
+        GLES30.glUseProgram(0)
+
+        // Pass 2: Crisp dynamic geometry overlay in the same FBO before bloom composite
+        toolkit.geometry.flushTriangles(additiveBlend = additiveGeometryOverlay)
+        toolkit.geometry.flushLines(lineWidthPx = (1.5f * config.thickness).coerceIn(1f, 6f), additiveBlend = additiveGeometryOverlay)
+        toolkit.geometry.flushPoints(additiveBlend = true)
+
+        toolkit.endTrailAndComposite(config, globalBrightness)
+    }
+
+    override fun release() {
+        super.release()
+        bgProgram.release()
+    }
+
+    override fun onContextLost() {
+        super.onContextLost()
+        bgProgram.onContextLost()
+    }
+}
+

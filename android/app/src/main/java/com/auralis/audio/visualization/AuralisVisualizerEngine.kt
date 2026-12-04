@@ -3,9 +3,12 @@ package com.auralis.audio.visualization
 import com.auralis.audio.domain.model.OscilloscopeSettings
 import com.auralis.audio.domain.model.OscilloscopeTelemetry
 import com.auralis.audio.domain.model.VisualPreset
+import com.auralis.audio.domain.model.VisualizationAutoSwitchConfig
 import com.auralis.audio.domain.model.VisualizationCategory
 import com.auralis.audio.domain.model.VisualizationConfig
 import com.auralis.audio.domain.model.VisualizationEngineMode
+import com.auralis.audio.domain.model.VisualizationPerformanceMode
+import com.auralis.audio.domain.model.VisualizationPlaylist
 import com.auralis.audio.domain.model.VisualizerEngineStatus
 import com.auralis.audio.domain.model.VisualizerQuality
 import com.auralis.audio.domain.model.VisualizerState
@@ -58,7 +61,8 @@ class AuralisVisualizerEngine : VisualizerEngine {
             activeConfig = defaultDescriptor.defaultConfig,
             supportedParameters = defaultDescriptor.supportedParameters,
             customParameterDefs = defaultDescriptor.customParameterDefs,
-            availableVisualizations = VisualizationRegistry.allDescriptors()
+            availableVisualizations = VisualizationRegistry.allDescriptors(),
+            playlists = VisualizationRegistry.builtInPlaylists
         )
     )
     override val visualizerState: StateFlow<VisualizerState> = _visualizerState.asStateFlow()
@@ -101,7 +105,8 @@ class AuralisVisualizerEngine : VisualizerEngine {
                     estimatedBpm = telemetry.estimatedBpm,
                     stereoCorrelation = telemetry.stereoCorrelation,
                     stereoWidth = telemetry.stereoWidth,
-                    isAudioActive = telemetry.isAudioActive
+                    isAudioActive = telemetry.isAudioActive,
+                    adaptiveWorkloadScale = telemetry.adaptiveWorkloadScale
                 )
             }
         },
@@ -166,7 +171,8 @@ class AuralisVisualizerEngine : VisualizerEngine {
                 customParameterDefs = desc.customParameterDefs,
                 activePresetId = null,
                 activePresetName = null,
-                fallbackNotice = null
+                fallbackNotice = null,
+                recentVisualizationIds = prependRecentId(state.recentVisualizationIds, desc.id)
             )
             errorCoordinator.applyModeTransition(updated, targetMode)
         }
@@ -227,7 +233,8 @@ class AuralisVisualizerEngine : VisualizerEngine {
                 customParameterDefs = desc.customParameterDefs,
                 activePresetId = preset.id,
                 activePresetName = preset.name,
-                fallbackNotice = null
+                fallbackNotice = null,
+                recentVisualizationIds = prependRecentId(state.recentVisualizationIds, desc.id)
             )
             errorCoordinator.applyModeTransition(updated, targetMode)
         }
@@ -290,6 +297,38 @@ class AuralisVisualizerEngine : VisualizerEngine {
     override suspend fun setPresetStatusMessage(message: String?) {
         _visualizerState.update { it.copy(presetStatusMessage = message) }
     }
+
+    override suspend fun updatePerformanceMode(mode: VisualizationPerformanceMode) {
+        visualSurfaceRenderer.performanceMode = mode
+        _visualizerState.update { it.copy(performanceMode = mode) }
+    }
+
+    override suspend fun updateAutoSwitchConfig(config: VisualizationAutoSwitchConfig) {
+        _visualizerState.update { it.copy(autoSwitchConfig = config) }
+    }
+
+    override suspend fun setVisualizationPlaylists(
+        playlists: List<VisualizationPlaylist>,
+        activePlaylistId: String?
+    ) {
+        _visualizerState.update { state ->
+            val resolvedActive = activePlaylistId?.takeIf { id -> playlists.any { it.id == id } }
+            state.copy(playlists = playlists, activePlaylistId = resolvedActive)
+        }
+    }
+
+    override suspend fun setVisualizationQueue(queueIds: List<String>) {
+        val valid = queueIds.filter { VisualizationRegistry.isKnownId(it) }.take(64)
+        _visualizerState.update { it.copy(visualizationQueue = valid) }
+    }
+
+    override suspend fun restoreRecentVisualizations(recentIds: List<String>) {
+        val valid = recentIds.filter { VisualizationRegistry.isKnownId(it) }.distinct().take(24)
+        _visualizerState.update { it.copy(recentVisualizationIds = valid) }
+    }
+
+    private fun prependRecentId(existing: List<String>, newId: String): List<String> =
+        (listOf(newId) + existing.filter { it != newId }).take(24)
 
     override fun submitPcmFrames(interleavedSamples: ShortArray, sampleRateHz: Int, channelCount: Int) {
         submitPcmFrames(interleavedSamples, interleavedSamples.size, sampleRateHz, channelCount)

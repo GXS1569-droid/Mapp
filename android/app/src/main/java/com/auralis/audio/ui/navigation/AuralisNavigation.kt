@@ -89,7 +89,7 @@ enum class AuralisDestination(
     TONE("equalizer/tone", "Tone (Bass & Treble)", Icons.Outlined.GraphicEq, AuralisDrawerSection.AUDIO, EqualizerWorkspaceTab.TONE),
     EFFECTS("effects", "Audio Effects", Icons.Outlined.Tune, AuralisDrawerSection.AUDIO, EqualizerWorkspaceTab.EFFECTS),
     VISUALIZER("visualizer", "Visualizations & Scopes", Icons.Outlined.AutoGraph, AuralisDrawerSection.AUDIO),
-    VISUALIZER_BROWSER("visualizer_browser", "Visual Browser (58)", Icons.Outlined.GridView, AuralisDrawerSection.AUDIO),
+    VISUALIZER_BROWSER("visualizer_browser", "Visual Browser (300)", Icons.Outlined.GridView, AuralisDrawerSection.AUDIO),
 
     UI_STUDIO("ui_studio", "Auralis UI Studio", Icons.Outlined.Palette, AuralisDrawerSection.GENERAL),
     SETTINGS("settings", "Settings", Icons.Outlined.Settings, AuralisDrawerSection.GENERAL),

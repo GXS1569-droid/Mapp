@@ -29,24 +29,35 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.QueueMusic
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Fullscreen
 import androidx.compose.material.icons.outlined.FullscreenExit
 import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Shuffle
 import androidx.compose.material.icons.outlined.SkipNext
 import androidx.compose.material.icons.outlined.SkipPrevious
 import androidx.compose.material.icons.outlined.StarOutline
+import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -76,9 +87,12 @@ import com.auralis.audio.domain.model.CustomizableScreenId
 import com.auralis.audio.domain.model.OscilloscopeSettings
 import com.auralis.audio.domain.model.UiComponentId
 import com.auralis.audio.domain.model.VisualPreset
+import com.auralis.audio.domain.model.VisualizationAutoSwitchConfig
+import com.auralis.audio.domain.model.VisualizationAutoSwitchInterval
 import com.auralis.audio.domain.model.VisualizationCategory
 import com.auralis.audio.domain.model.VisualizationConfig
 import com.auralis.audio.domain.model.VisualizationEngineMode
+import com.auralis.audio.domain.model.VisualizationPerformanceMode
 import com.auralis.audio.domain.model.VisualizerQuality
 import com.auralis.audio.ui.components.PowerampHardwarePanel
 import com.auralis.audio.ui.components.PowerampMetricBadge
@@ -86,6 +100,7 @@ import com.auralis.audio.ui.components.PowerampSegmentedTabs
 import com.auralis.audio.ui.components.VisualizerSurfaceView
 import com.auralis.audio.ui.design.LocalAuralisUiConfig
 import com.auralis.audio.ui.viewmodel.AuralisUiState
+import com.auralis.audio.visualization.engine.VisualizationRegistry
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
@@ -123,6 +138,16 @@ fun VisualizerScreen(
     onSkipNext: () -> Unit,
     onSkipPrevious: () -> Unit,
     onSurfaceActiveChanged: (String, Boolean) -> Unit = { _, _ -> },
+    onAdvanceSmart: () -> Unit = { onNextVisualization(null) },
+    onUpdatePerformanceMode: (VisualizationPerformanceMode) -> Unit = {},
+    onUpdateAutoSwitchConfig: (VisualizationAutoSwitchConfig) -> Unit = {},
+    onEnqueueVisualization: (String, Boolean) -> Unit = { _, _ -> },
+    onRemoveFromQueue: (Int) -> Unit = {},
+    onClearQueue: () -> Unit = {},
+    onSelectPlaylist: (String?) -> Unit = {},
+    onCreatePlaylist: (String, List<String>) -> Unit = { _, _ -> },
+    onAddActiveToPlaylist: (String, String) -> Unit = { _, _ -> },
+    onDeletePlaylist: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val vis = uiState.visualizer
@@ -130,6 +155,7 @@ fun VisualizerScreen(
     val keepScreenOn = uiState.settings.keepScreenOnVisualizer
     val uiConfig = LocalAuralisUiConfig.current
     val stageCorner = uiConfig.componentStyle.cornerRadiusDp.dp
+    var showQueueAndPlaylistDialog by remember { mutableStateOf(false) }
 
     if (vis.isFullScreen) {
         FullScreenVisualizerOverlay(
@@ -140,9 +166,11 @@ fun VisualizerScreen(
             onTouchInput = onTouchInput,
             onExitFullScreen = { onSetFullScreen(false) },
             onSelectVisualizationMode = onSelectVisualizationMode,
-            onNextVisualization = { onNextVisualization(null) },
+            onSelectVisualization = onSelectVisualization,
+            onNextVisualization = onAdvanceSmart,
             onPreviousVisualization = { onPreviousVisualization(null) },
             onUpdateVisualizationConfig = onUpdateVisualizationConfig,
+            onUpdateAutoSwitchConfig = onUpdateAutoSwitchConfig,
             onUpdateOscilloscopeSettings = onUpdateOscilloscopeSettings,
             onTogglePlayPause = onTogglePlayPause,
             onSkipNext = onSkipNext,
@@ -152,6 +180,21 @@ fun VisualizerScreen(
             onSurfaceActiveChanged = onSurfaceActiveChanged
         )
         return
+    }
+
+    if (showQueueAndPlaylistDialog) {
+        VisualQueueAndPlaylistDialog(
+            uiState = uiState,
+            onDismiss = { showQueueAndPlaylistDialog = false },
+            onSelectVisualization = onSelectVisualization,
+            onEnqueueActive = { playNext -> onEnqueueVisualization(vis.activeVisualizationId, playNext) },
+            onRemoveQueueIndex = onRemoveFromQueue,
+            onClearQueue = onClearQueue,
+            onSelectPlaylist = onSelectPlaylist,
+            onCreatePlaylist = onCreatePlaylist,
+            onAddActiveToPlaylist = onAddActiveToPlaylist,
+            onDeletePlaylist = onDeletePlaylist
+        )
     }
 
     Column(
@@ -601,6 +644,107 @@ fun VisualizerScreen(
                         onValueChange = { onUpdateTargetFps(it.toInt()) }
                     )
                 }
+
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Adaptive Performance Mode",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "Scale ${(vis.adaptiveWorkloadScale * 100f).roundToInt()}%",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    VisualizationPerformanceMode.entries.forEach { pMode ->
+                        FilterChip(
+                            selected = vis.performanceMode == pMode,
+                            onClick = { onUpdatePerformanceMode(pMode) },
+                            label = { Text(pMode.displayName, maxLines = 1) }
+                        )
+                    }
+                }
+            }
+
+            PowerampHardwarePanel(contentPadding = 12.dp) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "AUTO-SWITCH, QUEUE & PLAYLISTS",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        val activePl = vis.playlists.firstOrNull { it.id == vis.activePlaylistId }
+                        Text(
+                            text = buildString {
+                                append(if (vis.autoSwitchConfig.isEnabled) "Every ${vis.autoSwitchConfig.interval.label}" else "Manual switch")
+                                if (activePl != null) append(" · ${activePl.name}")
+                                if (vis.visualizationQueue.isNotEmpty()) append(" · ${vis.visualizationQueue.size} queued")
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    OutlinedButton(onClick = { showQueueAndPlaylistDialog = true }) {
+                        Icon(Icons.AutoMirrored.Outlined.QueueMusic, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Manage")
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    VisualizationAutoSwitchInterval.entries.forEach { interval ->
+                        FilterChip(
+                            selected = vis.autoSwitchConfig.interval == interval,
+                            onClick = {
+                                onUpdateAutoSwitchConfig(vis.autoSwitchConfig.copy(interval = interval))
+                            },
+                            label = { Text(interval.label, maxLines = 1) }
+                        )
+                    }
+                    FilterChip(
+                        selected = vis.autoSwitchConfig.shuffle,
+                        onClick = {
+                            onUpdateAutoSwitchConfig(vis.autoSwitchConfig.copy(shuffle = !vis.autoSwitchConfig.shuffle))
+                        },
+                        leadingIcon = { Icon(Icons.Outlined.Shuffle, contentDescription = null, modifier = Modifier.size(15.dp)) },
+                        label = { Text("Shuffle") }
+                    )
+                    FilterChip(
+                        selected = vis.autoSwitchConfig.pauseWhenAudioPaused,
+                        onClick = {
+                            onUpdateAutoSwitchConfig(
+                                vis.autoSwitchConfig.copy(pauseWhenAudioPaused = !vis.autoSwitchConfig.pauseWhenAudioPaused)
+                            )
+                        },
+                        label = { Text("Pause w/ Audio") }
+                    )
+                }
             }
 
             VisualizationConfigAndPresetsSection(
@@ -629,9 +773,11 @@ private fun FullScreenVisualizerOverlay(
     onTouchInput: (Float, Float, Boolean) -> Unit,
     onExitFullScreen: () -> Unit,
     onSelectVisualizationMode: (VisualizationEngineMode) -> Unit,
+    onSelectVisualization: (String) -> Unit,
     onNextVisualization: () -> Unit,
     onPreviousVisualization: () -> Unit,
     onUpdateVisualizationConfig: (VisualizationConfig) -> Unit,
+    onUpdateAutoSwitchConfig: (VisualizationAutoSwitchConfig) -> Unit,
     onUpdateOscilloscopeSettings: (OscilloscopeSettings) -> Unit,
     onTogglePlayPause: () -> Unit,
     onSkipNext: () -> Unit,
@@ -652,6 +798,7 @@ private fun FullScreenVisualizerOverlay(
     val view = LocalView.current
     var showHud by remember { mutableStateOf(true) }
     var showQuickSettings by remember { mutableStateOf(false) }
+    var pinControls by remember { mutableStateOf(false) }
 
     BackHandler { onExitFullScreen() }
 
@@ -669,8 +816,8 @@ private fun FullScreenVisualizerOverlay(
         }
     }
 
-    LaunchedEffect(showHud, showQuickSettings) {
-        if (showHud && !showQuickSettings) {
+    LaunchedEffect(showHud, showQuickSettings, pinControls) {
+        if (showHud && !showQuickSettings && !pinControls) {
             delay(4000L)
             showHud = false
         }
@@ -742,6 +889,13 @@ private fun FullScreenVisualizerOverlay(
                             )
                         }
                         Row {
+                            IconButton(onClick = { pinControls = !pinControls }) {
+                                Icon(
+                                    imageVector = if (pinControls) Icons.Outlined.Lock else Icons.Outlined.LockOpen,
+                                    contentDescription = if (pinControls) "Unpin HUD controls" else "Pin HUD controls",
+                                    tint = if (pinControls) MaterialTheme.colorScheme.primary else Color.White
+                                )
+                            }
                             if (showEngineControls) {
                                 IconButton(onClick = { showQuickSettings = !showQuickSettings }) {
                                     Icon(Icons.Outlined.Tune, contentDescription = "Quick settings", tint = Color.White)
@@ -863,6 +1017,89 @@ private fun FullScreenVisualizerOverlay(
                     }
 
                     if (showTransportHud) {
+                        if (activeEngineMode == VisualizationEngineMode.AURALIS_VISUAL_ENGINE) {
+                            val quickStripVisuals = remember(
+                                vis.availableVisualizations,
+                                vis.activeMainCategory,
+                                vis.activePlaylistId,
+                                vis.playlists,
+                                vis.recentVisualizationIds
+                            ) {
+                                val plIds = vis.playlists.firstOrNull { it.id == vis.activePlaylistId }?.visualizationIds.orEmpty()
+                                val combinedIds = (plIds + vis.recentVisualizationIds).distinct()
+                                val resolved = combinedIds.mapNotNull { VisualizationRegistry.findDescriptor(it) }
+                                val peers = vis.availableVisualizations.filter { it.belongsToMainCategory(vis.activeMainCategory) }
+                                (resolved + peers).distinctBy { it.id }.take(18)
+                            }
+                            if (quickStripVisuals.isNotEmpty()) {
+                                LazyRow(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    items(quickStripVisuals, key = { "fs_strip_${it.id}" }) { itemDesc ->
+                                        val selected = itemDesc.id == vis.activeVisualizationId
+                                        Surface(
+                                            modifier = Modifier
+                                                .width(96.dp)
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .clickable { onSelectVisualization(itemDesc.id) },
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = Color(0xFF0E1420),
+                                            border = BorderStroke(
+                                                if (selected) 1.6.dp else 1.dp,
+                                                if (selected) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.22f)
+                                            )
+                                        ) {
+                                            Column {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .height(42.dp)
+                                                        .background(Color(itemDesc.defaultConfig.effectiveBackgroundArgb()))
+                                                ) {
+                                                    VisualizationCardThumbnail(descriptor = itemDesc, modifier = Modifier.fillMaxSize())
+                                                }
+                                                Text(
+                                                    text = itemDesc.name,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = if (selected) MaterialTheme.colorScheme.primary else Color.White,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                FilterChip(
+                                    selected = vis.autoSwitchConfig.isEnabled,
+                                    onClick = {
+                                        val nextInt = if (vis.autoSwitchConfig.isEnabled) {
+                                            VisualizationAutoSwitchInterval.OFF
+                                        } else {
+                                            VisualizationAutoSwitchInterval.SEC_30
+                                        }
+                                        onUpdateAutoSwitchConfig(vis.autoSwitchConfig.copy(interval = nextInt))
+                                    },
+                                    leadingIcon = { Icon(Icons.Outlined.Timer, contentDescription = null, modifier = Modifier.size(14.dp)) },
+                                    label = { Text(if (vis.autoSwitchConfig.isEnabled) "Auto ${vis.autoSwitchConfig.interval.label}" else "Auto Off") }
+                                )
+                                FilterChip(
+                                    selected = vis.autoSwitchConfig.shuffle,
+                                    onClick = {
+                                        onUpdateAutoSwitchConfig(vis.autoSwitchConfig.copy(shuffle = !vis.autoSwitchConfig.shuffle))
+                                    },
+                                    leadingIcon = { Icon(Icons.Outlined.Shuffle, contentDescription = null, modifier = Modifier.size(14.dp)) },
+                                    label = { Text("Shuffle") }
+                                )
+                            }
+                        }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1021,6 +1258,167 @@ private fun SliderControlRow(
             valueRange = range
         )
     }
+}
+
+@Composable
+private fun VisualQueueAndPlaylistDialog(
+    uiState: AuralisUiState,
+    onDismiss: () -> Unit,
+    onSelectVisualization: (String) -> Unit,
+    onEnqueueActive: (Boolean) -> Unit,
+    onRemoveQueueIndex: (Int) -> Unit,
+    onClearQueue: () -> Unit,
+    onSelectPlaylist: (String?) -> Unit,
+    onCreatePlaylist: (String, List<String>) -> Unit,
+    onAddActiveToPlaylist: (String, String) -> Unit,
+    onDeletePlaylist: (String) -> Unit
+) {
+    val vis = uiState.visualizer
+    var newPlaylistName by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Visual Queue & Playlists", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "Up Next Queue (${vis.visualizationQueue.size})",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { onEnqueueActive(false) }, modifier = Modifier.weight(1f)) {
+                        Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Queue Current", maxLines = 1)
+                    }
+                    if (vis.visualizationQueue.isNotEmpty()) {
+                        TextButton(onClick = onClearQueue) { Text("Clear") }
+                    }
+                }
+                if (vis.visualizationQueue.isEmpty()) {
+                    Text(
+                        text = "Queue is empty. Add visuals from the browser or active view.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    vis.visualizationQueue.forEachIndexed { idx, qId ->
+                        val qDesc = VisualizationRegistry.findDescriptor(qId)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable { onSelectVisualization(qId) }
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "${idx + 1}. ${qDesc?.name ?: qId}",
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            IconButton(onClick = { onRemoveQueueIndex(idx) }, modifier = Modifier.size(28.dp)) {
+                                Icon(Icons.Outlined.DeleteOutline, contentDescription = "Remove", modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Visualization Playlists",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = newPlaylistName,
+                        onValueChange = { newPlaylistName = it },
+                        placeholder = { Text("New playlist name") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Button(
+                        onClick = {
+                            if (newPlaylistName.isNotBlank()) {
+                                onCreatePlaylist(newPlaylistName, listOf(vis.activeVisualizationId))
+                                newPlaylistName = ""
+                            }
+                        },
+                        enabled = newPlaylistName.isNotBlank()
+                    ) {
+                        Text("Create")
+                    }
+                }
+
+                FilterChip(
+                    selected = vis.activePlaylistId == null,
+                    onClick = { onSelectPlaylist(null) },
+                    label = { Text("All Catalog (${vis.availableVisualizations.size})") }
+                )
+
+                vis.playlists.forEach { pl ->
+                    val active = vis.activePlaylistId == pl.id
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { onSelectPlaylist(pl.id) },
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(
+                            1.dp,
+                            if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
+                        )
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = pl.name,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "${pl.visualizationIds.size} visuals · ${if (pl.isBuiltIn) "Curated" else "Custom"}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            if (!pl.isBuiltIn) {
+                                Row {
+                                    TextButton(onClick = { onAddActiveToPlaylist(pl.id, vis.activeVisualizationId) }) {
+                                        Text("+Current")
+                                    }
+                                    IconButton(onClick = { onDeletePlaylist(pl.id) }, modifier = Modifier.size(32.dp)) {
+                                        Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete", modifier = Modifier.size(16.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Done") }
+        }
+    )
 }
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {

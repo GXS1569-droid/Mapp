@@ -7,6 +7,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -22,19 +24,33 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
+import androidx.compose.material.icons.automirrored.outlined.QueueMusic
+import androidx.compose.material.icons.automirrored.outlined.Sort
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Fullscreen
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.StarOutline
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -59,6 +75,7 @@ import com.auralis.audio.domain.model.UiComponentId
 import com.auralis.audio.domain.model.VisualPreset
 import com.auralis.audio.domain.model.VisualizationDescriptor
 import com.auralis.audio.domain.model.VisualizationMainCategory
+import com.auralis.audio.domain.model.VisualizationPlaylist
 import com.auralis.audio.domain.model.VisualizationThumbnailMotif
 import com.auralis.audio.ui.design.LocalAuralisUiConfig
 import com.auralis.audio.ui.viewmodel.AuralisUiState
@@ -71,7 +88,16 @@ import kotlin.math.sin
 private enum class BrowserFilterScope {
     ALL,
     FAVORITES,
+    RECENT,
+    PLAYLISTS,
     CATEGORY
+}
+
+private enum class BrowserSortMode(val label: String) {
+    DEFAULT("Catalog"),
+    NAME_ASC("Name A-Z"),
+    CATEGORY("Category"),
+    PERF_LIGHT_FIRST("Lightest First")
 }
 
 @Composable
@@ -80,32 +106,53 @@ fun VisualizerBrowserScreen(
     onSelectVisualization: (String) -> Unit,
     onToggleFavorite: (String) -> Unit,
     onApplyPreset: (VisualPreset) -> Unit,
+    onLaunchFullscreen: (String) -> Unit = onSelectVisualization,
+    onEnqueueVisualization: (String, Boolean) -> Unit = { _, _ -> },
+    onSelectPlaylist: (String?) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val vis = uiState.visualizer
     val allVisuals = vis.availableVisualizations
     val favorites = vis.favoriteVisualizationIds
+    val recentIds = vis.recentVisualizationIds
     val uiConfig = LocalAuralisUiConfig.current
     val browserLayout = uiConfig.layoutFor(CustomizableScreenId.VISUALIZER_BROWSER)
 
     var searchQuery by remember { mutableStateOf("") }
     var filterScope by remember { mutableStateOf(BrowserFilterScope.ALL) }
     var selectedMainCategory by remember { mutableStateOf<VisualizationMainCategory?>(null) }
+    var sortMode by remember { mutableStateOf(BrowserSortMode.DEFAULT) }
+    var showSortMenu by remember { mutableStateOf(false) }
+    var inspectedDescriptor by remember { mutableStateOf<VisualizationDescriptor?>(null) }
 
     val orderedMainCategories = remember {
         VisualizationMainCategory.entries.sortedBy { it.sortOrder }
     }
 
-    val filteredVisuals = remember(allVisuals, favorites, searchQuery, filterScope, selectedMainCategory) {
+    val filteredVisuals = remember(allVisuals, favorites, recentIds, searchQuery, filterScope, selectedMainCategory, sortMode) {
         val trimmed = searchQuery.trim()
-        allVisuals.filter { desc ->
+        val recentSet = recentIds.toSet()
+        val base = allVisuals.filter { desc ->
             val matchesScope = when (filterScope) {
                 BrowserFilterScope.ALL -> true
                 BrowserFilterScope.FAVORITES -> desc.id in favorites
+                BrowserFilterScope.RECENT -> desc.id in recentSet
+                BrowserFilterScope.PLAYLISTS -> false
                 BrowserFilterScope.CATEGORY -> selectedMainCategory?.let { desc.belongsToMainCategory(it) } ?: true
             }
             val matchesQuery = trimmed.isEmpty() || VisualizationRegistry.matchesSearchQuery(desc, trimmed)
             matchesScope && matchesQuery
+        }
+        when {
+            filterScope == BrowserFilterScope.RECENT && sortMode == BrowserSortMode.DEFAULT -> {
+                val orderMap = recentIds.withIndex().associate { it.value to it.index }
+                base.sortedBy { orderMap[it.id] ?: Int.MAX_VALUE }
+            }
+            sortMode == BrowserSortMode.DEFAULT -> base
+            sortMode == BrowserSortMode.NAME_ASC -> base.sortedBy { it.name.lowercase() }
+            sortMode == BrowserSortMode.CATEGORY -> base.sortedWith(compareBy({ it.primaryCategory.sortOrder }, { it.name.lowercase() }))
+            sortMode == BrowserSortMode.PERF_LIGHT_FIRST -> base.sortedWith(compareBy({ it.perfTier.ordinal }, { it.name.lowercase() }))
+            else -> base
         }
     }
 
@@ -117,6 +164,26 @@ fun VisualizerBrowserScreen(
 
     val topHeaderSlots = browserLayout.slots.filter {
         it.visible && (it.componentId == UiComponentId.VIS_BROWSER_SEARCH || it.componentId == UiComponentId.VIS_BROWSER_CATEGORIES)
+    }
+
+    inspectedDescriptor?.let { detailDesc ->
+        VisualizationDetailDialog(
+            descriptor = detailDesc,
+            isSelected = detailDesc.id == vis.activeVisualizationId,
+            isFavorite = detailDesc.id in favorites,
+            onDismiss = { inspectedDescriptor = null },
+            onSelect = {
+                onSelectVisualization(detailDesc.id)
+                inspectedDescriptor = null
+            },
+            onLaunchFullscreen = {
+                onLaunchFullscreen(detailDesc.id)
+                inspectedDescriptor = null
+            },
+            onToggleFavorite = { onToggleFavorite(detailDesc.id) },
+            onPlayNext = { onEnqueueVisualization(detailDesc.id, true) },
+            onAddToQueue = { onEnqueueVisualization(detailDesc.id, false) }
+        )
     }
 
     Column(modifier = modifier.fillMaxSize()) {
@@ -167,6 +234,26 @@ fun VisualizerBrowserScreen(
                                 label = { Text("Favorites (${favorites.size})") }
                             )
                         }
+                        item(key = "filter_recent") {
+                            FilterChip(
+                                selected = filterScope == BrowserFilterScope.RECENT,
+                                onClick = {
+                                    filterScope = BrowserFilterScope.RECENT
+                                    selectedMainCategory = null
+                                },
+                                label = { Text("Recent (${recentIds.size})") }
+                            )
+                        }
+                        item(key = "filter_playlists") {
+                            FilterChip(
+                                selected = filterScope == BrowserFilterScope.PLAYLISTS,
+                                onClick = {
+                                    filterScope = BrowserFilterScope.PLAYLISTS
+                                    selectedMainCategory = null
+                                },
+                                label = { Text("Playlists (${vis.playlists.size})") }
+                            )
+                        }
                         items(orderedMainCategories, key = { it.name }) { category ->
                             val count = mainCategoryCounts[category] ?: 0
                             FilterChip(
@@ -184,7 +271,52 @@ fun VisualizerBrowserScreen(
             }
         }
 
-        Spacer(modifier = Modifier.height(6.dp))
+        if (filterScope != BrowserFilterScope.PLAYLISTS) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = when (filterScope) {
+                        BrowserFilterScope.ALL -> "Showing ${filteredVisuals.size} of ${allVisuals.size} visualizations"
+                        BrowserFilterScope.FAVORITES -> "Favorites (${filteredVisuals.size})"
+                        BrowserFilterScope.RECENT -> "Recently Used (${filteredVisuals.size})"
+                        BrowserFilterScope.CATEGORY -> "${selectedMainCategory?.displayName ?: "Category"} (${filteredVisuals.size})"
+                        BrowserFilterScope.PLAYLISTS -> ""
+                    },
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Box {
+                    OutlinedButton(
+                        onClick = { showSortMenu = true },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Icon(Icons.AutoMirrored.Outlined.Sort, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(sortMode.label, style = MaterialTheme.typography.labelMedium)
+                    }
+                    DropdownMenu(
+                        expanded = showSortMenu,
+                        onDismissRequest = { showSortMenu = false }
+                    ) {
+                        BrowserSortMode.entries.forEach { mode ->
+                            DropdownMenuItem(
+                                text = { Text(mode.label) },
+                                onClick = {
+                                    sortMode = mode
+                                    showSortMenu = false
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        }
 
         val showPresets = browserLayout.isVisible(UiComponentId.VIS_BROWSER_PRESETS)
         val presetsFirst = browserLayout.slots.indexOfFirst { it.componentId == UiComponentId.VIS_BROWSER_PRESETS } <=
@@ -199,135 +331,349 @@ fun VisualizerBrowserScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.fillMaxSize()
         ) {
-            if (showPresets && presetsFirst && searchQuery.isBlank() && filterScope == BrowserFilterScope.ALL && uiState.visualPresets.isNotEmpty()) {
-                item(span = { GridItemSpan(maxLineSpan) }, key = "featured_presets_header") {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            text = "Curated Visual Presets",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onBackground
-                        )
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            items(uiState.visualPresets, key = { "browser_preset_${it.id}" }) { preset ->
-                                val palette = preset.config.palette
-                                Surface(
-                                    modifier = Modifier
-                                        .width(168.dp)
-                                        .clip(RoundedCornerShape(cardRadius))
-                                        .clickable { onApplyPreset(preset) },
-                                    shape = RoundedCornerShape(cardRadius),
-                                    color = MaterialTheme.colorScheme.surface.copy(alpha = uiConfig.colors.surfaceAlpha),
-                                    contentColor = MaterialTheme.colorScheme.onSurface,
-                                    border = BorderStroke(
-                                        cardBorderWidth,
-                                        if (vis.activePresetId == preset.id) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
-                                        }
-                                    )
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+            if (filterScope == BrowserFilterScope.PLAYLISTS) {
+                items(vis.playlists, key = { "vpl_${it.id}" }, span = { GridItemSpan(maxLineSpan) }) { playlist ->
+                    VisualizationPlaylistRowCard(
+                        playlist = playlist,
+                        isActive = vis.activePlaylistId == playlist.id,
+                        cardRadius = cardRadius,
+                        cardBorderWidth = cardBorderWidth,
+                        onActivate = {
+                            onSelectPlaylist(playlist.id)
+                            playlist.visualizationIds.firstOrNull()?.let { onSelectVisualization(it) }
+                        }
+                    )
+                }
+            } else {
+                if (showPresets && presetsFirst && searchQuery.isBlank() && filterScope == BrowserFilterScope.ALL && uiState.visualPresets.isNotEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }, key = "featured_presets_header") {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = "Curated Visual Presets",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onBackground
+                            )
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                items(uiState.visualPresets, key = { "browser_preset_${it.id}" }) { preset ->
+                                    val palette = preset.config.palette
+                                    Surface(
+                                        modifier = Modifier
+                                            .width(168.dp)
+                                            .clip(RoundedCornerShape(cardRadius))
+                                            .clickable { onApplyPreset(preset) },
+                                        shape = RoundedCornerShape(cardRadius),
+                                        color = MaterialTheme.colorScheme.surface.copy(alpha = uiConfig.colors.surfaceAlpha),
+                                        contentColor = MaterialTheme.colorScheme.onSurface,
+                                        border = BorderStroke(
+                                            cardBorderWidth,
+                                            if (vis.activePresetId == preset.id) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+                                            }
+                                        )
                                     ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(22.dp)
-                                                .clip(RoundedCornerShape(6.dp))
-                                                .background(
-                                                    Brush.linearGradient(
-                                                        listOf(
-                                                            Color(palette.primaryArgb),
-                                                            Color(palette.secondaryArgb)
+                                        Row(
+                                            modifier = Modifier.padding(10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(22.dp)
+                                                    .clip(RoundedCornerShape(6.dp))
+                                                    .background(
+                                                        Brush.linearGradient(
+                                                            listOf(
+                                                                Color(palette.primaryArgb),
+                                                                Color(palette.secondaryArgb)
+                                                            )
                                                         )
                                                     )
+                                            )
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = preset.name,
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
                                                 )
-                                        )
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = preset.name,
-                                                style = MaterialTheme.typography.labelLarge,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            Text(
-                                                text = palette.displayName,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 1
-                                            )
+                                                Text(
+                                                    text = palette.displayName,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1
+                                                )
+                                            }
                                         }
                                     }
                                 }
                             }
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "All Visualizations (${filteredVisuals.size})",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onBackground
+                            )
                         }
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "All Visualizations (${filteredVisuals.size})",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onBackground
+                    }
+                }
+
+                if (filteredVisuals.isEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }, key = "empty_visuals") {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 24.dp),
+                            shape = RoundedCornerShape(cardRadius),
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = uiConfig.colors.surfaceAlpha),
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            border = BorderStroke(cardBorderWidth, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(24.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = "No matching visualizations",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = when {
+                                        filterScope == BrowserFilterScope.FAVORITES && searchQuery.isBlank() ->
+                                            "Tap the star on any visualization card to save it to Favorites."
+                                        filterScope == BrowserFilterScope.RECENT && searchQuery.isBlank() ->
+                                            "Visualizations you launch will appear here for quick recall."
+                                        else ->
+                                            "Try clearing your search query or selecting another category."
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    items(filteredVisuals, key = { it.id }) { descriptor ->
+                        val isSelected = descriptor.id == vis.activeVisualizationId
+                        val isFav = descriptor.id in favorites
+                        VisualizationGridCard(
+                            descriptor = descriptor,
+                            isSelected = isSelected,
+                            isFavorite = isFav,
+                            onSelect = { onSelectVisualization(descriptor.id) },
+                            onInspect = { inspectedDescriptor = descriptor },
+                            onToggleFavorite = { onToggleFavorite(descriptor.id) }
                         )
                     }
                 }
             }
+        }
+    }
+}
 
-            if (filteredVisuals.isEmpty()) {
-                item(span = { GridItemSpan(maxLineSpan) }, key = "empty_visuals") {
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 24.dp),
-                        shape = RoundedCornerShape(cardRadius),
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = uiConfig.colors.surfaceAlpha),
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                        border = BorderStroke(cardBorderWidth, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(24.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Text(
-                                text = "No matching visualizations",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                text = when {
-                                    filterScope == BrowserFilterScope.FAVORITES && searchQuery.isBlank() ->
-                                        "Tap the star on any visualization card to save it to Favorites."
-                                    filterScope == BrowserFilterScope.CATEGORY &&
-                                        selectedMainCategory != null &&
-                                        (mainCategoryCounts[selectedMainCategory] ?: 0) == 0 ->
-                                        "${selectedMainCategory!!.displayName} is ready in the Auralis 24-category catalog; select All or another category."
-                                    else ->
-                                        "Try clearing your search query or selecting another category."
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
+@Composable
+private fun VisualizationPlaylistRowCard(
+    playlist: VisualizationPlaylist,
+    isActive: Boolean,
+    cardRadius: androidx.compose.ui.unit.Dp,
+    cardBorderWidth: androidx.compose.ui.unit.Dp,
+    onActivate: () -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(cardRadius))
+            .clickable(onClick = onActivate),
+        shape = RoundedCornerShape(cardRadius),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(
+            if (isActive) cardBorderWidth + 0.8.dp else cardBorderWidth,
+            if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
+        )
+    ) {
+        Row(
+            modifier = Modifier.padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            val previewDesc = playlist.visualizationIds.firstOrNull()?.let { VisualizationRegistry.findDescriptor(it) }
+            if (previewDesc != null) {
+                Box(
+                    modifier = Modifier
+                        .size(width = 72.dp, height = 52.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(previewDesc.defaultConfig.effectiveBackgroundArgb()))
+                ) {
+                    VisualizationCardThumbnail(descriptor = previewDesc, modifier = Modifier.fillMaxSize())
                 }
-            } else {
-                items(filteredVisuals, key = { it.id }) { descriptor ->
-                    val isSelected = descriptor.id == vis.activeVisualizationId
-                    val isFav = descriptor.id in favorites
-                    VisualizationGridCard(
-                        descriptor = descriptor,
-                        isSelected = isSelected,
-                        isFavorite = isFav,
-                        onSelect = { onSelectVisualization(descriptor.id) },
-                        onToggleFavorite = { onToggleFavorite(descriptor.id) }
+            }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    text = playlist.name,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                )
+                if (playlist.description.isNotBlank()) {
+                    Text(
+                        text = playlist.description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Text(
+                    text = "${playlist.visualizationIds.size} visualizations · ${if (playlist.isBuiltIn) "Curated" else "Custom"}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            Icon(
+                imageVector = Icons.Outlined.PlayArrow,
+                contentDescription = "Play playlist",
+                tint = MaterialTheme.colorScheme.primary
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun VisualizationDetailDialog(
+    descriptor: VisualizationDescriptor,
+    isSelected: Boolean,
+    isFavorite: Boolean,
+    onDismiss: () -> Unit,
+    onSelect: () -> Unit,
+    onLaunchFullscreen: () -> Unit,
+    onToggleFavorite: () -> Unit,
+    onPlayNext: () -> Unit,
+    onAddToQueue: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(descriptor.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = "${descriptor.primaryCategory.displayName} · Cat ${descriptor.category.code}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                IconButton(onClick = onToggleFavorite) {
+                    Icon(
+                        imageVector = if (isFavorite) Icons.Filled.Star else Icons.Outlined.StarOutline,
+                        contentDescription = "Favorite",
+                        tint = if (isFavorite) Color(0xFFFFD166) else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(124.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(descriptor.defaultConfig.effectiveBackgroundArgb()))
+                ) {
+                    VisualizationCardThumbnail(descriptor = descriptor, modifier = Modifier.fillMaxSize())
+                }
+                Text(descriptor.description, style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    text = "Engine: ${descriptor.renderTech.label} · Tier: ${descriptor.perfTier.name}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (descriptor.searchTags.isNotEmpty() || descriptor.secondaryCategories.isNotEmpty()) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        descriptor.secondaryCategories.forEach { cat ->
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer
+                            ) {
+                                Text(
+                                    cat.shortName,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+                        descriptor.searchTags.take(6).forEach { tag ->
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant
+                            ) {
+                                Text(
+                                    "#$tag",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+                if (descriptor.customParameterDefs.isNotEmpty()) {
+                    Text(
+                        text = "Custom Parameters: ${descriptor.customParameterDefs.joinToString { it.label }}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(onClick = onPlayNext, modifier = Modifier.weight(1f)) {
+                        Icon(Icons.AutoMirrored.Outlined.PlaylistAdd, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Play Next")
+                    }
+                    OutlinedButton(onClick = onAddToQueue, modifier = Modifier.weight(1f)) {
+                        Icon(Icons.AutoMirrored.Outlined.QueueMusic, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Add Queue")
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = onLaunchFullscreen) {
+                    Icon(Icons.Outlined.Fullscreen, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Fullscreen")
+                }
+                Button(onClick = onSelect) {
+                    Text(if (isSelected) "Active" else "Apply")
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Close") }
         }
-    }
+    )
 }
 
 @Composable
@@ -336,6 +682,7 @@ private fun VisualizationGridCard(
     isSelected: Boolean,
     isFavorite: Boolean,
     onSelect: () -> Unit,
+    onInspect: () -> Unit,
     onToggleFavorite: () -> Unit
 ) {
     val uiConfig = LocalAuralisUiConfig.current
@@ -390,19 +737,33 @@ private fun VisualizationGridCard(
                     )
                 }
 
-                IconButton(
-                    onClick = onToggleFavorite,
+                Row(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(4.dp)
-                        .size(30.dp)
                 ) {
-                    Icon(
-                        imageVector = if (isFavorite) Icons.Filled.Star else Icons.Outlined.StarOutline,
-                        contentDescription = if (isFavorite) "Remove favorite" else "Favorite",
-                        tint = if (isFavorite) Color(0xFFFFD166) else Color.White.copy(alpha = 0.85f),
-                        modifier = Modifier.size(18.dp)
-                    )
+                    IconButton(
+                        onClick = onInspect,
+                        modifier = Modifier.size(30.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Info,
+                            contentDescription = "Details & Queue",
+                            tint = Color.White.copy(alpha = 0.88f),
+                            modifier = Modifier.size(17.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = onToggleFavorite,
+                        modifier = Modifier.size(30.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (isFavorite) Icons.Filled.Star else Icons.Outlined.StarOutline,
+                            contentDescription = if (isFavorite) "Remove favorite" else "Favorite",
+                            tint = if (isFavorite) Color(0xFFFFD166) else Color.White.copy(alpha = 0.85f),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             }
 
@@ -443,7 +804,7 @@ private fun VisualizationGridCard(
 }
 
 @Composable
-private fun VisualizationCardThumbnail(
+internal fun VisualizationCardThumbnail(
     descriptor: VisualizationDescriptor,
     modifier: Modifier = Modifier
 ) {
@@ -483,8 +844,60 @@ private fun VisualizationCardThumbnail(
             VisualizationThumbnailMotif.SPATIAL_METERS -> drawSpatialMetersPreview(c1 = c1, c2 = c2, c3 = c3)
             VisualizationThumbnailMotif.SPATIAL_RADAR -> drawSpatialPreview(orbitMode = false, c1 = c1, c2 = c2, c3 = c3)
             VisualizationThumbnailMotif.SPATIAL_ORBIT -> drawSpatialPreview(orbitMode = true, c1 = c1, c2 = c2, c3 = c3)
+            VisualizationThumbnailMotif.CYBER_CITY -> drawCyberCityPreview(c1 = c1, c2 = c2, c3 = c3)
+            VisualizationThumbnailMotif.OCEAN_CAUSTICS -> drawAbstractFluidPreview(c1 = c2, c2 = c1, c3 = c3, seed = seed + 3)
+            VisualizationThumbnailMotif.CELLULAR_BIO -> drawParticlePreview(orbital = false, burst = false, c1 = c2, c2 = c1, c3 = c3, seed = seed + 5)
+            VisualizationThumbnailMotif.MATHEMATICAL_CURVE -> drawWaveformPreview(circular = true, layers = 2, c1 = c1, c2 = c3, c3 = c2, seed = seed)
+            VisualizationThumbnailMotif.MOTION_GLYPHS -> drawRetroMatrixPreview(c1 = c3, c2 = c1, c3 = c2, seed = seed + 11)
+            VisualizationThumbnailMotif.DREAM_HORIZON -> drawDreamHorizonPreview(c1 = c1, c2 = c2, c3 = c3)
+            VisualizationThumbnailMotif.AUDIO_CONSOLE -> drawSpatialMetersPreview(c1 = c1, c2 = c3, c3 = c2)
+            VisualizationThumbnailMotif.LIGHT_BEAMS -> drawAbstractLightPreview(c1 = c1, c2 = c3, c3 = c2, seed = seed + 7)
+            VisualizationThumbnailMotif.ARCHITECTURE_GRID -> drawRetroVectorPreview(c1 = c2, c2 = c1, c3 = c3)
+            VisualizationThumbnailMotif.GLITCH_SIGNAL -> drawGlitchPreview(c1 = c1, c2 = c2, c3 = c3, seed = seed)
+            VisualizationThumbnailMotif.MINIMAL_LINE -> drawMinimalLinePreview(c1 = c1, c2 = c2)
+            VisualizationThumbnailMotif.NATURE_AURORA -> drawSpectrumMountainPreview(c1 = c1, c2 = c2, c3 = c3)
         }
     }
+}
+
+private fun DrawScope.drawCyberCityPreview(c1: Color, c2: Color, c3: Color) {
+    drawRetroGridPreview(c1, c2, c3)
+    val w = size.width; val h = size.height; val horizon = h * 0.42f
+    for (b in 0 until 7) {
+        val bx = w * (0.08f + b * 0.13f)
+        val bh = h * (0.14f + ((b * 3) % 4) * 0.06f)
+        drawRect(c2.copy(alpha = 0.7f), Offset(bx, horizon - bh), Size(w * 0.08f, bh))
+    }
+}
+
+private fun DrawScope.drawDreamHorizonPreview(c1: Color, c2: Color, c3: Color) {
+    val w = size.width; val h = size.height
+    drawRect(Brush.verticalGradient(listOf(c2.copy(alpha = 0.55f), c1.copy(alpha = 0.35f), Color.Black)))
+    drawCircle(Brush.radialGradient(listOf(c3.copy(alpha = 0.7f), Color.Transparent)), radius = h * 0.34f, center = Offset(w * 0.5f, h * 0.45f))
+    drawLine(c3.copy(alpha = 0.65f), Offset(0f, h * 0.62f), Offset(w, h * 0.62f), strokeWidth = 2f)
+}
+
+private fun DrawScope.drawGlitchPreview(c1: Color, c2: Color, c3: Color, seed: Int) {
+    val w = size.width; val h = size.height
+    for (i in 0 until 6) {
+        val y = h * (0.15f + i * 0.13f)
+        val offset = (((seed + i * 17) % 10) - 5) * 4f
+        drawRect(c1.copy(alpha = 0.7f), Offset(w * 0.15f + offset, y), Size(w * 0.55f, 4f))
+        drawRect(c2.copy(alpha = 0.6f), Offset(w * 0.22f - offset, y + 3f), Size(w * 0.45f, 3f))
+    }
+    drawLine(c3, Offset(0f, h * 0.5f), Offset(w, h * 0.5f), strokeWidth = 1.5f)
+}
+
+private fun DrawScope.drawMinimalLinePreview(c1: Color, c2: Color) {
+    val w = size.width; val h = size.height
+    val path = Path()
+    for (i in 0..40) {
+        val u = i / 40f
+        val y = h * 0.5f + sin(u * PI.toFloat() * 2f) * h * 0.12f
+        if (i == 0) path.moveTo(0f, y) else path.lineTo(u * w, y)
+    }
+    drawPath(path, c1, style = Stroke(width = 2.4f, cap = StrokeCap.Round))
+    drawCircle(c2.copy(alpha = 0.6f), radius = 4f, center = Offset(w * 0.5f, h * 0.5f))
 }
 
 private fun DrawScope.drawOscilloscopePreview(isXy: Boolean, c1: Color, c2: Color) {

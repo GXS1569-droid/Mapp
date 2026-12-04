@@ -9,29 +9,43 @@ import com.auralis.audio.domain.model.VisualizationDescriptor
 import com.auralis.audio.domain.model.VisualizationEngineMode
 import com.auralis.audio.domain.model.VisualizationMainCategory
 import com.auralis.audio.domain.model.VisualizationPerfTier
+import com.auralis.audio.domain.model.VisualizationPlaylist
 import com.auralis.audio.domain.model.VisualizationRenderTech
 import com.auralis.audio.domain.model.VisualizationThumbnailMotif
 import com.auralis.audio.domain.model.VisualizationThumbnailSpec
+import com.auralis.audio.visualization.visualizations.AbstractArtExpansionVisualizations
 import com.auralis.audio.visualization.visualizations.AbstractVisualizations
+import com.auralis.audio.visualization.visualizations.ArchitectureVisualizations
+import com.auralis.audio.visualization.visualizations.AudioInstrumentVisualizations
+import com.auralis.audio.visualization.visualizations.CosmicSpaceVisualizations
+import com.auralis.audio.visualization.visualizations.CyberpunkAndRetroExpansionVisualizations
+import com.auralis.audio.visualization.visualizations.DreamscapeVisualizations
+import com.auralis.audio.visualization.visualizations.FluidLiquidVisualizations
+import com.auralis.audio.visualization.visualizations.FractalVisualizations
+import com.auralis.audio.visualization.visualizations.GeoAndParticleExpansionVisualizations
 import com.auralis.audio.visualization.visualizations.GeometricVisualizations
+import com.auralis.audio.visualization.visualizations.GlitchDigitalVisualizations
+import com.auralis.audio.visualization.visualizations.KaleidoscopeVisualizations
+import com.auralis.audio.visualization.visualizations.LightEnergyVisualizations
+import com.auralis.audio.visualization.visualizations.MathematicalVisualizations
+import com.auralis.audio.visualization.visualizations.MinimalCleanVisualizations
+import com.auralis.audio.visualization.visualizations.MotionTypographyVisualizations
+import com.auralis.audio.visualization.visualizations.NatureElementVisualizations
+import com.auralis.audio.visualization.visualizations.OrganicCellularVisualizations
 import com.auralis.audio.visualization.visualizations.ParticleVisualizations
 import com.auralis.audio.visualization.visualizations.RetroDigitalVisualizations
 import com.auralis.audio.visualization.visualizations.SpectrumVisualizations
+import com.auralis.audio.visualization.visualizations.SpectrumWaveOscExpansionVisualizations
 import com.auralis.audio.visualization.visualizations.StereoSpatialVisualizations
+import com.auralis.audio.visualization.visualizations.UnderwaterVisualizations
 import com.auralis.audio.visualization.visualizations.WaveformVisualizations
+import com.auralis.audio.visualization.visualizations.Worlds3DTunnelVisualizations
 import java.util.EnumMap
+import kotlin.random.Random
 
 /**
- * Central registration directory for all native Auralis visualizations across both
- * legacy Categories A-H (58 baseline visualizations) and the scalable 24-category taxonomy:
- * - Category A (2): Permanent Dual-Mode Oscilloscopes (Classic X-T, Stereo XY)
- * - Category B (10): Spectrum
- * - Category C (8): Waveform
- * - Category D (7): Particle
- * - Category E (9): Geometric
- * - Category F (8): Abstract
- * - Category G (8): Retro & Digital
- * - Category H (6): Stereo & Spatial
+ * Central registration directory for all 300 native Auralis visualizations across both
+ * legacy Categories A-H (58 original IDs preserved) and the complete 24-category taxonomy.
  */
 object VisualizationRegistry {
 
@@ -101,6 +115,7 @@ object VisualizationRegistry {
         allDescriptors.add(STEREO_XY_OSCILLOSCOPE_DESC)
 
         val categoryEntries: List<Pair<VisualizationDescriptor, () -> AuralisVisualization>> = buildList {
+            // Core legacy 56 non-oscilloscope visualizations (58 total with the 2 permanent oscilloscopes)
             addAll(SpectrumVisualizations.allEntries())
             addAll(WaveformVisualizations.allEntries())
             addAll(ParticleVisualizations.allEntries())
@@ -108,6 +123,28 @@ object VisualizationRegistry {
             addAll(AbstractVisualizations.allEntries())
             addAll(RetroDigitalVisualizations.allEntries())
             addAll(StereoSpatialVisualizations.allEntries())
+
+            // 242 Expansion visualizations across all 24 categories (= 300 total)
+            addAll(SpectrumWaveOscExpansionVisualizations.allEntries())
+            addAll(GeoAndParticleExpansionVisualizations.allEntries())
+            addAll(FractalVisualizations.allEntries())
+            addAll(Worlds3DTunnelVisualizations.allEntries())
+            addAll(FluidLiquidVisualizations.allEntries())
+            addAll(CosmicSpaceVisualizations.allEntries())
+            addAll(CyberpunkAndRetroExpansionVisualizations.allEntries())
+            addAll(NatureElementVisualizations.allEntries())
+            addAll(KaleidoscopeVisualizations.allEntries())
+            addAll(MinimalCleanVisualizations.allEntries())
+            addAll(AbstractArtExpansionVisualizations.allEntries())
+            addAll(AudioInstrumentVisualizations.allEntries())
+            addAll(ArchitectureVisualizations.allEntries())
+            addAll(OrganicCellularVisualizations.allEntries())
+            addAll(MathematicalVisualizations.allEntries())
+            addAll(GlitchDigitalVisualizations.allEntries())
+            addAll(UnderwaterVisualizations.allEntries())
+            addAll(DreamscapeVisualizations.allEntries())
+            addAll(LightEnergyVisualizations.allEntries())
+            addAll(MotionTypographyVisualizations.allEntries())
         }
 
         val seenIds = HashSet<String>(categoryEntries.size + 4)
@@ -223,9 +260,6 @@ object VisualizationRegistry {
         return factoryMap[id]?.invoke()
     }
 
-    /**
-     * Deterministic next/previous cycling across all visualizations (or within a category).
-     */
     fun nextId(currentId: String, categoryFilter: VisualizationCategory? = null): String {
         val pool = if (categoryFilter != null) byCategory(categoryFilter) else descriptorList
         if (pool.isEmpty()) return DEFAULT_VISUALIZATION_ID
@@ -265,6 +299,144 @@ object VisualizationRegistry {
         val prevIdx = if (idx <= 0) pool.lastIndex else idx - 1
         return pool[prevIdx].id
     }
+
+    /**
+     * Resolves the next visualization ID respecting:
+     * 1) Explicit Visual Queue (pops front valid ID),
+     * 2) Active Visualization Playlist or MainCategory filter,
+     * 3) Shuffle & avoid-recent-repeats logic.
+     */
+    fun resolveNextSmartVisualization(
+        currentId: String,
+        queueIds: List<String>,
+        activePlaylist: VisualizationPlaylist?,
+        categoryFilter: VisualizationMainCategory?,
+        shuffle: Boolean,
+        recentIds: List<String>,
+        avoidRecent: Boolean,
+        random: Random = Random.Default
+    ): Pair<String, List<String>> {
+        if (queueIds.isNotEmpty()) {
+            for (i in queueIds.indices) {
+                val candidate = queueIds[i]
+                if (isKnownId(candidate)) {
+                    val remaining = if (i + 1 < queueIds.size) queueIds.subList(i + 1, queueIds.size) else emptyList()
+                    return candidate to remaining
+                }
+            }
+        }
+
+        val rawPool: List<VisualizationDescriptor> = when {
+            activePlaylist != null && activePlaylist.visualizationIds.isNotEmpty() ->
+                activePlaylist.visualizationIds.mapNotNull { findDescriptor(it) }
+            categoryFilter != null ->
+                byMainCategory(categoryFilter, includeSecondary = true)
+            else ->
+                nonOscilloscopeDescriptors()
+        }
+        val pool = rawPool.ifEmpty { nonOscilloscopeDescriptors() }
+        if (pool.size <= 1) return (pool.firstOrNull()?.id ?: DEFAULT_VISUALIZATION_ID) to emptyList()
+
+        if (!shuffle) {
+            val idx = pool.indexOfFirst { it.id == currentId }
+            val nextIdx = if (idx < 0) 0 else (idx + 1) % pool.size
+            return pool[nextIdx].id to emptyList()
+        }
+
+        val recentWindow = if (avoidRecent) {
+            recentIds.take((pool.size / 2).coerceIn(1, 12)).toSet() + currentId
+        } else {
+            setOf(currentId)
+        }
+        val candidates = pool.filter { it.id !in recentWindow }.ifEmpty {
+            pool.filter { it.id != currentId }.ifEmpty { pool }
+        }
+        val picked = candidates[random.nextInt(candidates.size)].id
+        return picked to emptyList()
+    }
+
+    val builtInPlaylists: List<VisualizationPlaylist> = listOf(
+        VisualizationPlaylist(
+            id = "vpl_synthwave_night",
+            name = "Synthwave & Cyberdrive",
+            description = "Neon horizons, cyberpunk skylines, wireframe tunnels and outrun grids.",
+            visualizationIds = listOf(
+                "geom_layered_tunnels",
+                "cyber_outrun_sunset_skyline",
+                "cyber_neon_rain_street",
+                "cyber_holo_city_wireframe",
+                "world3d_infinite_grid_corridor",
+                "cyber_chrome_sun_horizon",
+                "cyber_synth_highway",
+                "retro_neon_grid"
+            ),
+            isBuiltIn = true
+        ),
+        VisualizationPlaylist(
+            id = "vpl_cosmic_odyssey",
+            name = "Deep Space & Fractals",
+            description = "Supernovae, wormholes, complex Julia sets and glowing orbital swarms.",
+            visualizationIds = listOf(
+                "cosmic_black_hole_accretion",
+                "cosmic_nebula_dust_clouds",
+                "frac_julia_orbit_bloom",
+                "frac_mandelbrot_beat_zoom",
+                "cosmic_pulsar_lighthouse",
+                "world3d_wormhole_singularity",
+                "part_gravity_well_slingshot",
+                "cosmic_solar_corona_flares"
+            ),
+            isBuiltIn = true
+        ),
+        VisualizationPlaylist(
+            id = "vpl_calm_ambient",
+            name = "Ambient & Lucid Flow",
+            description = "Liquid caustics, peaceful horizons, underwater light rays and minimal lines.",
+            visualizationIds = listOf(
+                "dream_pastel_cloud_drift",
+                "fluid_oil_slick_spectrum",
+                "uw_sunlit_caustic_mesh",
+                "min_studio_hairline_horizon",
+                "nature_aurora_borealis_curtains",
+                "abs_watercolor_pigment_bloom",
+                "dream_lunar_mist_lake",
+                "min_ambient_halo_ring"
+            ),
+            isBuiltIn = true
+        ),
+        VisualizationPlaylist(
+            id = "vpl_studio_precision",
+            name = "Mastering & Studio Bench",
+            description = "High-precision analyzers, phase correlation, Mid/Side radars and dual-beam scopes.",
+            visualizationIds = listOf(
+                "spec_classic_bars",
+                "osc_classic_xt",
+                "osc_stereo_xy",
+                "inst_analog_vu_needles",
+                "inst_goniometer_diamond",
+                "spec_waterfall_spectrogram",
+                "inst_crest_factor_barometer",
+                "math_fourier_epicycle_wheel"
+            ),
+            isBuiltIn = true
+        ),
+        VisualizationPlaylist(
+            id = "vpl_kinetic_energy",
+            name = "Kinetic Club & Bass",
+            description = "Beat explosions, kaleidoscopes, light beams and glitch pulses.",
+            visualizationIds = listOf(
+                "part_explosion_field",
+                "light_laser_concert_beams",
+                "kaleido_stained_glass_cathedral",
+                "glitch_chromatic_scan_tear",
+                "spec_radial_equalizer_sun",
+                "geom_tesseract_hypercube",
+                "part_lightning_spark_nodes",
+                "motion_kinetic_ticker_ribbon"
+            ),
+            isBuiltIn = true
+        )
+    )
 
     val builtInPresets: List<VisualPreset> = listOf(
         VisualPreset(

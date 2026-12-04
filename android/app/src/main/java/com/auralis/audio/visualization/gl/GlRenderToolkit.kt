@@ -107,6 +107,7 @@ class GlRenderToolkit {
     var frameDtSec: Float = 1f / 60f
     var activeBackgroundConfig: VisualizationConfig = VisualizationConfig()
     var qualityTier: Int = 2
+    var workloadScale: Float = 1.0f
 
     fun initialize(width: Int, height: Int, qualityScale: Float): String? {
         surfaceWidth = width.coerceAtLeast(1)
@@ -263,6 +264,22 @@ class GlRenderToolkit {
         program.setVec4("uParams0", config.speed, config.sensitivity, config.density, (config.intensity * globalBrightness))
         program.setVec4("uParams1", config.scale, config.rotation, config.glow, config.colorCycleSpeed)
         program.setVec4("uParams2", config.mirrorSymmetry, config.depthPerspective, config.thickness, config.frequencyFocus)
+        program.setFloat("uWorkloadScale", workloadScale.coerceIn(0.45f, 1.25f))
+    }
+
+    fun bindCustomParamUniforms(
+        program: GlShaderProgram,
+        c0: Float = 0f,
+        c1: Float = 0f,
+        c2: Float = 0f,
+        c3: Float = 0f,
+        c4: Float = 0f,
+        c5: Float = 0f,
+        c6: Float = 0f,
+        c7: Float = 0f
+    ) {
+        program.setVec4("uCustom0", c0, c1, c2, c3)
+        program.setVec4("uCustom1", c4, c5, c6, c7)
     }
 
     fun aspectRatio(): Float = surfaceWidth.toFloat() / surfaceHeight.coerceAtLeast(1).toFloat()

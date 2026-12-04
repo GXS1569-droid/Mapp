@@ -18,9 +18,12 @@ import com.auralis.audio.domain.model.PlaybackState
 import com.auralis.audio.domain.model.RepeatMode
 import com.auralis.audio.domain.model.ReverbPreset
 import com.auralis.audio.domain.model.VisualPreset
+import com.auralis.audio.domain.model.VisualizationAutoSwitchConfig
 import com.auralis.audio.domain.model.VisualizationCategory
 import com.auralis.audio.domain.model.VisualizationConfig
 import com.auralis.audio.domain.model.VisualizationEngineMode
+import com.auralis.audio.domain.model.VisualizationPerformanceMode
+import com.auralis.audio.domain.model.VisualizationPlaylist
 import com.auralis.audio.domain.model.VisualizerQuality
 import com.auralis.audio.domain.model.VisualizerState
 import com.auralis.audio.dsp.AuralisEffectsAudioProcessor
@@ -39,6 +42,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.UUID
 
@@ -71,6 +75,7 @@ class AudioSessionRepository(
     private var eqPersistJob: Job? = null
     private var effectsPersistJob: Job? = null
     private var visualizerPersistJob: Job? = null
+    private var autoSwitchJob: Job? = null
 
     private val surfaceLock = Any()
     private val activeVisualizerSurfaces = mutableSetOf<String>()
@@ -181,6 +186,12 @@ class AudioSessionRepository(
                 activeId = persisted.activeVisualizationId,
                 favoriteIds = persisted.favoriteVisualizationIds
             )
+            visualizerEngine.restoreRecentVisualizations(persisted.recentVisualizationIds)
+            visualizerEngine.setVisualizationQueue(persisted.visualizationQueue)
+            val mergedPlaylists = VisualizationRegistry.builtInPlaylists + persisted.customPlaylists
+            visualizerEngine.setVisualizationPlaylists(mergedPlaylists, persisted.activePlaylistId)
+            visualizerEngine.updatePerformanceMode(persisted.performanceMode)
+            visualizerEngine.updateAutoSwitchConfig(persisted.autoSwitchConfig)
             if (persisted.visualizationMode != VisualizationEngineMode.AURALIS_VISUAL_ENGINE) {
                 visualizerEngine.restoreOscilloscopeState(
                     mode = persisted.visualizationMode,
@@ -189,6 +200,7 @@ class AudioSessionRepository(
             } else {
                 visualizerEngine.updateOscilloscopeSettings(persisted.oscilloscopeSettings)
             }
+            restartAutoSwitchLoop()
         }
         syncVisualizerTapState()
     }
@@ -693,6 +705,7 @@ class AudioSessionRepository(
     suspend fun setVisualizerEnabled(enabled: Boolean) {
         visualizerEngine.setEnabled(enabled)
         syncVisualizerTapState()
+        restartAutoSwitchLoop()
         persistVisualizerState(immediate = true)
     }
 
@@ -703,19 +716,182 @@ class AudioSessionRepository(
     suspend fun selectVisualization(visualizationId: String) {
         visualizerEngine.selectVisualization(visualizationId)
         syncVisualizerTapState()
+        restartAutoSwitchLoop()
         persistVisualizerState(immediate = true)
     }
 
     suspend fun nextVisualization(categoryFilter: VisualizationCategory? = null) {
-        visualizerEngine.nextVisualization(categoryFilter)
-        syncVisualizerTapState()
-        persistVisualizerState(immediate = true)
+        val state = visualizerEngine.visualizerState.value
+        if (categoryFilter == null && (state.visualizationQueue.isNotEmpty() || state.activePlaylistId != null || state.autoSwitchConfig.shuffle)) {
+            advanceSmartVisualization()
+        } else {
+            visualizerEngine.nextVisualization(categoryFilter)
+            syncVisualizerTapState()
+            restartAutoSwitchLoop()
+            persistVisualizerState(immediate = true)
+        }
     }
 
     suspend fun previousVisualization(categoryFilter: VisualizationCategory? = null) {
         visualizerEngine.previousVisualization(categoryFilter)
         syncVisualizerTapState()
+        restartAutoSwitchLoop()
         persistVisualizerState(immediate = true)
+    }
+
+    suspend fun advanceSmartVisualization() {
+        val v = visualizerEngine.visualizerState.value
+        val activePlaylist = v.activePlaylistId?.let { id -> v.playlists.firstOrNull { it.id == id } }
+            ?: v.autoSwitchConfig.playlistId?.let { id -> v.playlists.firstOrNull { it.id == id } }
+        val (nextId, remainingQueue) = VisualizationRegistry.resolveNextSmartVisualization(
+            currentId = v.activeVisualizationId,
+            queueIds = v.visualizationQueue,
+            activePlaylist = activePlaylist,
+            categoryFilter = v.autoSwitchConfig.categoryFilter,
+            shuffle = v.autoSwitchConfig.shuffle,
+            recentIds = v.recentVisualizationIds,
+            avoidRecent = v.autoSwitchConfig.avoidRecentRepeats
+        )
+        if (v.visualizationQueue.isNotEmpty()) {
+            visualizerEngine.setVisualizationQueue(remainingQueue)
+        }
+        visualizerEngine.selectVisualization(nextId)
+        syncVisualizerTapState()
+        restartAutoSwitchLoop()
+        persistVisualizerState(immediate = true)
+    }
+
+    suspend fun setPerformanceMode(mode: VisualizationPerformanceMode) {
+        visualizerEngine.updatePerformanceMode(mode)
+        persistVisualizerState(immediate = true)
+    }
+
+    suspend fun updateAutoSwitchConfig(config: VisualizationAutoSwitchConfig) {
+        visualizerEngine.updateAutoSwitchConfig(config)
+        restartAutoSwitchLoop()
+        persistVisualizerState(immediate = true)
+    }
+
+    suspend fun enqueueVisualization(visualizationId: String, playNext: Boolean = false) {
+        if (!VisualizationRegistry.isKnownId(visualizationId)) return
+        val current = visualizerEngine.visualizerState.value.visualizationQueue
+        val updated = if (playNext) {
+            listOf(visualizationId) + current
+        } else {
+            current + visualizationId
+        }.take(64)
+        visualizerEngine.setVisualizationQueue(updated)
+        visualizerEngine.setPresetStatusMessage(
+            if (playNext) "Added next to Visual Queue." else "Added to Visual Queue."
+        )
+        persistVisualizerState(immediate = true)
+    }
+
+    suspend fun removeFromVisualizationQueue(index: Int) {
+        val current = visualizerEngine.visualizerState.value.visualizationQueue
+        if (index !in current.indices) return
+        val updated = current.toMutableList().apply { removeAt(index) }
+        visualizerEngine.setVisualizationQueue(updated)
+        persistVisualizerState(immediate = true)
+    }
+
+    suspend fun clearVisualizationQueue() {
+        visualizerEngine.setVisualizationQueue(emptyList())
+        persistVisualizerState(immediate = true)
+    }
+
+    suspend fun selectVisualizationPlaylist(playlistId: String?) {
+        val current = visualizerEngine.visualizerState.value
+        val valid = playlistId?.takeIf { id -> current.playlists.any { it.id == id } }
+        visualizerEngine.setVisualizationPlaylists(current.playlists, valid)
+        if (valid != null) {
+            val pl = current.playlists.firstOrNull { it.id == valid }
+            val firstId = pl?.visualizationIds?.firstOrNull { VisualizationRegistry.isKnownId(it) }
+            if (firstId != null) {
+                visualizerEngine.selectVisualization(firstId)
+                syncVisualizerTapState()
+            }
+        }
+        restartAutoSwitchLoop()
+        persistVisualizerState(immediate = true)
+    }
+
+    suspend fun createVisualizationPlaylist(name: String, initialIds: List<String> = emptyList()) {
+        val trimmed = name.trim()
+        if (trimmed.isBlank()) return
+        val current = visualizerEngine.visualizerState.value
+        val validIds = initialIds.filter { VisualizationRegistry.isKnownId(it) }.distinct()
+        val newPlaylist = VisualizationPlaylist(
+            id = "vpl_custom_${UUID.randomUUID().toString().take(8)}",
+            name = trimmed,
+            description = "Custom visualization collection",
+            visualizationIds = if (validIds.isNotEmpty()) validIds else listOf(current.activeVisualizationId),
+            isBuiltIn = false
+        )
+        visualizerEngine.setVisualizationPlaylists(current.playlists + newPlaylist, newPlaylist.id)
+        persistVisualizerState(immediate = true)
+    }
+
+    suspend fun addVisualizationToPlaylist(playlistId: String, visualizationId: String) {
+        if (!VisualizationRegistry.isKnownId(visualizationId)) return
+        val current = visualizerEngine.visualizerState.value
+        val updated = current.playlists.map { pl ->
+            if (pl.id == playlistId && !pl.isBuiltIn && visualizationId !in pl.visualizationIds) {
+                pl.copy(visualizationIds = pl.visualizationIds + visualizationId)
+            } else pl
+        }
+        visualizerEngine.setVisualizationPlaylists(updated, current.activePlaylistId)
+        persistVisualizerState(immediate = true)
+    }
+
+    suspend fun removeVisualizationFromPlaylist(playlistId: String, visualizationId: String) {
+        val current = visualizerEngine.visualizerState.value
+        val updated = current.playlists.map { pl ->
+            if (pl.id == playlistId && !pl.isBuiltIn) {
+                pl.copy(visualizationIds = pl.visualizationIds.filterNot { it == visualizationId })
+            } else pl
+        }
+        visualizerEngine.setVisualizationPlaylists(updated, current.activePlaylistId)
+        persistVisualizerState(immediate = true)
+    }
+
+    suspend fun deleteVisualizationPlaylist(playlistId: String) {
+        val current = visualizerEngine.visualizerState.value
+        val target = current.playlists.firstOrNull { it.id == playlistId } ?: return
+        if (target.isBuiltIn) return
+        val remaining = current.playlists.filterNot { it.id == playlistId }
+        val nextActive = if (current.activePlaylistId == playlistId) null else current.activePlaylistId
+        visualizerEngine.setVisualizationPlaylists(remaining, nextActive)
+        persistVisualizerState(immediate = true)
+    }
+
+    private fun restartAutoSwitchLoop() {
+        autoSwitchJob?.cancel()
+        val cfg = visualizerEngine.visualizerState.value.autoSwitchConfig
+        val enabled = visualizerEngine.visualizerState.value.enabled
+        if (!enabled || !cfg.isEnabled || cfg.interval.intervalMs <= 0L) return
+        autoSwitchJob = repoScope.launch {
+            var accumulatedMs = 0L
+            val stepMs = 500L
+            while (isActive) {
+                delay(stepMs)
+                val latestVis = visualizerEngine.visualizerState.value
+                val latestCfg = latestVis.autoSwitchConfig
+                if (!latestVis.enabled || !latestCfg.isEnabled) break
+                val playing = playbackController.playbackState.value.isPlaying
+                if (latestCfg.pauseWhenAudioPaused && !playing) {
+                    continue
+                }
+                if (!isVisualizerSurfaceActive) {
+                    continue
+                }
+                accumulatedMs += stepMs
+                if (accumulatedMs >= latestCfg.interval.intervalMs) {
+                    accumulatedMs = 0L
+                    advanceSmartVisualization()
+                }
+            }
+        }
     }
 
     suspend fun updateVisualizationConfig(config: VisualizationConfig) {
@@ -741,6 +917,7 @@ class AudioSessionRepository(
         visualizerEngine.applyVisualPreset(preset)
         visualizerEngine.setPresetStatusMessage("Applied preset '${preset.name}'.")
         syncVisualizerTapState()
+        restartAutoSwitchLoop()
         persistVisualizerState(immediate = true)
     }
 
@@ -865,7 +1042,13 @@ class AudioSessionRepository(
                     oscilloscopeSettings = v.oscilloscopeSettings,
                     activeVisualizationId = v.activeVisualizationId,
                     perVisualizationConfigs = configMap,
-                    favoriteVisualizationIds = v.favoriteVisualizationIds
+                    favoriteVisualizationIds = v.favoriteVisualizationIds,
+                    recentVisualizationIds = v.recentVisualizationIds,
+                    visualizationQueue = v.visualizationQueue,
+                    customPlaylists = v.playlists.filter { !it.isBuiltIn },
+                    activePlaylistId = v.activePlaylistId,
+                    autoSwitchConfig = v.autoSwitchConfig,
+                    performanceMode = v.performanceMode
                 )
             )
         }

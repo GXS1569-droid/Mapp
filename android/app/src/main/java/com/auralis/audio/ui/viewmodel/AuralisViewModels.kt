@@ -41,9 +41,11 @@ import com.auralis.audio.domain.model.UiDesignSystem
 import com.auralis.audio.domain.model.UiDesignSystemDefaults
 import com.auralis.audio.domain.model.UiProfile
 import com.auralis.audio.domain.model.VisualPreset
+import com.auralis.audio.domain.model.VisualizationAutoSwitchConfig
 import com.auralis.audio.domain.model.VisualizationCategory
 import com.auralis.audio.domain.model.VisualizationConfig
 import com.auralis.audio.domain.model.VisualizationEngineMode
+import com.auralis.audio.domain.model.VisualizationPerformanceMode
 import com.auralis.audio.domain.model.VisualizerQuality
 import com.auralis.audio.domain.model.VisualizerState
 import com.auralis.audio.dsp.AuralisEffectsAudioProcessor
@@ -814,6 +816,50 @@ class AuralisMainViewModel(
 
     fun previousVisualization(categoryFilter: VisualizationCategory? = null) {
         viewModelScope.launch { audioSessionRepository.previousVisualization(categoryFilter) }
+    }
+
+    fun advanceSmartVisualization() {
+        viewModelScope.launch { audioSessionRepository.advanceSmartVisualization() }
+    }
+
+    fun setVisualizationPerformanceMode(mode: VisualizationPerformanceMode) {
+        viewModelScope.launch { audioSessionRepository.setPerformanceMode(mode) }
+    }
+
+    fun updateVisualizationAutoSwitchConfig(config: VisualizationAutoSwitchConfig) {
+        viewModelScope.launch { audioSessionRepository.updateAutoSwitchConfig(config) }
+    }
+
+    fun enqueueVisualization(visualizationId: String, playNext: Boolean = false) {
+        viewModelScope.launch { audioSessionRepository.enqueueVisualization(visualizationId, playNext) }
+    }
+
+    fun removeFromVisualizationQueue(index: Int) {
+        viewModelScope.launch { audioSessionRepository.removeFromVisualizationQueue(index) }
+    }
+
+    fun clearVisualizationQueue() {
+        viewModelScope.launch { audioSessionRepository.clearVisualizationQueue() }
+    }
+
+    fun selectVisualizationPlaylist(playlistId: String?) {
+        viewModelScope.launch { audioSessionRepository.selectVisualizationPlaylist(playlistId) }
+    }
+
+    fun createVisualizationPlaylist(name: String, initialIds: List<String> = emptyList()) {
+        viewModelScope.launch { audioSessionRepository.createVisualizationPlaylist(name, initialIds) }
+    }
+
+    fun addVisualizationToPlaylist(playlistId: String, visualizationId: String) {
+        viewModelScope.launch { audioSessionRepository.addVisualizationToPlaylist(playlistId, visualizationId) }
+    }
+
+    fun removeVisualizationFromPlaylist(playlistId: String, visualizationId: String) {
+        viewModelScope.launch { audioSessionRepository.removeVisualizationFromPlaylist(playlistId, visualizationId) }
+    }
+
+    fun deleteVisualizationPlaylist(playlistId: String) {
+        viewModelScope.launch { audioSessionRepository.deleteVisualizationPlaylist(playlistId) }
     }
 
     fun updateVisualizationConfig(config: VisualizationConfig) {

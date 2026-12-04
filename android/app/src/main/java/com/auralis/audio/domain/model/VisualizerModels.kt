@@ -53,5 +53,12 @@ data class VisualizerState(
     val activePresetId: String? = null,
     val activePresetName: String? = null,
     val availableVisualizations: List<VisualizationDescriptor> = emptyList(),
-    val favoriteVisualizationIds: Set<String> = emptySet()
+    val favoriteVisualizationIds: Set<String> = emptySet(),
+    val recentVisualizationIds: List<String> = emptyList(),
+    val visualizationQueue: List<String> = emptyList(),
+    val playlists: List<VisualizationPlaylist> = emptyList(),
+    val activePlaylistId: String? = null,
+    val autoSwitchConfig: VisualizationAutoSwitchConfig = VisualizationAutoSwitchConfig(),
+    val performanceMode: VisualizationPerformanceMode = VisualizationPerformanceMode.AUTO,
+    val adaptiveWorkloadScale: Float = 1.0f
 )

@@ -3,6 +3,7 @@ package com.auralis.audio.visualization.engine
 import android.opengl.GLES30
 import com.auralis.audio.domain.model.VisualizationConfig
 import com.auralis.audio.domain.model.VisualizationParameterId
+import com.auralis.audio.domain.model.VisualizationPerformanceMode
 import com.auralis.audio.domain.model.VisualizerQuality
 import com.auralis.audio.visualization.AudioSpectrumAnalyzer
 import com.auralis.audio.visualization.analysis.AuralisAudioAnalysisSnapshot
@@ -21,7 +22,8 @@ data class VisualTelemetrySnapshot(
     val estimatedBpm: Float = 0f,
     val stereoCorrelation: Float = 1f,
     val stereoWidth: Float = 0f,
-    val isAudioActive: Boolean = false
+    val isAudioActive: Boolean = false,
+    val adaptiveWorkloadScale: Float = 1.0f
 )
 
 /**
@@ -60,6 +62,9 @@ class AuralisVisualSurfaceRenderer(
     var beatSensitivity: Float = 1.0f
 
     @Volatile
+    var performanceMode: VisualizationPerformanceMode = VisualizationPerformanceMode.AUTO
+
+    @Volatile
     private var touchX: Float = 0.5f
 
     @Volatile
@@ -80,6 +85,8 @@ class AuralisVisualSurfaceRenderer(
     private var fpsCounter: Int = 0
     private var measuredFps: Int = 0
     private var lastTelemetryMs: Long = 0L
+    private var smoothedFrameWorkMs: Float = 8f
+    private var adaptiveWorkloadScale: Float = 1.0f
 
     fun setTouch(nx: Float, ny: Float, isPressed: Boolean) {
         touchX = if (nx.isFinite()) nx.coerceIn(0f, 1f) else 0.5f
@@ -162,6 +169,7 @@ class AuralisVisualSurfaceRenderer(
 
         val currentQuality = quality
         toolkit.qualityTier = currentQuality.ordinal
+        toolkit.workloadScale = computeEffectiveWorkloadScale()
         if (currentQuality.renderScale != lastAppliedQualityScale) {
             lastAppliedQualityScale = currentQuality.renderScale
             toolkit.resize(toolkit.surfaceWidth, toolkit.surfaceHeight, currentQuality.renderScale)
@@ -199,9 +207,36 @@ class AuralisVisualSurfaceRenderer(
             onFallbackNotice(fallbackNotice)
         }
 
+        val workEndNs = System.nanoTime()
+        val workMs = ((workEndNs - frameStartNs) / 1_000_000.0).toFloat().coerceIn(0.5f, 100f)
+        smoothedFrameWorkMs = smoothedFrameWorkMs * 0.90f + workMs * 0.10f
+        updateAdaptiveWorkloadScale()
+
         dispatchTelemetry(inactive = false, force = false, nowMs = nowMs)
         paceFrameRate(frameStartNs)
     }
+
+    private fun updateAdaptiveWorkloadScale() {
+        val targetBudgetMs = (1000f / targetFps.coerceIn(30, 120)) * 0.78f
+        adaptiveWorkloadScale = when (performanceMode) {
+            VisualizationPerformanceMode.AUTO -> {
+                if (smoothedFrameWorkMs > targetBudgetMs * 1.15f) {
+                    (adaptiveWorkloadScale - 0.015f).coerceIn(0.55f, 1.15f)
+                } else if (smoothedFrameWorkMs < targetBudgetMs * 0.75f) {
+                    (adaptiveWorkloadScale + 0.008f).coerceIn(0.55f, 1.10f)
+                } else {
+                    adaptiveWorkloadScale
+                }
+            }
+            else -> performanceMode.workloadMultiplier
+        }
+    }
+
+    private fun computeEffectiveWorkloadScale(): Float =
+        when (performanceMode) {
+            VisualizationPerformanceMode.AUTO -> adaptiveWorkloadScale
+            else -> performanceMode.workloadMultiplier
+        }
 
     fun onSurfaceDestroyedInternal() {
         touchPressed = false
@@ -219,7 +254,7 @@ class AuralisVisualSurfaceRenderer(
         if (!force && nowMs - lastTelemetryMs < 60L) return
         lastTelemetryMs = nowMs
         val snap = if (inactive) {
-            VisualTelemetrySnapshot(measuredFps = measuredFps)
+            VisualTelemetrySnapshot(measuredFps = measuredFps, adaptiveWorkloadScale = computeEffectiveWorkloadScale())
         } else {
             VisualTelemetrySnapshot(
                 measuredFps = measuredFps,
@@ -232,7 +267,8 @@ class AuralisVisualSurfaceRenderer(
                 estimatedBpm = analysisSnapshot.estimatedBpm,
                 stereoCorrelation = analysisSnapshot.stereoCorrelation,
                 stereoWidth = analysisSnapshot.stereoWidth,
-                isAudioActive = analysisSnapshot.isAudioActive
+                isAudioActive = analysisSnapshot.isAudioActive,
+                adaptiveWorkloadScale = computeEffectiveWorkloadScale()
             )
         }
         onTelemetryUpdate(snap)

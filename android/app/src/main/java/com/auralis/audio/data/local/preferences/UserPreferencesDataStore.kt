@@ -17,8 +17,13 @@ import com.auralis.audio.domain.model.ControlMode
 import com.auralis.audio.domain.model.OscilloscopeSettings
 import com.auralis.audio.domain.model.RepeatMode
 import com.auralis.audio.domain.model.ThemePreference
+import com.auralis.audio.domain.model.VisualizationAutoSwitchConfig
+import com.auralis.audio.domain.model.VisualizationAutoSwitchInterval
 import com.auralis.audio.domain.model.VisualizationConfig
 import com.auralis.audio.domain.model.VisualizationEngineMode
+import com.auralis.audio.domain.model.VisualizationMainCategory
+import com.auralis.audio.domain.model.VisualizationPerformanceMode
+import com.auralis.audio.domain.model.VisualizationPlaylist
 import com.auralis.audio.domain.model.VisualizerQuality
 import com.auralis.audio.visualization.engine.VisualizationRegistry
 import kotlinx.coroutines.flow.Flow
@@ -39,7 +44,13 @@ data class PersistedVisualizerSettings(
     val oscilloscopeSettings: OscilloscopeSettings = OscilloscopeSettings(),
     val activeVisualizationId: String = VisualizationRegistry.DEFAULT_VISUALIZATION_ID,
     val perVisualizationConfigs: Map<String, VisualizationConfig> = emptyMap(),
-    val favoriteVisualizationIds: Set<String> = emptySet()
+    val favoriteVisualizationIds: Set<String> = emptySet(),
+    val recentVisualizationIds: List<String> = emptyList(),
+    val visualizationQueue: List<String> = emptyList(),
+    val customPlaylists: List<VisualizationPlaylist> = emptyList(),
+    val activePlaylistId: String? = null,
+    val autoSwitchConfig: VisualizationAutoSwitchConfig = VisualizationAutoSwitchConfig(),
+    val performanceMode: VisualizationPerformanceMode = VisualizationPerformanceMode.AUTO
 )
 
 data class PersistedPlaybackSession(
@@ -79,6 +90,12 @@ class UserPreferencesDataStore(private val context: Context) {
         val VIS_ACTIVE_ID = stringPreferencesKey("vis_active_id")
         val VIS_CONFIGS_SERIALIZED = stringPreferencesKey("vis_configs_serialized")
         val VIS_FAVORITES = stringSetPreferencesKey("vis_favorites")
+        val VIS_RECENT_IDS = stringPreferencesKey("vis_recent_ids")
+        val VIS_QUEUE_IDS = stringPreferencesKey("vis_queue_ids")
+        val VIS_CUSTOM_PLAYLISTS = stringPreferencesKey("vis_custom_playlists")
+        val VIS_ACTIVE_PLAYLIST_ID = stringPreferencesKey("vis_active_playlist_id")
+        val VIS_AUTOSWITCH_CONFIG = stringPreferencesKey("vis_autoswitch_config")
+        val VIS_PERFORMANCE_MODE = stringPreferencesKey("vis_performance_mode")
 
         // Legacy keys cleaned on write
         val LEGACY_VIS_ACTIVE_SHADER_ID = stringPreferencesKey("vis_active_shader_id")
@@ -178,7 +195,22 @@ class UserPreferencesDataStore(private val context: Context) {
                 perVisualizationConfigs = deserializeConfigMap(prefs[Keys.VIS_CONFIGS_SERIALIZED]),
                 favoriteVisualizationIds = (prefs[Keys.VIS_FAVORITES] ?: emptySet())
                     .filter { VisualizationRegistry.isKnownId(it) }
-                    .toSet()
+                    .toSet(),
+                recentVisualizationIds = prefs[Keys.VIS_RECENT_IDS]
+                    ?.split("|")
+                    ?.filter { VisualizationRegistry.isKnownId(it) }
+                    ?.distinct()
+                    ?.take(24)
+                    ?: emptyList(),
+                visualizationQueue = prefs[Keys.VIS_QUEUE_IDS]
+                    ?.split("|")
+                    ?.filter { VisualizationRegistry.isKnownId(it) }
+                    ?.take(64)
+                    ?: emptyList(),
+                customPlaylists = deserializePlaylists(prefs[Keys.VIS_CUSTOM_PLAYLISTS]),
+                activePlaylistId = prefs[Keys.VIS_ACTIVE_PLAYLIST_ID]?.takeIf { it.isNotBlank() },
+                autoSwitchConfig = deserializeAutoSwitch(prefs[Keys.VIS_AUTOSWITCH_CONFIG]),
+                performanceMode = VisualizationPerformanceMode.fromName(prefs[Keys.VIS_PERFORMANCE_MODE])
             )
         }
 
@@ -275,6 +307,16 @@ class UserPreferencesDataStore(private val context: Context) {
             existingConfigs.putAll(settings.perVisualizationConfigs)
             prefs[Keys.VIS_CONFIGS_SERIALIZED] = serializeConfigMap(existingConfigs)
             prefs[Keys.VIS_FAVORITES] = settings.favoriteVisualizationIds
+            if (settings.recentVisualizationIds.isEmpty()) prefs.remove(Keys.VIS_RECENT_IDS)
+            else prefs[Keys.VIS_RECENT_IDS] = settings.recentVisualizationIds.take(24).joinToString("|")
+            if (settings.visualizationQueue.isEmpty()) prefs.remove(Keys.VIS_QUEUE_IDS)
+            else prefs[Keys.VIS_QUEUE_IDS] = settings.visualizationQueue.take(64).joinToString("|")
+            if (settings.customPlaylists.isEmpty()) prefs.remove(Keys.VIS_CUSTOM_PLAYLISTS)
+            else prefs[Keys.VIS_CUSTOM_PLAYLISTS] = serializePlaylists(settings.customPlaylists)
+            if (settings.activePlaylistId.isNullOrBlank()) prefs.remove(Keys.VIS_ACTIVE_PLAYLIST_ID)
+            else prefs[Keys.VIS_ACTIVE_PLAYLIST_ID] = settings.activePlaylistId
+            prefs[Keys.VIS_AUTOSWITCH_CONFIG] = serializeAutoSwitch(settings.autoSwitchConfig)
+            prefs[Keys.VIS_PERFORMANCE_MODE] = settings.performanceMode.name
 
             prefs.remove(Keys.LEGACY_VIS_ACTIVE_SHADER_ID)
             prefs.remove(Keys.LEGACY_VIS_ACTIVE_ISF_SHADER_ID)
@@ -360,6 +402,53 @@ class UserPreferencesDataStore(private val context: Context) {
                 out[id] = cfg
             }
             return out
+        }
+
+        private fun serializeAutoSwitch(cfg: VisualizationAutoSwitchConfig): String = listOf(
+            cfg.interval.name,
+            cfg.shuffle.toString(),
+            cfg.avoidRecentRepeats.toString(),
+            cfg.pauseWhenAudioPaused.toString(),
+            cfg.categoryFilter?.name.orEmpty(),
+            cfg.playlistId.orEmpty().replace("|", "_")
+        ).joinToString("|")
+
+        private fun deserializeAutoSwitch(raw: String?): VisualizationAutoSwitchConfig {
+            if (raw.isNullOrBlank()) return VisualizationAutoSwitchConfig()
+            val parts = raw.split("|")
+            if (parts.size < 4) return VisualizationAutoSwitchConfig()
+            return VisualizationAutoSwitchConfig(
+                interval = VisualizationAutoSwitchInterval.fromName(parts.getOrNull(0)),
+                shuffle = parts.getOrNull(1)?.toBooleanStrictOrNull() ?: false,
+                avoidRecentRepeats = parts.getOrNull(2)?.toBooleanStrictOrNull() ?: true,
+                pauseWhenAudioPaused = parts.getOrNull(3)?.toBooleanStrictOrNull() ?: true,
+                categoryFilter = parts.getOrNull(4)?.takeIf { it.isNotBlank() }?.let {
+                    VisualizationMainCategory.fromIdOrName(it)
+                },
+                playlistId = parts.getOrNull(5)?.takeIf { it.isNotBlank() }
+            )
+        }
+
+        private fun serializePlaylists(playlists: List<VisualizationPlaylist>): String {
+            return playlists.filter { !it.isBuiltIn }.joinToString("\n") { pl ->
+                val safeName = pl.name.replace("\n", " ").replace("\t", " ")
+                val safeDesc = pl.description.replace("\n", " ").replace("\t", " ")
+                val ids = pl.visualizationIds.filter { VisualizationRegistry.isKnownId(it) }.joinToString(",")
+                "${pl.id}\t$safeName\t$safeDesc\t$ids"
+            }
+        }
+
+        private fun deserializePlaylists(raw: String?): List<VisualizationPlaylist> {
+            if (raw.isNullOrBlank()) return emptyList()
+            return raw.split('\n').mapNotNull { line ->
+                val parts = line.split('\t')
+                if (parts.size < 4) return@mapNotNull null
+                val id = parts[0].trim().takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                val name = parts[1].trim().takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                val desc = parts[2].trim()
+                val visIds = parts[3].split(',').map { it.trim() }.filter { VisualizationRegistry.isKnownId(it) }
+                VisualizationPlaylist(id = id, name = name, description = desc, visualizationIds = visIds, isBuiltIn = false)
+            }
         }
     }
 }

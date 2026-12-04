@@ -2,9 +2,12 @@ package com.auralis.audio.visualization
 
 import com.auralis.audio.domain.model.OscilloscopeSettings
 import com.auralis.audio.domain.model.VisualPreset
+import com.auralis.audio.domain.model.VisualizationAutoSwitchConfig
 import com.auralis.audio.domain.model.VisualizationCategory
 import com.auralis.audio.domain.model.VisualizationConfig
 import com.auralis.audio.domain.model.VisualizationEngineMode
+import com.auralis.audio.domain.model.VisualizationPerformanceMode
+import com.auralis.audio.domain.model.VisualizationPlaylist
 import com.auralis.audio.domain.model.VisualizerQuality
 import com.auralis.audio.domain.model.VisualizerState
 import kotlinx.coroutines.flow.StateFlow
@@ -85,6 +88,12 @@ interface VisualizerEngine : AudioSpectrumSink {
     ) {}
     suspend fun updateFavoriteVisualizations(favoriteIds: Set<String>) {}
     suspend fun setPresetStatusMessage(message: String?) {}
+
+    suspend fun updatePerformanceMode(mode: VisualizationPerformanceMode) {}
+    suspend fun updateAutoSwitchConfig(config: VisualizationAutoSwitchConfig) {}
+    suspend fun setVisualizationPlaylists(playlists: List<VisualizationPlaylist>, activePlaylistId: String?) {}
+    suspend fun setVisualizationQueue(queueIds: List<String>) {}
+    suspend fun restoreRecentVisualizations(recentIds: List<String>) {}
 
     suspend fun updateSensitivity(audioSensitivity: Float, beatSensitivity: Float)
     suspend fun updateBrightness(brightness: Float)

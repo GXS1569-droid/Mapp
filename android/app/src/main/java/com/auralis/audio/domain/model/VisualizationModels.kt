@@ -391,7 +391,19 @@ enum class VisualizationThumbnailMotif {
     RETRO_VECTOR,
     SPATIAL_METERS,
     SPATIAL_RADAR,
-    SPATIAL_ORBIT
+    SPATIAL_ORBIT,
+    CYBER_CITY,
+    OCEAN_CAUSTICS,
+    CELLULAR_BIO,
+    MATHEMATICAL_CURVE,
+    MOTION_GLYPHS,
+    DREAM_HORIZON,
+    AUDIO_CONSOLE,
+    LIGHT_BEAMS,
+    ARCHITECTURE_GRID,
+    GLITCH_SIGNAL,
+    MINIMAL_LINE,
+    NATURE_AURORA
 }
 
 data class VisualizationThumbnailSpec(
@@ -423,6 +435,59 @@ enum class VisualizationRenderTech(val label: String) {
      */
     OPENGL_ES_HYBRID("OpenGL ES 3.0 Hybrid Geometry & Procedural Bloom")
 }
+
+enum class VisualizationPerformanceMode(
+    val displayName: String,
+    val description: String,
+    val workloadMultiplier: Float,
+    val allowFullEffects: Boolean
+) {
+    AUTO("Auto Adaptive", "Dynamically balances detail and FPS from live frame times", 1.0f, true),
+    PERFORMANCE("Performance", "Prioritizes 60+ FPS and low thermal load on complex shaders", 0.65f, false),
+    BALANCED("Balanced", "Moderate density and blur for everyday listening", 0.85f, true),
+    HIGH_QUALITY("High Quality", "Maximum geometric/fractal detail and full bloom", 1.15f, true);
+
+    companion object {
+        fun fromName(raw: String?): VisualizationPerformanceMode =
+            entries.firstOrNull { it.name.equals(raw?.trim(), ignoreCase = true) } ?: AUTO
+    }
+}
+
+enum class VisualizationAutoSwitchInterval(
+    val label: String,
+    val intervalMs: Long
+) {
+    OFF("Off", 0L),
+    SEC_30("30s", 30_000L),
+    MIN_1("1m", 60_000L),
+    MIN_2("2m", 120_000L),
+    MIN_5("5m", 300_000L),
+    MIN_10("10m", 600_000L);
+
+    companion object {
+        fun fromName(raw: String?): VisualizationAutoSwitchInterval =
+            entries.firstOrNull { it.name.equals(raw?.trim(), ignoreCase = true) } ?: OFF
+    }
+}
+
+data class VisualizationAutoSwitchConfig(
+    val interval: VisualizationAutoSwitchInterval = VisualizationAutoSwitchInterval.OFF,
+    val shuffle: Boolean = false,
+    val avoidRecentRepeats: Boolean = true,
+    val pauseWhenAudioPaused: Boolean = true,
+    val categoryFilter: VisualizationMainCategory? = null,
+    val playlistId: String? = null
+) {
+    val isEnabled: Boolean get() = interval != VisualizationAutoSwitchInterval.OFF
+}
+
+data class VisualizationPlaylist(
+    val id: String,
+    val name: String,
+    val description: String = "",
+    val visualizationIds: List<String> = emptyList(),
+    val isBuiltIn: Boolean = false
+)
 
 enum class AuralisColorPalette(
     val displayName: String,

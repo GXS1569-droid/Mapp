@@ -2,9 +2,12 @@ package com.auralis.audio.visualization
 
 import com.auralis.audio.domain.model.OscilloscopeSettings
 import com.auralis.audio.domain.model.VisualPreset
+import com.auralis.audio.domain.model.VisualizationAutoSwitchConfig
 import com.auralis.audio.domain.model.VisualizationCategory
 import com.auralis.audio.domain.model.VisualizationConfig
 import com.auralis.audio.domain.model.VisualizationEngineMode
+import com.auralis.audio.domain.model.VisualizationPerformanceMode
+import com.auralis.audio.domain.model.VisualizationPlaylist
 import com.auralis.audio.domain.model.VisualizerEngineStatus
 import com.auralis.audio.domain.model.VisualizerQuality
 import com.auralis.audio.domain.model.VisualizerState
@@ -43,7 +46,8 @@ class FoundationVisualizerEngine : VisualizerEngine {
             activeConfig = defaultDescriptor.defaultConfig,
             supportedParameters = defaultDescriptor.supportedParameters,
             customParameterDefs = defaultDescriptor.customParameterDefs,
-            availableVisualizations = VisualizationRegistry.allDescriptors()
+            availableVisualizations = VisualizationRegistry.allDescriptors(),
+            playlists = VisualizationRegistry.builtInPlaylists
         )
     )
     override val visualizerState: StateFlow<VisualizerState> = _visualizerState.asStateFlow()
@@ -84,7 +88,8 @@ class FoundationVisualizerEngine : VisualizerEngine {
                 supportedParameters = desc.supportedParameters,
                 customParameterDefs = desc.customParameterDefs,
                 activePresetId = null,
-                activePresetName = null
+                activePresetName = null,
+                recentVisualizationIds = (listOf(desc.id) + it.recentVisualizationIds.filter { id -> id != desc.id }).take(24)
             )
         }
     }
@@ -139,6 +144,34 @@ class FoundationVisualizerEngine : VisualizerEngine {
 
     override suspend fun setPresetStatusMessage(message: String?) {
         _visualizerState.update { it.copy(presetStatusMessage = message) }
+    }
+
+    override suspend fun updatePerformanceMode(mode: VisualizationPerformanceMode) {
+        _visualizerState.update { it.copy(performanceMode = mode) }
+    }
+
+    override suspend fun updateAutoSwitchConfig(config: VisualizationAutoSwitchConfig) {
+        _visualizerState.update { it.copy(autoSwitchConfig = config) }
+    }
+
+    override suspend fun setVisualizationPlaylists(
+        playlists: List<VisualizationPlaylist>,
+        activePlaylistId: String?
+    ) {
+        _visualizerState.update { state ->
+            val resolvedActive = activePlaylistId?.takeIf { id -> playlists.any { it.id == id } }
+            state.copy(playlists = playlists, activePlaylistId = resolvedActive)
+        }
+    }
+
+    override suspend fun setVisualizationQueue(queueIds: List<String>) {
+        val valid = queueIds.filter { VisualizationRegistry.isKnownId(it) }.take(64)
+        _visualizerState.update { it.copy(visualizationQueue = valid) }
+    }
+
+    override suspend fun restoreRecentVisualizations(recentIds: List<String>) {
+        val valid = recentIds.filter { VisualizationRegistry.isKnownId(it) }.distinct().take(24)
+        _visualizerState.update { it.copy(recentVisualizationIds = valid) }
     }
 
     override suspend fun updateSensitivity(audioSensitivity: Float, beatSensitivity: Float) {

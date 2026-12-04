@@ -688,7 +688,17 @@ fun AuralisRootScaffold(
                         onTogglePlayPause = viewModel::togglePlayPause,
                         onSkipNext = viewModel::skipToNext,
                         onSkipPrevious = viewModel::skipToPrevious,
-                        onSurfaceActiveChanged = viewModel::setVisualizerSurfaceActive
+                        onSurfaceActiveChanged = viewModel::setVisualizerSurfaceActive,
+                        onAdvanceSmart = viewModel::advanceSmartVisualization,
+                        onUpdatePerformanceMode = viewModel::setVisualizationPerformanceMode,
+                        onUpdateAutoSwitchConfig = viewModel::updateVisualizationAutoSwitchConfig,
+                        onEnqueueVisualization = viewModel::enqueueVisualization,
+                        onRemoveFromQueue = viewModel::removeFromVisualizationQueue,
+                        onClearQueue = viewModel::clearVisualizationQueue,
+                        onSelectPlaylist = viewModel::selectVisualizationPlaylist,
+                        onCreatePlaylist = viewModel::createVisualizationPlaylist,
+                        onAddActiveToPlaylist = viewModel::addVisualizationToPlaylist,
+                        onDeletePlaylist = viewModel::deleteVisualizationPlaylist
                     )
                 }
 
@@ -703,7 +713,14 @@ fun AuralisRootScaffold(
                         onApplyPreset = { preset ->
                             viewModel.applyVisualPreset(preset)
                             navigateTo(AuralisDestination.VISUALIZER)
-                        }
+                        },
+                        onLaunchFullscreen = { visualizationId ->
+                            viewModel.selectVisualization(visualizationId)
+                            viewModel.setVisualizerFullScreen(true)
+                            navigateTo(AuralisDestination.VISUALIZER)
+                        },
+                        onEnqueueVisualization = viewModel::enqueueVisualization,
+                        onSelectPlaylist = viewModel::selectVisualizationPlaylist
                     )
                 }
 

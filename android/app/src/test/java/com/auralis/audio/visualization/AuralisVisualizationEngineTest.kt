@@ -5,12 +5,16 @@ import com.auralis.audio.domain.model.VisualPreset
 import com.auralis.audio.domain.model.VisualPresetJsonCodec
 import com.auralis.audio.domain.model.VisualPresetValidationResult
 import com.auralis.audio.domain.model.VisualizationAudioRequirement
+import com.auralis.audio.domain.model.VisualizationAutoSwitchConfig
+import com.auralis.audio.domain.model.VisualizationAutoSwitchInterval
 import com.auralis.audio.domain.model.VisualizationCategory
 import com.auralis.audio.domain.model.VisualizationConfig
 import com.auralis.audio.domain.model.VisualizationDescriptor
 import com.auralis.audio.domain.model.VisualizationEngineMode
 import com.auralis.audio.domain.model.VisualizationMainCategory
 import com.auralis.audio.domain.model.VisualizationParameterId
+import com.auralis.audio.domain.model.VisualizationPerformanceMode
+import com.auralis.audio.domain.model.VisualizationPlaylist
 import com.auralis.audio.domain.model.VisualizationRenderTech
 import com.auralis.audio.domain.model.VisualizationSpecificParamDef
 import com.auralis.audio.domain.model.VisualizerQuality
@@ -19,33 +23,62 @@ import com.auralis.audio.visualization.engine.VisualizationRegistry
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.random.Random
 
 class AuralisVisualizationEngineTest {
 
     @Test
-    fun registryContainsAll58OriginalVisualizationsWithExactCategoryCounts() {
+    fun registryContainsAll300VisualizationsAndPreserves58OriginalIds() {
         val all = VisualizationRegistry.allDescriptors()
-        assertEquals(58, all.size)
+        assertEquals(300, all.size)
 
         // Zero duplicate IDs
         assertEquals(all.size, all.map { it.id }.distinct().size)
 
-        // Category counts match specification A(2), B(10), C(8), D(7), E(9), F(8), G(8), H(6)
-        assertEquals(2, VisualizationRegistry.byCategory(VisualizationCategory.A_OSCILLOSCOPE).size)
-        assertEquals(10, VisualizationRegistry.byCategory(VisualizationCategory.B_SPECTRUM).size)
-        assertEquals(8, VisualizationRegistry.byCategory(VisualizationCategory.C_WAVEFORM).size)
-        assertEquals(7, VisualizationRegistry.byCategory(VisualizationCategory.D_PARTICLE).size)
-        assertEquals(9, VisualizationRegistry.byCategory(VisualizationCategory.E_GEOMETRIC).size)
-        assertEquals(8, VisualizationRegistry.byCategory(VisualizationCategory.F_ABSTRACT).size)
-        assertEquals(8, VisualizationRegistry.byCategory(VisualizationCategory.G_RETRO_DIGITAL).size)
-        assertEquals(6, VisualizationRegistry.byCategory(VisualizationCategory.H_STEREO_SPATIAL).size)
+        // Both permanent oscilloscopes & all 56 original visualizations preserved
+        val original58Ids = listOf(
+            "osc_classic_xt", "osc_stereo_xy",
+            "spec_classic_bars", "spec_mirrored", "spec_circular", "spec_radial", "spec_mountain",
+            "spec_smooth_curve", "spec_filled_landscape", "spec_frequency_columns",
+            "spec_floating_particles", "spec_landscape_3d",
+            "wave_neon", "wave_dual_channel", "wave_mirrored", "wave_circular",
+            "wave_ribbon", "wave_layered", "wave_particle", "wave_oscillating_trails",
+            "part_reactive_field", "part_explosion_field", "part_orbiting", "part_vortex",
+            "part_frequency_streams", "part_beat_bursts", "part_flowing_trails",
+            "geom_rotating_structures", "geom_reactive_polygons", "geom_circular_rings",
+            "geom_concentric_freq", "geom_expanding_beat", "geom_symmetrical_patterns",
+            "geom_wireframe_structures", "geom_layered_tunnels", "geom_fractal_inspired",
+            "abs_fluid_color_fields", "abs_gradient_landscapes", "abs_reactive_light_fields",
+            "abs_flowing_ribbons", "abs_energy_waves", "abs_layered_shapes",
+            "abs_ambient_backgrounds", "abs_noise_displacement",
+            "retro_eq_display", "retro_digital_waveform", "retro_matrix_field", "retro_neon_grid",
+            "retro_digital_spectrum", "retro_vector_display", "retro_wireframe_grid",
+            "retro_digital_pulse",
+            "spatial_stereo_energy", "spatial_mid_side", "spatial_correlation",
+            "spatial_stereo_field", "spatial_orbit", "spatial_lr_separation"
+        )
+        assertEquals(58, original58Ids.size)
+        for (legacyId in original58Ids) {
+            assertTrue("Original ID missing: $legacyId", VisualizationRegistry.isKnownId(legacyId))
+        }
 
-        // All 56 non-oscilloscope visualizations instantiate cleanly with valid descriptors & parameters
+        // Permanent oscilloscopes remain strictly 2 in A_OSCILLOSCOPE
+        assertEquals(2, VisualizationRegistry.byCategory(VisualizationCategory.A_OSCILLOSCOPE).size)
+        assertTrue(VisualizationRegistry.byCategory(VisualizationCategory.B_SPECTRUM).size >= 10)
+        assertTrue(VisualizationRegistry.byCategory(VisualizationCategory.C_WAVEFORM).size >= 8)
+        assertTrue(VisualizationRegistry.byCategory(VisualizationCategory.D_PARTICLE).size >= 7)
+        assertTrue(VisualizationRegistry.byCategory(VisualizationCategory.E_GEOMETRIC).size >= 9)
+        assertTrue(VisualizationRegistry.byCategory(VisualizationCategory.F_ABSTRACT).size >= 8)
+        assertTrue(VisualizationRegistry.byCategory(VisualizationCategory.G_RETRO_DIGITAL).size >= 8)
+        assertTrue(VisualizationRegistry.byCategory(VisualizationCategory.H_STEREO_SPATIAL).size >= 6)
+
+        // All 298 non-oscilloscope visualizations instantiate cleanly with valid descriptors & parameters
         val nonOsc = VisualizationRegistry.nonOscilloscopeDescriptors()
-        assertEquals(56, nonOsc.size)
+        assertEquals(298, nonOsc.size)
         for (desc in nonOsc) {
             assertTrue("Name must not be blank for ${desc.id}", desc.name.isNotBlank())
             assertTrue("Description must not be blank for ${desc.id}", desc.description.isNotBlank())
@@ -172,7 +205,7 @@ class AuralisVisualizationEngineTest {
 
         // FoundationVisualizerEngine integrates mode switching, presets, and quality updates cleanly
         val engine = FoundationVisualizerEngine()
-        assertEquals(58, engine.visualizerState.value.availableVisualizations.size)
+        assertEquals(300, engine.visualizerState.value.availableVisualizations.size)
         engine.selectVisualization("abs_fluid_color_fields")
         assertEquals(VisualizationEngineMode.AURALIS_VISUAL_ENGINE, engine.visualizerState.value.visualizationMode)
         assertEquals("abs_fluid_color_fields", engine.visualizerState.value.activeVisualizationId)
@@ -191,7 +224,7 @@ class AuralisVisualizationEngineTest {
     }
 
     @Test
-    fun taxonomyDefinesAll24CategoriesAndEnrichesAll58Descriptors() {
+    fun taxonomyDefinesAll24CategoriesAndEnrichesAll300Descriptors() {
         val categories = VisualizationMainCategory.entries
         assertEquals(24, categories.size)
         assertEquals((1..24).toList(), categories.map { it.sortOrder }.sorted())
@@ -203,13 +236,18 @@ class AuralisVisualizationEngineTest {
             assertTrue(cat.iconKey.isNotBlank())
             assertEquals(cat, VisualizationMainCategory.fromIdOrName(cat.name))
             assertEquals(cat, VisualizationMainCategory.fromIdOrName(cat.displayName))
+            val primaryEntries = VisualizationRegistry.byMainCategory(cat, includeSecondary = false)
+            assertTrue("Category $cat should have at least 6 primary visualizations", primaryEntries.size >= 6)
         }
         for (legacy in VisualizationCategory.entries) {
             assertNotNull(VisualizationMainCategory.fromLegacyCategory(legacy))
         }
 
         val all = VisualizationRegistry.allDescriptors()
-        assertEquals(58, all.size)
+        assertEquals(300, all.size)
+        assertEquals(300, VisualizationMainCategory.entries.sumOf {
+            VisualizationRegistry.byMainCategory(it, includeSecondary = false).size
+        })
         for (desc in all) {
             assertTrue("Missing searchTags for ${desc.id}", desc.searchTags.isNotEmpty())
             assertTrue("Missing audioRequirements for ${desc.id}", desc.audioRequirements.isNotEmpty())
@@ -299,5 +337,112 @@ class AuralisVisualizationEngineTest {
         // Compact serialization preserves extraParameters cleanly
         val compactRestored = VisualizationConfig.deserializeCompact(sanitized.serializeCompact())
         assertEquals(90f, compactRestored!!.extraParameters["branch_angle"] ?: 0f, 1e-3f)
+    }
+
+    @Test
+    fun builtInPlaylistsAndSmartNextResolutionRespectQueuePlaylistAndAvoidRecent() {
+        val playlists = VisualizationRegistry.builtInPlaylists
+        assertTrue(playlists.size >= 5)
+        for (playlist in playlists) {
+            assertTrue("Playlist ${playlist.id} must have entries", playlist.visualizationIds.isNotEmpty())
+            for (visId in playlist.visualizationIds) {
+                assertTrue("Playlist ${playlist.id} references unknown ID '$visId'", VisualizationRegistry.isKnownId(visId))
+            }
+        }
+
+        // 1. Queue takes priority and skips invalid entries
+        val (queuedNext, remainingQueue) = VisualizationRegistry.resolveNextSmartVisualization(
+            currentId = "spec_classic_bars",
+            queueIds = listOf("nonexistent_id", "frac_julia_orbit_bloom", "cosmic_black_hole_accretion"),
+            activePlaylist = playlists.first(),
+            categoryFilter = null,
+            shuffle = false,
+            recentIds = emptyList(),
+            avoidRecent = true
+        )
+        assertEquals("frac_julia_orbit_bloom", queuedNext)
+        assertEquals(listOf("cosmic_black_hole_accretion"), remainingQueue)
+
+        // 2. Playlist sequential progression wraps cleanly
+        val synth = playlists.first()
+        val (seqNext, seqQueue) = VisualizationRegistry.resolveNextSmartVisualization(
+            currentId = synth.visualizationIds.first(),
+            queueIds = emptyList(),
+            activePlaylist = synth,
+            categoryFilter = null,
+            shuffle = false,
+            recentIds = emptyList(),
+            avoidRecent = true
+        )
+        assertEquals(synth.visualizationIds[1], seqNext)
+        assertTrue(seqQueue.isEmpty())
+
+        // 3. Shuffle with avoidRecentRepeats avoids recently played pool members
+        val poolPlaylist = VisualizationPlaylist(
+            id = "test_pool",
+            name = "Test Pool",
+            visualizationIds = listOf(
+                "spec_classic_bars",
+                "wave_neon",
+                "part_explosion_field",
+                "geom_layered_tunnels",
+                "frac_julia_orbit_bloom"
+            )
+        )
+        val recentBlocked = listOf("wave_neon", "part_explosion_field", "geom_layered_tunnels")
+        val (shuffled, _) = VisualizationRegistry.resolveNextSmartVisualization(
+            currentId = "spec_classic_bars",
+            queueIds = emptyList(),
+            activePlaylist = poolPlaylist,
+            categoryFilter = null,
+            shuffle = true,
+            recentIds = recentBlocked,
+            avoidRecent = true,
+            random = Random(42)
+        )
+        assertEquals("frac_julia_orbit_bloom", shuffled)
+        assertNotEquals("spec_classic_bars", shuffled)
+    }
+
+    @Test
+    fun foundationEngineManagesQueuePlaylistsPerformanceModeAndBoundedRecentHistory() = runBlocking {
+        val engine = FoundationVisualizerEngine()
+        assertEquals(VisualizationRegistry.builtInPlaylists.size, engine.visualizerState.value.playlists.size)
+
+        engine.updatePerformanceMode(VisualizationPerformanceMode.PERFORMANCE)
+        assertEquals(VisualizationPerformanceMode.PERFORMANCE, engine.visualizerState.value.performanceMode)
+
+        val autoSwitch = VisualizationAutoSwitchConfig(
+            interval = VisualizationAutoSwitchInterval.SEC_30,
+            shuffle = true,
+            avoidRecentRepeats = true,
+            pauseWhenAudioPaused = false,
+            categoryFilter = VisualizationMainCategory.FRACTALS
+        )
+        engine.updateAutoSwitchConfig(autoSwitch)
+        assertEquals(autoSwitch, engine.visualizerState.value.autoSwitchConfig)
+
+        engine.setVisualizationQueue(listOf("frac_julia_orbit_bloom", "invalid_id_ignored", "cosmic_black_hole_accretion"))
+        assertEquals(
+            listOf("frac_julia_orbit_bloom", "cosmic_black_hole_accretion"),
+            engine.visualizerState.value.visualizationQueue
+        )
+
+        val customPlaylist = VisualizationPlaylist(
+            id = "custom_1",
+            name = "My Fractals",
+            visualizationIds = listOf("frac_julia_orbit_bloom", "frac_mandelbrot_beat_zoom")
+        )
+        engine.setVisualizationPlaylists(VisualizationRegistry.builtInPlaylists + customPlaylist, activePlaylistId = "custom_1")
+        assertEquals("custom_1", engine.visualizerState.value.activePlaylistId)
+
+        // Selecting 30 unique visualizations caps recentVisualizationIds at 24 with latest first
+        val first30 = VisualizationRegistry.allDescriptors().take(30).map { it.id }
+        for (id in first30) {
+            engine.selectVisualization(id)
+        }
+        val recents = engine.visualizerState.value.recentVisualizationIds
+        assertEquals(24, recents.size)
+        assertEquals(first30.last(), recents.first())
     }
 }
