@@ -387,17 +387,27 @@ fun LibraryScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     listOf(
-                        "SONGS" to library.tracks.size,
-                        "ALBUMS" to library.albums.size,
-                        "ARTISTS" to library.artists.size
-                    ).forEach { (label, count) ->
+                        Triple("SONGS", library.tracks.size, LibraryBrowseSection.SONGS),
+                        Triple("ALBUMS", library.albums.size, LibraryBrowseSection.ALBUMS),
+                        Triple("ARTISTS", library.artists.size, LibraryBrowseSection.ARTISTS)
+                    ).forEach { (label, count, targetSection) ->
+                        val selected = section == targetSection && activeDrill is LibraryDrillFilter.None
                         Surface(
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable {
+                                    setDrillFilter(LibraryDrillFilter.None)
+                                    onSwitchLibrarySection(targetSection)
+                                },
                             shape = RoundedCornerShape(18.dp),
-                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
+                            color = if (selected) {
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.13f)
+                            } else {
+                                MaterialTheme.colorScheme.surface.copy(alpha = 0.78f)
+                            },
                             border = BorderStroke(
                                 1.dp,
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+                                MaterialTheme.colorScheme.primary.copy(alpha = if (selected) 0.48f else 0.18f)
                             )
                         ) {
                             Column(
