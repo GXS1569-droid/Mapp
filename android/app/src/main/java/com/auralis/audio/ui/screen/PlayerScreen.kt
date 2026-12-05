@@ -317,7 +317,13 @@ fun PlayerScreen(
                     val heroBorder = if (heroCfg.showBorder) {
                         BorderStroke(
                             width = uiConfig.componentStyle.borderWidthDp.coerceAtLeast(0.8f).dp,
-                            color = heroBorderColor
+                            brush = Brush.linearGradient(
+                                colors = listOf(
+                                    heroBorderColor,
+                                    semanticColors.secondaryAccent.copy(alpha = 0.72f),
+                                    heroBorderColor.copy(alpha = 0.72f)
+                                )
+                            )
                         )
                     } else null
 
