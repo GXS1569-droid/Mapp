@@ -432,9 +432,9 @@ fun EqualizerScreen(
                 Text(if (activeWorkspaceTab == EqualizerWorkspaceTab.EFFECTS) "Build your sound with spatial, dynamic and ambience controls." else "Shape every frequency with precise, responsive audio controls.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)) {
-                        Text(if (activeWorkspaceTab == EqualizerWorkspaceTab.EFFECTS) "EFFECTS ACTIVE" else if (eq.enabled) "EQ ACTIVE" else "EQ BYPASSED", modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                        Text(if (activeWorkspaceTab == EqualizerWorkspaceTab.EFFECTS) { if (fx.effectsMasterEnabled) "EFFECTS ACTIVE" else "EFFECTS BYPASSED" } else if (eq.enabled) "EQ ACTIVE" else "EQ BYPASSED", modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                     }
-                    Text("${eq.graphicBands.size} bands · ${mode.name.lowercase().replaceFirstChar { it.uppercase() }} mode", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(if (activeWorkspaceTab == EqualizerWorkspaceTab.EFFECTS) "${activeEffectPreset?.name ?: "Custom chain"} · DSP effects" else "${eq.graphicBands.size} bands · ${mode.name.lowercase().replaceFirstChar { it.uppercase() }} mode", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
