@@ -1624,7 +1624,7 @@ private fun AuralisDrawerContent(
                                     )
                                 }
                                 PowerampMetricBadge(
-                                    text = if (uiState.playback.isPlaying) "PLAY" else "IDLE",
+                                    text = if (uiState.playback.isPlaying) "PLAYING" else "PAUSED",
                                     highlighted = uiState.playback.isPlaying
                                 )
                             }
