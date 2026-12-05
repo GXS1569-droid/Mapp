@@ -71,7 +71,7 @@ class LaserShowTransitionController(
         settings: LaserShowSettings,
         audio: LaserShowAudioFrame
     ): LaserShowTransitionState {
-        val dt = dtSec.coerceIn(0.001f, 0.1f)
+        val dt = if (dtSec.isFinite()) dtSec.coerceIn(0.001f, 10.0f) else 0.016f
         val safe = settings.sanitized()
 
         if (safe.operatingMode == LaserShowOperatingMode.SELECTABLE_SCENES) {
@@ -116,7 +116,23 @@ class LaserShowTransitionController(
     }
 
     private fun beginTransitionTo(target: LaserShowSceneType) {
-        if (target == currentScene && !isTransitioning) return
+        if (target == currentScene) return
+        if (isTransitioning && target == previousScene && previousScene != null) {
+            // Seamlessly reverse active crossfade back toward the outgoing scene without snapping
+            val oldCurrent = currentScene
+            currentScene = target
+            previousScene = oldCurrent
+            transitionProgress = (1.0f - transitionProgress).coerceIn(0.0f, 1.0f)
+            dwellSeconds = 0f
+            return
+        }
+        if (isTransitioning && transitionProgress <= 0.01f && previousScene != null) {
+            // Retarget before outgoing scene has faded out so no abrupt cut occurs
+            currentScene = target
+            transitionProgress = 0.0f
+            dwellSeconds = 0f
+            return
+        }
         previousScene = currentScene
         currentScene = target
         transitionProgress = 0.0f

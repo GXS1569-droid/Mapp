@@ -124,8 +124,8 @@ class LaserShowSystemTest {
         repeat(20) {
             engine.sceneController.updateAndEmit(0.016f, 1.33f, engine.state.value.settings, frame, buffer)
         }
-        val elapsedBefore = engine.sceneController.sceneContext.elapsedTime
-        val rotationBefore = engine.sceneController.sceneContext.rotationPhase
+        var elapsedBefore = engine.sceneController.sceneContext.elapsedTime
+        var rotationBefore = engine.sceneController.sceneContext.rotationPhase
         assertTrue(elapsedBefore > 0.25f)
         assertTrue(rotationBefore > 0.1f)
 
@@ -139,6 +139,9 @@ class LaserShowSystemTest {
             engine.sceneController.updateAndEmit(0.016f, 1.33f, engine.state.value.settings, frame, buffer)
             assertTrue(engine.sceneController.sceneContext.elapsedTime > elapsedBefore)
             assertTrue(buffer.beamCount > 0)
+
+            elapsedBefore = engine.sceneController.sceneContext.elapsedTime
+            rotationBefore = engine.sceneController.sceneContext.rotationPhase
         }
     }
 
@@ -478,6 +481,85 @@ class LaserShowSystemTest {
         // Existing 300 visualizations across 24 categories strictly preserved
         assertEquals(300, VisualizationRegistry.allDescriptors().size)
         assertEquals(24, VisualizationMainCategory.entries.size)
+    }
+
+    @Test
+    fun allTwelveSceneStyleCombinationsRapidTransitionsAndAutoEvolutionRecovery() {
+        val engine = LaserShowEngine(AudioSpectrumAnalyzer())
+        val buffer = LaserBeamBuffer()
+        val frame = LaserShowAudioFrame().apply {
+            bass = 0.72f
+            mid = 0.61f
+            treble = 0.54f
+            beatPulse = 0.85f
+            isBeat = true
+            overallEnergy = 0.68f
+            isAudioActive = true
+            for (i in bands.indices) bands[i] = 0.55f
+        }
+
+        // Verify all 12 scene x beam-style combinations emit finite geometry continuously
+        for (scene in LaserShowSceneType.entries) {
+            engine.selectScene(scene)
+            repeat(40) {
+                buffer.clear()
+                engine.sceneController.updateAndEmit(0.03f, 1.5f, engine.state.value.settings, frame, buffer)
+            }
+            for (style in LaserShowBeamStyle.entries) {
+                val elapsedBefore = engine.sceneController.sceneContext.elapsedTime
+                engine.selectBeamStyle(style)
+                assertEquals(style, engine.state.value.settings.beamStyle)
+                assertEquals(elapsedBefore, engine.sceneController.sceneContext.elapsedTime, 1e-6f)
+
+                buffer.clear()
+                engine.sceneController.updateAndEmit(0.016f, 1.5f, engine.state.value.settings, frame, buffer)
+                assertTrue(engine.sceneController.sceneContext.elapsedTime > elapsedBefore)
+                assertTrue(buffer.beamCount > 8)
+                assertFiniteBuffer(buffer)
+            }
+        }
+
+        // Rapid consecutive manual scene switches + reversal + mid-transition beam style switch
+        engine.selectScene(LaserShowSceneType.STARBURST)
+        repeat(40) {
+            buffer.clear()
+            engine.sceneController.updateAndEmit(0.03f, 1.5f, engine.state.value.settings, frame, buffer)
+        }
+        engine.selectScene(LaserShowSceneType.GEOMETRIC_MATRIX)
+        buffer.clear()
+        val firstStep = engine.sceneController.updateAndEmit(0.28f, 1.5f, engine.state.value.settings, frame, buffer)
+        assertTrue(firstStep.isTransitioning)
+        assertEquals(LaserShowSceneType.GEOMETRIC_MATRIX, firstStep.activeScene)
+        assertEquals(LaserShowSceneType.STARBURST, firstStep.outgoingScene)
+
+        // Switch beam style mid-transition: must preserve transition progress and animation phase
+        val progressBeforeStyle = firstStep.transitionProgress
+        val phaseBeforeStyle = engine.sceneController.sceneContext.elapsedTime
+        engine.selectBeamStyle(LaserShowBeamStyle.GLOW)
+        assertEquals(phaseBeforeStyle, engine.sceneController.sceneContext.elapsedTime, 1e-6f)
+        assertEquals(progressBeforeStyle, engine.sceneController.transitionController.currentState().transitionProgress, 1e-6f)
+
+        // Reverse rapidly back to STARBURST mid-transition: no snap, smooth transition preserved
+        engine.selectScene(LaserShowSceneType.STARBURST)
+        val reversed = engine.sceneController.transitionController.currentState()
+        assertTrue(reversed.isTransitioning)
+        assertEquals(LaserShowSceneType.STARBURST, reversed.activeScene)
+        assertEquals(LaserShowSceneType.GEOMETRIC_MATRIX, reversed.outgoingScene)
+        assertEquals(1.0f - progressBeforeStyle, reversed.transitionProgress, 1e-5f)
+
+        // Complete transition cleanly and resume Auto Evolution mode
+        repeat(45) {
+            buffer.clear()
+            engine.sceneController.updateAndEmit(0.03f, 1.5f, engine.state.value.settings, frame, buffer)
+        }
+        val settled = engine.sceneController.lastTransitionState
+        assertFalse(settled.isTransitioning)
+        assertNull(settled.outgoingScene)
+
+        engine.setOperatingMode(LaserShowOperatingMode.AUTO_EVOLUTION)
+        val nextAuto = engine.triggerNextEvolutionScene()
+        assertNotEquals(LaserShowSceneType.STARBURST, nextAuto)
+        assertTrue(engine.sceneController.transitionController.currentState().isTransitioning)
     }
 
     private fun assertFiniteBuffer(buffer: LaserBeamBuffer) {

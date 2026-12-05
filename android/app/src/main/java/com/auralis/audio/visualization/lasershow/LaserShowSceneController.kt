@@ -43,29 +43,30 @@ class LaserShowSceneController(
         audio: LaserShowAudioFrame,
         emitter: LaserBeamEmitter
     ): LaserShowTransitionState {
-        val dt = dtSec.coerceIn(0.001f, 0.08f)
+        val safeDt = if (dtSec.isFinite()) dtSec.coerceAtLeast(0.001f) else 0.016f
+        val motionDt = safeDt.coerceIn(0.001f, 0.08f)
         val safe = settings.sanitized()
         val speed = safe.animationSpeed
 
         val bass = if (audio.isAudioActive) audio.bass else 0.14f
         val mid = if (audio.isAudioActive) audio.mid else 0.16f
 
-        sceneContext.elapsedTime += dt * speed
-        sceneContext.rotationPhase += dt * speed * (0.48f + mid * 0.65f)
-        sceneContext.depthPhase += dt * speed * (0.65f + bass * 0.85f)
-        sceneContext.morphPhase += dt * speed * (0.55f + mid * 0.45f)
-        sceneContext.colorPhase += dt * (0.16f + speed * 0.12f + audio.overallEnergy * 0.14f)
+        sceneContext.elapsedTime += motionDt * speed
+        sceneContext.rotationPhase += motionDt * speed * (0.48f + mid * 0.65f)
+        sceneContext.depthPhase += motionDt * speed * (0.65f + bass * 0.85f)
+        sceneContext.morphPhase += motionDt * speed * (0.55f + mid * 0.45f)
+        sceneContext.colorPhase += motionDt * (0.16f + speed * 0.12f + audio.overallEnergy * 0.14f)
         if (audio.isBeat) {
             sceneContext.beatShockwavePhase = 0.08f
         } else {
-            sceneContext.beatShockwavePhase += dt * (0.82f + bass * 0.55f)
+            sceneContext.beatShockwavePhase += motionDt * (0.82f + bass * 0.55f)
         }
 
         sceneContext.aspectRatio = aspectRatio.coerceIn(0.4f, 3.0f)
         sceneContext.settings = safe
         sceneContext.audio = audio
 
-        val transition = transitionController.step(dt, safe, audio)
+        val transition = transitionController.step(safeDt, safe, audio)
         lastTransitionState = transition
 
         val outgoing = transition.outgoingScene
