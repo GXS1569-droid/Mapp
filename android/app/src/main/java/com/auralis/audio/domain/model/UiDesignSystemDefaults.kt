@@ -83,15 +83,15 @@ object UiDesignSystemDefaults {
                     tabularNumerals = true
                 ),
                 componentStyle = UiComponentStyleConfig(
-                    cornerRadiusDp = 18f,
-                    borderWidthDp = 1.0f,
+                    cornerRadiusDp = 20f,
+                    borderWidthDp = 1.1f,
                     shadowElevationDp = 8f,
                     cardPaddingDp = 14f,
                     sectionSpacingDp = 12f,
                     buttonStyle = UiButtonStyle.GLASS,
                     iconStyle = UiIconStyle.OUTLINED,
-                    knobStyle = UiKnobStyle.GLASS,
-                    eqSliderStyle = UiEqSliderStyle.HARDWARE_RAIL,
+                    knobStyle = UiKnobStyle.NEON_GLOW,
+                    eqSliderStyle = UiEqSliderStyle.NEON_BAR,
                     preampPlacement = PreampPlacement.LEFT,
                     showNumericEqValues = true,
                     compactDensity = false
