@@ -938,7 +938,6 @@ fun PlayerScreen(
                     }
                 }
             }
-    }
 
     BoxWithConstraints(
         modifier = modifier
