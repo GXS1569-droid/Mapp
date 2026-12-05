@@ -429,7 +429,7 @@ fun VisualizerBrowserScreen(
                         AuralisEmptyStateCard(
                             icon = Icons.Outlined.AutoAwesome,
                             title = "No matching visualizations",
-                            message = when {
+                            subtitle = when {
                                 filterScope == BrowserFilterScope.FAVORITES && searchQuery.isBlank() ->
                                     "Tap the star on any visualization card to save it to Favorites."
                                 filterScope == BrowserFilterScope.RECENT && searchQuery.isBlank() ->

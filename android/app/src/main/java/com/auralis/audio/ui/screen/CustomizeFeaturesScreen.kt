@@ -380,13 +380,13 @@ fun CustomizeFeaturesScreen(
                                 AuralisEmptyStateCard(
                                     icon = Icons.Outlined.Tune,
                                     title = "No active feature tiles",
-                                    message = if (dropHighlighted) {
+                                    subtitle = if (dropHighlighted) {
                                         "Release to add tile to ${selectedDestination.displayName}."
                                     } else {
                                         "Tap any tile in Available Features below or drag it here to enable quick controls."
                                     },
-                                    actionLabel = "Restore Defaults",
-                                    onAction = { onRestoreDefaults(selectedDestination) }
+                                    primaryActionLabel = "Restore Defaults",
+                                    onPrimaryAction = { onRestoreDefaults(selectedDestination) }
                                 )
                             } else {
                                 val tileRows = remember(activeTiles, columnCount) {
@@ -565,13 +565,13 @@ fun CustomizeFeaturesScreen(
                                 } else {
                                     "No available tiles in ${selectedCategoryFilter?.label ?: "category"}"
                                 },
-                                message = if (allAvailableTiles.isEmpty()) {
+                                subtitle = if (allAvailableTiles.isEmpty()) {
                                     "Every supported control for ${selectedDestination.displayName} is already enabled above."
                                 } else {
                                     "Remove an active tile above or switch category filters to inspect remaining controls."
                                 },
-                                actionLabel = if (selectedCategoryFilter != null) "Show All Categories" else null,
-                                onAction = if (selectedCategoryFilter != null) {
+                                primaryActionLabel = if (selectedCategoryFilter != null) "Show All Categories" else null,
+                                onPrimaryAction = if (selectedCategoryFilter != null) {
                                     { selectedCategoryFilter = null }
                                 } else null
                             )

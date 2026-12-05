@@ -99,7 +99,7 @@ import com.auralis.audio.domain.model.FeatureTileDestination
 import com.auralis.audio.domain.model.HeroPresentationMode
 import com.auralis.audio.domain.model.OnlineArtworkCandidate
 import com.auralis.audio.domain.model.RepeatMode
-import com.auralis.audio.domain.model.ScreenSlotConfig
+import com.auralis.audio.domain.model.ScreenComponentSlot
 import com.auralis.audio.domain.model.UiButtonStyle
 import com.auralis.audio.domain.model.UiComponentId
 import com.auralis.audio.domain.model.UiDesignSystem
@@ -289,7 +289,7 @@ fun PlayerScreen(
 
     val horizontalPad = if (uiConfig.componentStyle.compactDensity) 12.dp else 16.dp
 
-    val renderPlayerSlot: @Composable (ScreenSlotConfig) -> Unit = { slot ->
+    val renderPlayerSlot: @Composable (ScreenComponentSlot) -> Unit = { slot ->
         AuralisSectionSlotWrapper(slot = slot) { sizePreset ->
             when (slot.componentId) {
                         UiComponentId.PLAYER_HERO_STAGE -> {

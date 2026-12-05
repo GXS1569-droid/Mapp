@@ -493,7 +493,7 @@ fun LibraryScreen(
                     AuralisEmptyStateCard(
                         icon = Icons.Outlined.MusicNote,
                         title = "No matching tracks",
-                        message = "No tracks match the active filter."
+                        subtitle = "No tracks match the active filter."
                     )
                 }
             } else {
@@ -592,7 +592,7 @@ fun LibraryScreen(
                                     else -> Icons.Outlined.MusicNote
                                 },
                                 title = "Nothing in ${section.title}",
-                                message = when (section) {
+                                subtitle = when (section) {
                                     LibraryBrowseSection.FAVORITES ->
                                         "No favorite songs yet. Tap the heart icon on any track to add it here."
                                     LibraryBrowseSection.RECENTLY_PLAYED ->
@@ -648,7 +648,7 @@ fun LibraryScreen(
                             AuralisEmptyStateCard(
                                 icon = Icons.Outlined.LibraryMusic,
                                 title = "Queue is Empty",
-                                message = "Play tracks from Songs, Albums, or Playlists to build your playback queue."
+                                subtitle = "Play tracks from Songs, Albums, or Playlists to build your playback queue."
                             )
                         }
                     } else {
@@ -759,7 +759,7 @@ fun LibraryScreen(
                             AuralisEmptyStateCard(
                                 icon = Icons.Outlined.LibraryMusic,
                                 title = "No Albums Indexed",
-                                message = "Scan your device music or open audio files to index albums."
+                                subtitle = "Scan your device music or open audio files to index albums."
                             )
                         }
                     } else {
@@ -826,7 +826,7 @@ fun LibraryScreen(
                             AuralisEmptyStateCard(
                                 icon = Icons.Outlined.PersonOutline,
                                 title = "No Artists Indexed",
-                                message = "Scan your device music or open audio files to view artists."
+                                subtitle = "Scan your device music or open audio files to view artists."
                             )
                         }
                     } else {
@@ -876,7 +876,7 @@ fun LibraryScreen(
                             AuralisEmptyStateCard(
                                 icon = Icons.Outlined.Category,
                                 title = "No Genres Indexed",
-                                message = "Scan your device music or open audio files to view genres."
+                                subtitle = "Scan your device music or open audio files to view genres."
                             )
                         }
                     } else {
@@ -926,7 +926,7 @@ fun LibraryScreen(
                             AuralisEmptyStateCard(
                                 icon = Icons.Outlined.FolderOpen,
                                 title = "No Folders Indexed",
-                                message = "Scan your device music or open audio files via SAF."
+                                subtitle = "Scan your device music or open audio files via SAF."
                             )
                         }
                     } else {
@@ -991,7 +991,7 @@ fun LibraryScreen(
                             AuralisEmptyStateCard(
                                 icon = Icons.Outlined.LibraryMusic,
                                 title = "No Playlists Yet",
-                                message = "Create custom playlists to organize and queue your favorite tracks."
+                                subtitle = "Create custom playlists to organize and queue your favorite tracks."
                             )
                         }
                     } else {

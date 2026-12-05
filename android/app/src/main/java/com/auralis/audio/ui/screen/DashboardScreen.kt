@@ -386,9 +386,9 @@ fun DashboardScreen(
                     AuralisEmptyStateCard(
                         icon = Icons.Outlined.Tune,
                         title = "No active Home shortcuts",
-                        message = "Add and arrange Quick Settings-style shortcuts for library views, DSP tools, or visualizer controls.",
-                        actionLabel = "Customize Features",
-                        onAction = onOpenCustomizeFeatures
+                        subtitle = "Add and arrange Quick Settings-style shortcuts for library views, DSP tools, or visualizer controls.",
+                        primaryActionLabel = "Customize Features",
+                        onPrimaryAction = onOpenCustomizeFeatures
                     )
                 } else {
                     val homeRows = remember(activeHomeTiles, quickColumns) {
