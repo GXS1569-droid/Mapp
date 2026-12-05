@@ -484,10 +484,9 @@ fun LibraryScreen(
                                     modifier = Modifier.padding(horizontal = horizontalGutter),
                                     contentPadding = 12.dp
                                 ) {
-                                    Row(
+                                    Column(
                                         modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalAlignment = Alignment.CenterVertically
+                                        verticalArrangement = Arrangement.spacedBy(9.dp)
                                     ) {
                                         OutlinedTextField(
                                             value = library.searchQuery,
@@ -521,43 +520,34 @@ fun LibraryScreen(
                                                 focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.72f),
                                                 unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.42f)
                                             ),
-                                            modifier = Modifier.weight(1f)
+                                            modifier = Modifier.fillMaxWidth()
                                         )
-                                        Surface(
-                                            shape = RoundedCornerShape(12.dp),
-                                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
-                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
-                                            IconButton(
+                                            OutlinedButton(
                                                 onClick = triggerScan,
                                                 enabled = !library.isScanning,
-                                                modifier = Modifier.minimumInteractiveComponentSize()
+                                                modifier = Modifier.weight(1f),
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 9.dp)
                                             ) {
                                                 if (library.isScanning) {
-                                                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                                                 } else {
-                                                    Icon(
-                                                        imageVector = Icons.Outlined.Refresh,
-                                                        contentDescription = "Scan device music",
-                                                        tint = MaterialTheme.colorScheme.primary
-                                                    )
+                                                    Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(17.dp))
                                                 }
+                                                Spacer(modifier = Modifier.width(7.dp))
+                                                Text(if (library.isScanning) "Scanning…" else "Scan device")
                                             }
-                                        }
-                                        Surface(
-                                            shape = RoundedCornerShape(12.dp),
-                                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
-                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
-                                        ) {
-                                            IconButton(
+                                            OutlinedButton(
                                                 onClick = triggerOpenFiles,
-                                                modifier = Modifier.minimumInteractiveComponentSize()
+                                                modifier = Modifier.weight(1f),
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 9.dp)
                                             ) {
-                                                Icon(
-                                                    imageVector = Icons.Outlined.FolderOpen,
-                                                    contentDescription = "Open audio files (SAF)",
-                                                    tint = MaterialTheme.colorScheme.onSurface
-                                                )
+                                                Icon(Icons.Outlined.FolderOpen, contentDescription = null, modifier = Modifier.size(17.dp))
+                                                Spacer(modifier = Modifier.width(7.dp))
+                                                Text("Import audio")
                                             }
                                         }
                                     }
