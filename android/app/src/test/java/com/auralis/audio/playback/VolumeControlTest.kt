@@ -73,7 +73,7 @@ class VolumeControlTest {
     @Test
     fun dynamicArtworkAccentOverridesBuiltInPresetDefaultsUnlessCustomColorsEnabled() {
         val extracted = com.auralis.audio.ui.theme.AlbumArtworkPaletteEngine.fromPreset(AccentColorPreset.AMBER)
-        val builtInObsidian = UiDesignSystemDefaults.presetFor(UiDesignSystem.POWERAMP_OBSIDIAN)
+        val builtInObsidian = UiDesignSystemDefaults.presetFor(UiDesignSystem.NEON_FLOW)
         assertFalse(builtInObsidian.colors.customColorsEnabled)
 
         val resolvedDynamic = AuralisColorResolver.resolve(
