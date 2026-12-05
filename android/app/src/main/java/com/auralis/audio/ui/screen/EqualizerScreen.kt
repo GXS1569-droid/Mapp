@@ -53,6 +53,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -877,7 +878,19 @@ fun EqualizerScreen(
                                                 contentColor = MaterialTheme.colorScheme.onSurface,
                                                 border = BorderStroke(
                                                     width = if (isSelected) 1.5.dp else 1.dp,
-                                                    color = if (isSelected) tint else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
+                                                    brush = Brush.linearGradient(
+                                                        colors = if (isSelected) {
+                                                            listOf(
+                                                                tint.copy(alpha = 0.96f),
+                                                                MaterialTheme.colorScheme.secondary.copy(alpha = 0.58f)
+                                                            )
+                                                        } else {
+                                                            listOf(
+                                                                MaterialTheme.colorScheme.outline.copy(alpha = 0.48f),
+                                                                tint.copy(alpha = 0.22f)
+                                                            )
+                                                        }
+                                                    )
                                                 )
                                             ) {
                                                 Row(
