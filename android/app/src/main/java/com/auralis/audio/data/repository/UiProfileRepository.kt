@@ -48,7 +48,15 @@ class UiProfileRepository(
         val restoredById = savedId?.let { uiProfileDao.getById(it) }?.let(::entityToDomain)
 
         val chosenProfile = restoredById ?: seeds.first()
-        val restoredConfig = if (savedConfigJson != null) {
+        // Built-in profiles are factory presets, not user-editable profiles. Refresh the
+        // built-in Modern Glass preset so existing installations receive the redesigned UI.
+        // Custom profiles continue restoring their saved configuration unchanged.
+        val restoredConfig = if (
+            chosenProfile.isBuiltIn &&
+            chosenProfile.id == UiDesignSystemDefaults.ID_MODERN_GLASS
+        ) {
+            UiDesignSystemDefaults.presetFor(UiDesignSystem.MODERN_GLASS)
+        } else if (savedConfigJson != null) {
             UiProfileJsonCodec.deserializeConfigJson(savedConfigJson) ?: chosenProfile.config
         } else {
             chosenProfile.config
