@@ -97,10 +97,10 @@ object UiDesignSystemDefaults {
                     compactDensity = false
                 ),
                 background = UiBackgroundConfig(
-                    mode = UiBackgroundMode.ALBUM_ART,
+                    mode = UiBackgroundMode.GRADIENT,
                     audioReactiveTint = true,
-                    backdropAlpha = 0.28f,
-                    backdropBlurDp = 44f
+                    backdropAlpha = 0.18f,
+                    backdropBlurDp = 0f
                 ),
                 animation = UiAnimationConfig(
                     enabled = true,
