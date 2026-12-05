@@ -128,7 +128,7 @@ internal fun AuralisDashboardExperience(
                                         IconButton(onClick = onSkipNext, enabled = playback.queue.isNotEmpty()) {
                                             Icon(Icons.Outlined.SkipNext, contentDescription = "Next track", tint = MaterialTheme.colorScheme.onSurface)
                                         }
-                                        Text(formatTrackDurationMs(activeTrack.durationMs), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text("${formatTrackDurationMs(playback.positionMs)} / ${formatTrackDurationMs(activeTrack.durationMs)}", style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                                     }
                                 }
                             }
