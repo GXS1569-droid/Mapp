@@ -10,7 +10,11 @@ import com.auralis.audio.domain.model.AudioOutputRouting
 import com.auralis.audio.domain.model.ControlMode
 import com.auralis.audio.domain.model.EqualizerState
 import com.auralis.audio.domain.model.FeatureCustomizationState
+import com.auralis.audio.domain.model.LaserShowPreset
+import com.auralis.audio.domain.model.LaserShowSettings
 import com.auralis.audio.domain.model.ThemePreference
+import com.auralis.audio.visualization.lasershow.DataStoreLaserShowSettingsRepository
+import com.auralis.audio.visualization.lasershow.LaserShowSettingsRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.firstOrNull
 
@@ -19,6 +23,7 @@ class SettingsRepository(
 ) {
     val settings: Flow<AppSettings> = dataStore.settingsFlow
     val featureCustomization: Flow<FeatureCustomizationState> = dataStore.featureCustomizationFlow
+    val laserShowSettingsRepository: LaserShowSettingsRepository = DataStoreLaserShowSettingsRepository(dataStore)
 
     suspend fun setThemePreference(theme: ThemePreference) =
         dataStore.setThemePreference(theme)
@@ -139,4 +144,22 @@ class SettingsRepository(
     suspend fun saveFeatureCustomization(state: FeatureCustomizationState) {
         dataStore.saveFeatureCustomization(state)
     }
+
+    suspend fun loadLaserShowSettings(): LaserShowSettings =
+        laserShowSettingsRepository.loadSettings()
+
+    suspend fun saveLaserShowSettings(settings: LaserShowSettings) =
+        laserShowSettingsRepository.saveSettings(settings)
+
+    suspend fun loadLaserShowCustomPresets(): List<LaserShowPreset> =
+        laserShowSettingsRepository.loadCustomPresets()
+
+    suspend fun saveLaserShowCustomPresets(presets: List<LaserShowPreset>) =
+        laserShowSettingsRepository.saveCustomPresets(presets)
+
+    suspend fun loadLaserShowActivePresetId(): String? =
+        laserShowSettingsRepository.loadActivePresetId()
+
+    suspend fun saveLaserShowActivePresetId(presetId: String?) =
+        laserShowSettingsRepository.saveActivePresetId(presetId)
 }

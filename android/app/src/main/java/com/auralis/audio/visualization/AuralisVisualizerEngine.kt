@@ -1,5 +1,10 @@
 package com.auralis.audio.visualization
 
+import com.auralis.audio.domain.model.LaserShowBeamStyle
+import com.auralis.audio.domain.model.LaserShowOperatingMode
+import com.auralis.audio.domain.model.LaserShowPreset
+import com.auralis.audio.domain.model.LaserShowSceneType
+import com.auralis.audio.domain.model.LaserShowSettings
 import com.auralis.audio.domain.model.OscilloscopeSettings
 import com.auralis.audio.domain.model.OscilloscopeTelemetry
 import com.auralis.audio.domain.model.VisualPreset
@@ -15,6 +20,7 @@ import com.auralis.audio.domain.model.VisualizerState
 import com.auralis.audio.visualization.engine.AuralisVisualSurfaceRenderer
 import com.auralis.audio.visualization.engine.AuralisVisualizationManager
 import com.auralis.audio.visualization.engine.VisualizationRegistry
+import com.auralis.audio.visualization.lasershow.LaserShowEngine
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -133,9 +139,18 @@ class AuralisVisualizerEngine : VisualizerEngine {
         }
     )
 
+    val laserShowEngine: LaserShowEngine = LaserShowEngine(
+        spectrumAnalyzer = spectrumAnalyzer,
+        onEngineError = { err ->
+            errorCoordinator.onLaserShowError(err)
+            _visualizerState.update { errorCoordinator.applyTo(it) }
+        }
+    )
+
     val compositeRenderer: AuralisCompositeVisualizerRenderer = AuralisCompositeVisualizerRenderer(
         visualRenderer = visualSurfaceRenderer,
-        oscilloscopeRenderer = oscilloscopeRenderer
+        oscilloscopeRenderer = oscilloscopeRenderer,
+        laserShowRenderer = laserShowEngine.renderer
     )
 
     override suspend fun selectVisualization(visualizationId: String) {
@@ -379,20 +394,38 @@ class AuralisVisualizerEngine : VisualizerEngine {
         spectrumAnalyzer.onStreamDiscontinuity()
         oscilloscopeRenderer.clearPersistence()
         visualSurfaceRenderer.resetAudioAnalysis()
+        laserShowEngine.onStreamDiscontinuity()
     }
 
     override fun onSurfaceCreated(widthPx: Int, heightPx: Int) {
         visualSurfaceRenderer.onSurfaceCreatedInternal(widthPx, heightPx)
         oscilloscopeRenderer.onSurfaceCreatedInternal(widthPx, heightPx)
+        laserShowEngine.renderer.onSurfaceCreatedInternal(widthPx, heightPx)
     }
 
     override fun onSurfaceChanged(widthPx: Int, heightPx: Int) {
         visualSurfaceRenderer.onSurfaceChangedInternal(widthPx, heightPx)
         oscilloscopeRenderer.onSurfaceChangedInternal(widthPx, heightPx)
+        laserShowEngine.renderer.onSurfaceChangedInternal(widthPx, heightPx)
     }
 
     override fun onDrawFrame() {
         compositeRenderer.onDrawFrame(null)
+        if (_visualizerState.value.visualizationMode == VisualizationEngineMode.LASER_SHOW) {
+            val lsState = laserShowEngine.state.value
+            val t = lsState.telemetry
+            _visualizerState.update {
+                it.copy(
+                    measuredFps = t.measuredFps,
+                    currentBassLevel = t.bassLevel,
+                    currentMidLevel = t.midLevel,
+                    currentTrebleLevel = t.trebleLevel,
+                    currentBeatPulse = t.beatPulse,
+                    isAudioActive = t.isAudioActive,
+                    laserShowState = lsState
+                )
+            }
+        }
     }
 
     override fun onSurfaceDestroyed() {
@@ -408,10 +441,12 @@ class AuralisVisualizerEngine : VisualizerEngine {
     override suspend fun setEnabled(enabled: Boolean) {
         oscilloscopeRenderer.enabled = enabled
         visualSurfaceRenderer.enabled = enabled
+        laserShowEngine.enabled = enabled
         if (!enabled) {
             spectrumAnalyzer.reset()
             oscilloscopeRenderer.clearPersistence()
             visualSurfaceRenderer.resetAudioAnalysis()
+            laserShowEngine.onStreamDiscontinuity()
         }
         _visualizerState.update {
             it.copy(
@@ -423,7 +458,8 @@ class AuralisVisualizerEngine : VisualizerEngine {
                 currentPeakLevel = if (enabled) it.currentPeakLevel else 0f,
                 currentBeatPulse = if (enabled) it.currentBeatPulse else 0f,
                 isAudioActive = if (enabled) it.isAudioActive else false,
-                oscilloscopeTelemetry = if (enabled) it.oscilloscopeTelemetry else OscilloscopeTelemetry()
+                oscilloscopeTelemetry = if (enabled) it.oscilloscopeTelemetry else OscilloscopeTelemetry(),
+                laserShowState = laserShowEngine.state.value
             )
         }
     }
@@ -455,6 +491,7 @@ class AuralisVisualizerEngine : VisualizerEngine {
         val clamped = fps.coerceIn(30, 120)
         oscilloscopeRenderer.targetFps = clamped
         visualSurfaceRenderer.targetFps = clamped
+        laserShowEngine.targetFps = clamped
         _visualizerState.update { it.copy(targetFps = clamped) }
     }
 
@@ -478,8 +515,10 @@ class AuralisVisualizerEngine : VisualizerEngine {
 
         oscilloscopeRenderer.enabled = enabled
         visualSurfaceRenderer.enabled = enabled
+        laserShowEngine.enabled = enabled
         oscilloscopeRenderer.targetFps = fps
         visualSurfaceRenderer.targetFps = fps
+        laserShowEngine.targetFps = fps
         visualSurfaceRenderer.quality = quality
         visualSurfaceRenderer.brightness = bright
         visualSurfaceRenderer.audioSensitivity = audio
@@ -559,19 +598,95 @@ class AuralisVisualizerEngine : VisualizerEngine {
         }
     }
 
+    override suspend fun updateLaserShowSettings(settings: LaserShowSettings) {
+        laserShowEngine.updateSettings(settings)
+        syncLaserShowState()
+    }
+
+    override suspend fun setLaserShowOperatingMode(operatingMode: LaserShowOperatingMode) {
+        laserShowEngine.setOperatingMode(operatingMode)
+        syncLaserShowState()
+    }
+
+    override suspend fun selectLaserShowScene(scene: LaserShowSceneType) {
+        laserShowEngine.selectScene(scene)
+        syncLaserShowState()
+    }
+
+    override suspend fun triggerNextLaserShowScene() {
+        laserShowEngine.triggerNextEvolutionScene()
+        syncLaserShowState()
+    }
+
+    override suspend fun selectLaserShowBeamStyle(beamStyle: LaserShowBeamStyle) {
+        laserShowEngine.selectBeamStyle(beamStyle)
+        syncLaserShowState()
+    }
+
+    override suspend fun resetLaserShowSettings() {
+        laserShowEngine.resetSettings()
+        syncLaserShowState()
+    }
+
+    override suspend fun applyLaserShowPreset(preset: LaserShowPreset) {
+        laserShowEngine.applyPreset(preset)
+        syncLaserShowState()
+    }
+
+    override suspend fun saveCustomLaserShowPreset(name: String): LaserShowPreset {
+        val created = laserShowEngine.saveCustomPreset(name)
+        syncLaserShowState()
+        return created
+    }
+
+    override suspend fun renameCustomLaserShowPreset(presetId: String, newName: String) {
+        laserShowEngine.renameCustomPreset(presetId, newName)
+        syncLaserShowState()
+    }
+
+    override suspend fun duplicateLaserShowPreset(presetId: String) {
+        laserShowEngine.duplicatePreset(presetId)
+        syncLaserShowState()
+    }
+
+    override suspend fun deleteCustomLaserShowPreset(presetId: String) {
+        laserShowEngine.deleteCustomPreset(presetId)
+        syncLaserShowState()
+    }
+
+    override suspend fun clearLaserShowPresetStatus() {
+        laserShowEngine.clearPresetStatus()
+        syncLaserShowState()
+    }
+
+    override suspend fun restoreLaserShowState(
+        settings: LaserShowSettings,
+        customPresets: List<LaserShowPreset>,
+        activePresetId: String?
+    ) {
+        laserShowEngine.restorePersisted(settings, customPresets, activePresetId)
+        syncLaserShowState()
+    }
+
+    private fun syncLaserShowState() {
+        val ls = laserShowEngine.state.value
+        _visualizerState.update { it.copy(laserShowState = ls) }
+    }
+
     companion object {
         fun engineNameForMode(mode: VisualizationEngineMode): String = when (mode) {
             VisualizationEngineMode.AURALIS_VISUAL_ENGINE -> "Auralis Visual Engine (OpenGL ES 3.0)"
             VisualizationEngineMode.CLASSIC_OSCILLOSCOPE -> "Auralis Classic Oscilloscope (X-T)"
             VisualizationEngineMode.STEREO_XY_OSCILLOSCOPE -> "Auralis Stereo XY Vectorscope"
+            VisualizationEngineMode.LASER_SHOW -> "Auralis Laser Show Engine (OpenGL ES 3.0)"
         }
     }
 }
 
 /**
- * Pure-Kotlin coordinator owning independent Visual Engine and Oscilloscope renderer error states.
- * Sequential surface initialization or failure of one renderer cannot leak into another mode's
- * active error state.
+ * Pure-Kotlin coordinator owning independent Visual Engine, Oscilloscope, and Laser Show
+ * renderer error states. Sequential surface initialization or failure of one renderer
+ * cannot leak into another mode's active error state.
  */
 internal class VisualizerEngineErrorCoordinator {
     @Volatile
@@ -582,12 +697,20 @@ internal class VisualizerEngineErrorCoordinator {
     var oscilloscopeError: String? = null
         private set
 
+    @Volatile
+    var laserShowError: String? = null
+        private set
+
     fun onVisualEngineError(err: String?) {
         visualEngineError = err
     }
 
     fun onOscilloscopeError(err: String?) {
         oscilloscopeError = err
+    }
+
+    fun onLaserShowError(err: String?) {
+        laserShowError = err
     }
 
     fun applyModeTransition(
@@ -605,6 +728,7 @@ internal class VisualizerEngineErrorCoordinator {
             VisualizationEngineMode.AURALIS_VISUAL_ENGINE -> visualEngineError
             VisualizationEngineMode.CLASSIC_OSCILLOSCOPE,
             VisualizationEngineMode.STEREO_XY_OSCILLOSCOPE -> oscilloscopeError
+            VisualizationEngineMode.LASER_SHOW -> laserShowError
         }
         return state.copy(
             engineStatus = if (activeError == null) {

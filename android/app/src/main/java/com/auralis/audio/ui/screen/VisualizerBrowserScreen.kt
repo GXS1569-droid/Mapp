@@ -73,9 +73,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.auralis.audio.domain.model.CustomizableScreenId
+import com.auralis.audio.domain.model.LaserShowSceneType
 import com.auralis.audio.domain.model.UiComponentId
 import com.auralis.audio.domain.model.VisualPreset
 import com.auralis.audio.domain.model.VisualizationDescriptor
+import com.auralis.audio.domain.model.VisualizationEngineMode
 import com.auralis.audio.domain.model.VisualizationMainCategory
 import com.auralis.audio.domain.model.VisualizationPlaylist
 import com.auralis.audio.domain.model.VisualizationThumbnailMotif
@@ -115,6 +117,9 @@ fun VisualizerBrowserScreen(
     onLaunchFullscreen: (String) -> Unit = onSelectVisualization,
     onEnqueueVisualization: (String, Boolean) -> Unit = { _, _ -> },
     onSelectPlaylist: (String?) -> Unit = {},
+    onLaunchLaserShow: (LaserShowSceneType?) -> Unit = {},
+    onLaunchLaserShowFullscreen: (LaserShowSceneType?) -> Unit = {},
+    onEnableLaserShowAutoEvolution: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val vis = uiState.visualizer
@@ -339,6 +344,18 @@ fun VisualizerBrowserScreen(
             browserLayout.slots.indexOfFirst { it.componentId == UiComponentId.VIS_BROWSER_GRID }.let { if (it < 0) Int.MAX_VALUE else it }
         val cardRadius = uiConfig.componentStyle.cornerRadiusDp.dp
         val cardBorderWidth = uiConfig.componentStyle.borderWidthDp.coerceAtLeast(0.6f).dp
+        val trimmedLaserQuery = searchQuery.trim().lowercase()
+        val showLaserShowShowcase = filterScope == BrowserFilterScope.ALL && (
+            trimmedLaserQuery.isEmpty() ||
+                trimmedLaserQuery.contains("laser") ||
+                trimmedLaserQuery.contains("starburst") ||
+                trimmedLaserQuery.contains("tunnel") ||
+                trimmedLaserQuery.contains("matrix") ||
+                trimmedLaserQuery.contains("spectrum") ||
+                trimmedLaserQuery.contains("beam") ||
+                trimmedLaserQuery.contains("glow") ||
+                trimmedLaserQuery.contains("evolve")
+            )
 
         LazyVerticalGrid(
             columns = GridCells.Adaptive(minSize = 168.dp),
@@ -361,6 +378,18 @@ fun VisualizerBrowserScreen(
                     )
                 }
             } else {
+                if (showLaserShowShowcase) {
+                    item(span = { GridItemSpan(maxLineSpan) }, key = "laser_show_showcase") {
+                        LaserShowBrowserFeatureCard(
+                            isActiveMode = vis.visualizationMode == VisualizationEngineMode.LASER_SHOW,
+                            laserShowState = vis.laserShowState,
+                            cardRadius = cardRadius,
+                            onLaunchLaserShow = onLaunchLaserShow,
+                            onLaunchFullscreen = onLaunchLaserShowFullscreen,
+                            onEnableAutoEvolution = onEnableLaserShowAutoEvolution
+                        )
+                    }
+                }
                 if (showPresets && presetsFirst && searchQuery.isBlank() && filterScope == BrowserFilterScope.ALL && uiState.visualPresets.isNotEmpty()) {
                     item(span = { GridItemSpan(maxLineSpan) }, key = "featured_presets_header") {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -433,7 +462,7 @@ fun VisualizerBrowserScreen(
                     }
                 }
 
-                if (filteredVisuals.isEmpty()) {
+                if (filteredVisuals.isEmpty() && !showLaserShowShowcase) {
                     item(span = { GridItemSpan(maxLineSpan) }, key = "empty_visuals") {
                         AuralisEmptyStateCard(
                             icon = Icons.Outlined.AutoAwesome,

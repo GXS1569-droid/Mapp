@@ -328,7 +328,8 @@ fun resolveFeatureTileRuntime(
             compactLabel = "Presets"
         )
         FeatureTileAction.ACTIVATE_OSCILLOSCOPE -> {
-            val isScope = vis.visualizationMode != VisualizationEngineMode.AURALIS_VISUAL_ENGINE
+            val isScope = vis.visualizationMode == VisualizationEngineMode.CLASSIC_OSCILLOSCOPE ||
+                vis.visualizationMode == VisualizationEngineMode.STEREO_XY_OSCILLOSCOPE
             FeatureTileRuntime(
                 badgeText = if (isScope) vis.visualizationMode.shortLabel else "SCOPE",
                 highlighted = vis.enabled && isScope,

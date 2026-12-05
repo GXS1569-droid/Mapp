@@ -87,6 +87,7 @@ import androidx.navigation.navArgument
 import com.auralis.audio.R
 import com.auralis.audio.domain.model.CustomizableScreenId
 import com.auralis.audio.domain.model.FeatureTileDestination
+import com.auralis.audio.domain.model.LaserShowOperatingMode
 import com.auralis.audio.domain.model.RepeatMode
 import com.auralis.audio.domain.model.UiComponentId
 import com.auralis.audio.domain.model.UiConfig
@@ -972,7 +973,19 @@ fun AuralisRootScaffold(
                             openCustomizeFeatures(FeatureTileDestination.VISUALIZATION_SHORTCUTS)
                         },
                         focusPresetsSignal = focusVisPresetsSignal,
-                        onConsumeFocusPresets = viewModel::consumeVisualizerFocusPresets
+                        onConsumeFocusPresets = viewModel::consumeVisualizerFocusPresets,
+                        onSetLaserShowOperatingMode = viewModel::setLaserShowOperatingMode,
+                        onSelectLaserShowScene = viewModel::selectLaserShowScene,
+                        onTriggerNextLaserShowScene = viewModel::triggerNextLaserShowScene,
+                        onSelectLaserShowBeamStyle = viewModel::selectLaserShowBeamStyle,
+                        onUpdateLaserShowSettings = viewModel::updateLaserShowSettings,
+                        onResetLaserShowSettings = viewModel::resetLaserShowSettings,
+                        onApplyLaserShowPreset = viewModel::applyLaserShowPreset,
+                        onSaveCustomLaserShowPreset = viewModel::saveCustomLaserShowPreset,
+                        onRenameCustomLaserShowPreset = viewModel::renameCustomLaserShowPreset,
+                        onDuplicateLaserShowPreset = viewModel::duplicateLaserShowPreset,
+                        onDeleteCustomLaserShowPreset = viewModel::deleteCustomLaserShowPreset,
+                        onClearLaserShowPresetStatus = viewModel::clearLaserShowPresetStatus
                     )
                 }
 
@@ -994,7 +1007,21 @@ fun AuralisRootScaffold(
                             navigateTo(AuralisDestination.VISUALIZER)
                         },
                         onEnqueueVisualization = viewModel::enqueueVisualization,
-                        onSelectPlaylist = viewModel::selectVisualizationPlaylist
+                        onSelectPlaylist = viewModel::selectVisualizationPlaylist,
+                        onLaunchLaserShow = { scene ->
+                            viewModel.launchLaserShow(scene)
+                            navigateTo(AuralisDestination.VISUALIZER)
+                        },
+                        onLaunchLaserShowFullscreen = { scene ->
+                            viewModel.launchLaserShow(scene)
+                            viewModel.setVisualizerFullScreen(true)
+                            navigateTo(AuralisDestination.VISUALIZER)
+                        },
+                        onEnableLaserShowAutoEvolution = {
+                            viewModel.launchLaserShow(null)
+                            viewModel.setLaserShowOperatingMode(LaserShowOperatingMode.AUTO_EVOLUTION)
+                            navigateTo(AuralisDestination.VISUALIZER)
+                        }
                     )
                 }
 

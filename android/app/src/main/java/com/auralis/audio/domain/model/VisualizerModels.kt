@@ -60,5 +60,6 @@ data class VisualizerState(
     val activePlaylistId: String? = null,
     val autoSwitchConfig: VisualizationAutoSwitchConfig = VisualizationAutoSwitchConfig(),
     val performanceMode: VisualizationPerformanceMode = VisualizationPerformanceMode.AUTO,
-    val adaptiveWorkloadScale: Float = 1.0f
+    val adaptiveWorkloadScale: Float = 1.0f,
+    val laserShowState: LaserShowState = LaserShowState()
 )

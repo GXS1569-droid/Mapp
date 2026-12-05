@@ -15,6 +15,8 @@ import com.auralis.audio.domain.model.AppSettings
 import com.auralis.audio.domain.model.AudioOutputRouting
 import com.auralis.audio.domain.model.ControlMode
 import com.auralis.audio.domain.model.FeatureCustomizationState
+import com.auralis.audio.domain.model.LaserShowPreset
+import com.auralis.audio.domain.model.LaserShowSettings
 import com.auralis.audio.domain.model.OscilloscopeSettings
 import com.auralis.audio.domain.model.RepeatMode
 import com.auralis.audio.domain.model.ThemePreference
@@ -98,6 +100,11 @@ class UserPreferencesDataStore(private val context: Context) {
         val VIS_AUTOSWITCH_CONFIG = stringPreferencesKey("vis_autoswitch_config")
         val VIS_PERFORMANCE_MODE = stringPreferencesKey("vis_performance_mode")
 
+        // Isolated Laser Show persistence keys
+        val LASER_SHOW_SETTINGS = stringPreferencesKey("laser_show_settings")
+        val LASER_SHOW_CUSTOM_PRESETS = stringPreferencesKey("laser_show_custom_presets")
+        val LASER_SHOW_ACTIVE_PRESET_ID = stringPreferencesKey("laser_show_active_preset_id")
+
         // Legacy keys cleaned on write
         val LEGACY_VIS_ACTIVE_SHADER_ID = stringPreferencesKey("vis_active_shader_id")
         val LEGACY_VIS_ACTIVE_ISF_SHADER_ID = stringPreferencesKey("vis_active_isf_shader_id")
@@ -139,6 +146,21 @@ class UserPreferencesDataStore(private val context: Context) {
     val featureCustomizationFlow: Flow<FeatureCustomizationState> =
         context.auralisPreferencesDataStore.data.map { prefs ->
             FeatureCustomizationCodec.deserialize(prefs[Keys.FEATURE_TILE_CUSTOMIZATION])
+        }
+
+    val laserShowSettingsFlow: Flow<LaserShowSettings> =
+        context.auralisPreferencesDataStore.data.map { prefs ->
+            LaserShowSettings.deserialize(prefs[Keys.LASER_SHOW_SETTINGS]) ?: LaserShowSettings()
+        }
+
+    val laserShowCustomPresetsFlow: Flow<List<LaserShowPreset>> =
+        context.auralisPreferencesDataStore.data.map { prefs ->
+            deserializeLaserShowPresets(prefs[Keys.LASER_SHOW_CUSTOM_PRESETS])
+        }
+
+    val laserShowActivePresetIdFlow: Flow<String?> =
+        context.auralisPreferencesDataStore.data.map { prefs ->
+            prefs[Keys.LASER_SHOW_ACTIVE_PRESET_ID]
         }
 
     val equalizerSnapshotFlow: Flow<String?> = context.auralisPreferencesDataStore.data.map { prefs ->
@@ -413,6 +435,28 @@ class UserPreferencesDataStore(private val context: Context) {
         }
     }
 
+    suspend fun saveLaserShowSettings(settings: LaserShowSettings) {
+        val serialized = settings.sanitized().serialize()
+        context.auralisPreferencesDataStore.edit { prefs ->
+            prefs[Keys.LASER_SHOW_SETTINGS] = serialized
+        }
+    }
+
+    suspend fun saveLaserShowCustomPresets(presets: List<LaserShowPreset>) {
+        val encoded = serializeLaserShowPresets(presets)
+        context.auralisPreferencesDataStore.edit { prefs ->
+            if (encoded.isBlank()) prefs.remove(Keys.LASER_SHOW_CUSTOM_PRESETS)
+            else prefs[Keys.LASER_SHOW_CUSTOM_PRESETS] = encoded
+        }
+    }
+
+    suspend fun saveLaserShowActivePresetId(presetId: String?) {
+        context.auralisPreferencesDataStore.edit { prefs ->
+            if (presetId.isNullOrBlank()) prefs.remove(Keys.LASER_SHOW_ACTIVE_PRESET_ID)
+            else prefs[Keys.LASER_SHOW_ACTIVE_PRESET_ID] = presetId
+        }
+    }
+
     companion object {
         private fun serializeConfigMap(map: Map<String, VisualizationConfig>): String {
             if (map.isEmpty()) return ""
@@ -479,6 +523,17 @@ class UserPreferencesDataStore(private val context: Context) {
                 val desc = parts[2].trim()
                 val visIds = parts[3].split(',').map { it.trim() }.filter { VisualizationRegistry.isKnownId(it) }
                 VisualizationPlaylist(id = id, name = name, description = desc, visualizationIds = visIds, isBuiltIn = false)
+            }
+        }
+
+        private fun serializeLaserShowPresets(presets: List<LaserShowPreset>): String {
+            return presets.filter { !it.isBuiltIn }.joinToString("\n") { it.serializeCompact() }
+        }
+
+        private fun deserializeLaserShowPresets(raw: String?): List<LaserShowPreset> {
+            if (raw.isNullOrBlank()) return emptyList()
+            return raw.split('\n').mapNotNull { line ->
+                if (line.isBlank()) null else LaserShowPreset.deserializeCompact(line)
             }
         }
     }

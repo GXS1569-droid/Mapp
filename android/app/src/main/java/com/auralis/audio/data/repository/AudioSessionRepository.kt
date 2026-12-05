@@ -11,6 +11,11 @@ import com.auralis.audio.domain.model.EffectPreset
 import com.auralis.audio.domain.model.EqChannelAssignment
 import com.auralis.audio.domain.model.EqualizerState
 import com.auralis.audio.domain.model.EqualizerTopology
+import com.auralis.audio.domain.model.LaserShowBeamStyle
+import com.auralis.audio.domain.model.LaserShowOperatingMode
+import com.auralis.audio.domain.model.LaserShowPreset
+import com.auralis.audio.domain.model.LaserShowSceneType
+import com.auralis.audio.domain.model.LaserShowSettings
 import com.auralis.audio.domain.model.OscilloscopeSettings
 import com.auralis.audio.domain.model.ParametricEqBand
 import com.auralis.audio.domain.model.ParametricFilterType
@@ -75,6 +80,7 @@ class AudioSessionRepository(
     private var eqPersistJob: Job? = null
     private var effectsPersistJob: Job? = null
     private var visualizerPersistJob: Job? = null
+    private var laserShowPersistJob: Job? = null
     private var volumePersistJob: Job? = null
     private var autoSwitchJob: Job? = null
 
@@ -193,15 +199,42 @@ class AudioSessionRepository(
             visualizerEngine.setVisualizationPlaylists(mergedPlaylists, persisted.activePlaylistId)
             visualizerEngine.updatePerformanceMode(persisted.performanceMode)
             visualizerEngine.updateAutoSwitchConfig(persisted.autoSwitchConfig)
-            if (persisted.visualizationMode != VisualizationEngineMode.AURALIS_VISUAL_ENGINE) {
-                visualizerEngine.restoreOscilloscopeState(
-                    mode = persisted.visualizationMode,
-                    settings = persisted.oscilloscopeSettings
-                )
-            } else {
-                visualizerEngine.updateOscilloscopeSettings(persisted.oscilloscopeSettings)
+
+            val laserSettings = settingsRepository.loadLaserShowSettings()
+            val laserCustomPresets = settingsRepository.loadLaserShowCustomPresets()
+            val laserActivePresetId = settingsRepository.loadLaserShowActivePresetId()
+            visualizerEngine.restoreLaserShowState(
+                settings = laserSettings,
+                customPresets = laserCustomPresets,
+                activePresetId = laserActivePresetId
+            )
+
+            when (persisted.visualizationMode) {
+                VisualizationEngineMode.CLASSIC_OSCILLOSCOPE,
+                VisualizationEngineMode.STEREO_XY_OSCILLOSCOPE -> {
+                    visualizerEngine.restoreOscilloscopeState(
+                        mode = persisted.visualizationMode,
+                        settings = persisted.oscilloscopeSettings
+                    )
+                }
+                VisualizationEngineMode.LASER_SHOW -> {
+                    visualizerEngine.updateOscilloscopeSettings(persisted.oscilloscopeSettings)
+                    visualizerEngine.setVisualizationMode(VisualizationEngineMode.LASER_SHOW)
+                }
+                VisualizationEngineMode.AURALIS_VISUAL_ENGINE -> {
+                    visualizerEngine.updateOscilloscopeSettings(persisted.oscilloscopeSettings)
+                }
             }
             restartAutoSwitchLoop()
+        } else {
+            val laserSettings = settingsRepository.loadLaserShowSettings()
+            val laserCustomPresets = settingsRepository.loadLaserShowCustomPresets()
+            val laserActivePresetId = settingsRepository.loadLaserShowActivePresetId()
+            visualizerEngine.restoreLaserShowState(
+                settings = laserSettings,
+                customPresets = laserCustomPresets,
+                activePresetId = laserActivePresetId
+            )
         }
         syncVisualizerTapState()
     }
@@ -904,6 +937,9 @@ class AudioSessionRepository(
                 val latestVis = visualizerEngine.visualizerState.value
                 val latestCfg = latestVis.autoSwitchConfig
                 if (!latestVis.enabled || !latestCfg.isEnabled) break
+                if (latestVis.visualizationMode != VisualizationEngineMode.AURALIS_VISUAL_ENGINE) {
+                    continue
+                }
                 val playing = playbackController.playbackState.value.isPlaying
                 if (latestCfg.pauseWhenAudioPaused && !playing) {
                     continue
@@ -1041,6 +1077,86 @@ class AudioSessionRepository(
     suspend fun resetOscilloscopeSettings() {
         visualizerEngine.updateOscilloscopeSettings(OscilloscopeSettings())
         persistVisualizerState(immediate = true)
+    }
+
+    // --- Isolated Laser Show Actions ---
+    suspend fun updateLaserShowSettings(settings: LaserShowSettings) {
+        visualizerEngine.updateLaserShowSettings(settings)
+        persistLaserShowState(immediate = false, includePresets = false)
+    }
+
+    suspend fun setLaserShowOperatingMode(mode: LaserShowOperatingMode) {
+        visualizerEngine.setLaserShowOperatingMode(mode)
+        persistLaserShowState(immediate = true, includePresets = false)
+    }
+
+    suspend fun selectLaserShowScene(scene: LaserShowSceneType) {
+        visualizerEngine.selectLaserShowScene(scene)
+        persistLaserShowState(immediate = true, includePresets = false)
+    }
+
+    suspend fun triggerNextLaserShowScene() {
+        visualizerEngine.triggerNextLaserShowScene()
+        persistLaserShowState(immediate = true, includePresets = false)
+    }
+
+    suspend fun selectLaserShowBeamStyle(style: LaserShowBeamStyle) {
+        visualizerEngine.selectLaserShowBeamStyle(style)
+        persistLaserShowState(immediate = true, includePresets = false)
+    }
+
+    suspend fun resetLaserShowSettings() {
+        visualizerEngine.resetLaserShowSettings()
+        persistLaserShowState(immediate = true, includePresets = false)
+    }
+
+    suspend fun applyLaserShowPreset(preset: LaserShowPreset) {
+        visualizerEngine.applyLaserShowPreset(preset)
+        persistLaserShowState(immediate = true, includePresets = false)
+    }
+
+    suspend fun saveCustomLaserShowPreset(name: String) {
+        visualizerEngine.saveCustomLaserShowPreset(name)
+        persistLaserShowState(immediate = true, includePresets = true)
+    }
+
+    suspend fun renameCustomLaserShowPreset(presetId: String, newName: String) {
+        visualizerEngine.renameCustomLaserShowPreset(presetId, newName)
+        persistLaserShowState(immediate = true, includePresets = true)
+    }
+
+    suspend fun duplicateLaserShowPreset(presetId: String) {
+        visualizerEngine.duplicateLaserShowPreset(presetId)
+        persistLaserShowState(immediate = true, includePresets = true)
+    }
+
+    suspend fun deleteCustomLaserShowPreset(presetId: String) {
+        visualizerEngine.deleteCustomLaserShowPreset(presetId)
+        persistLaserShowState(immediate = true, includePresets = true)
+    }
+
+    suspend fun clearLaserShowPresetStatus() {
+        visualizerEngine.clearLaserShowPresetStatus()
+    }
+
+    private fun persistLaserShowState(immediate: Boolean, includePresets: Boolean) {
+        laserShowPersistJob?.cancel()
+        val writeLaser: suspend () -> Unit = {
+            val ls = visualizerEngine.visualizerState.value.laserShowState
+            settingsRepository.saveLaserShowSettings(ls.settings)
+            settingsRepository.saveLaserShowActivePresetId(ls.activePresetId)
+            if (includePresets) {
+                settingsRepository.saveLaserShowCustomPresets(ls.presets.filter { !it.isBuiltIn })
+            }
+        }
+        if (immediate) {
+            laserShowPersistJob = repoScope.launch { writeLaser() }
+        } else {
+            laserShowPersistJob = repoScope.launch {
+                delay(PERSIST_DEBOUNCE_MS)
+                writeLaser()
+            }
+        }
     }
 
     fun onVisualizerTouchInput(nx: Float, ny: Float, isPressed: Boolean) {

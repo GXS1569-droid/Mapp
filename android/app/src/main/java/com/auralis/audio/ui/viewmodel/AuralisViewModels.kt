@@ -30,6 +30,11 @@ import com.auralis.audio.domain.model.EqualizerState
 import com.auralis.audio.domain.model.EqualizerTopology
 import com.auralis.audio.domain.model.FeatureCustomizationState
 import com.auralis.audio.domain.model.FeatureTileDestination
+import com.auralis.audio.domain.model.LaserShowBeamStyle
+import com.auralis.audio.domain.model.LaserShowOperatingMode
+import com.auralis.audio.domain.model.LaserShowPreset
+import com.auralis.audio.domain.model.LaserShowSceneType
+import com.auralis.audio.domain.model.LaserShowSettings
 import com.auralis.audio.domain.model.LibrarySortOrder
 import com.auralis.audio.domain.model.LibraryTab
 import com.auralis.audio.domain.model.OnlineArtworkCandidate
@@ -993,6 +998,67 @@ class AuralisMainViewModel(
 
     fun resetOscilloscopeSettings() {
         viewModelScope.launch { audioSessionRepository.resetOscilloscopeSettings() }
+    }
+
+    // Laser Show controls & isolated presets
+    fun updateLaserShowSettings(settings: LaserShowSettings) {
+        viewModelScope.launch { audioSessionRepository.updateLaserShowSettings(settings) }
+    }
+
+    fun setLaserShowOperatingMode(mode: LaserShowOperatingMode) {
+        viewModelScope.launch { audioSessionRepository.setLaserShowOperatingMode(mode) }
+    }
+
+    fun selectLaserShowScene(scene: LaserShowSceneType) {
+        viewModelScope.launch { audioSessionRepository.selectLaserShowScene(scene) }
+    }
+
+    fun triggerNextLaserShowScene() {
+        viewModelScope.launch { audioSessionRepository.triggerNextLaserShowScene() }
+    }
+
+    fun selectLaserShowBeamStyle(style: LaserShowBeamStyle) {
+        viewModelScope.launch { audioSessionRepository.selectLaserShowBeamStyle(style) }
+    }
+
+    fun resetLaserShowSettings() {
+        viewModelScope.launch { audioSessionRepository.resetLaserShowSettings() }
+    }
+
+    fun applyLaserShowPreset(preset: LaserShowPreset) {
+        viewModelScope.launch { audioSessionRepository.applyLaserShowPreset(preset) }
+    }
+
+    fun saveCustomLaserShowPreset(name: String) {
+        if (name.isBlank()) return
+        viewModelScope.launch { audioSessionRepository.saveCustomLaserShowPreset(name) }
+    }
+
+    fun renameCustomLaserShowPreset(presetId: String, newName: String) {
+        if (newName.isBlank()) return
+        viewModelScope.launch { audioSessionRepository.renameCustomLaserShowPreset(presetId, newName) }
+    }
+
+    fun duplicateLaserShowPreset(presetId: String) {
+        viewModelScope.launch { audioSessionRepository.duplicateLaserShowPreset(presetId) }
+    }
+
+    fun deleteCustomLaserShowPreset(presetId: String) {
+        viewModelScope.launch { audioSessionRepository.deleteCustomLaserShowPreset(presetId) }
+    }
+
+    fun clearLaserShowPresetStatus() {
+        viewModelScope.launch { audioSessionRepository.clearLaserShowPresetStatus() }
+    }
+
+    fun launchLaserShow(scene: LaserShowSceneType? = null) {
+        viewModelScope.launch {
+            audioSessionRepository.setVisualizerEnabled(true)
+            audioSessionRepository.setVisualizationMode(VisualizationEngineMode.LASER_SHOW)
+            if (scene != null) {
+                audioSessionRepository.selectLaserShowScene(scene)
+            }
+        }
     }
 
     fun onVisualizerTouchInput(nx: Float, ny: Float, isPressed: Boolean) {

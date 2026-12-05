@@ -779,6 +779,8 @@ fun DashboardScreen(
                                                 uiState.visualizer.activeVisualizationName
                                             VisualizationEngineMode.CLASSIC_OSCILLOSCOPE -> "Oscilloscope X-T"
                                             VisualizationEngineMode.STEREO_XY_OSCILLOSCOPE -> "Stereo XY"
+                                            VisualizationEngineMode.LASER_SHOW ->
+                                                "Laser · ${uiState.visualizer.laserShowState.telemetry.activeScene.shortLabel}"
                                         },
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,

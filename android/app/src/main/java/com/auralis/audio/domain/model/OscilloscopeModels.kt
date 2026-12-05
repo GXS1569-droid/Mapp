@@ -19,6 +19,11 @@ enum class VisualizationEngineMode(
         displayName = "Stereo XY (Lissajous)",
         shortLabel = "Stereo XY",
         subtitle = "Phase-accurate L/R stereo vectorscope"
+    ),
+    LASER_SHOW(
+        displayName = "Laser Show",
+        shortLabel = "Laser Show",
+        subtitle = "Real-time OpenGL ES 3.0 Laser Show across 4 dynamic scenes"
     );
 
     companion object {

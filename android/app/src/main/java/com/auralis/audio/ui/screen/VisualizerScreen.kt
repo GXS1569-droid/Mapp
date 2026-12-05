@@ -93,6 +93,11 @@ import com.auralis.audio.domain.model.ControlMode
 import com.auralis.audio.domain.model.CustomizableScreenId
 import com.auralis.audio.domain.model.FeatureTileDefinition
 import com.auralis.audio.domain.model.FeatureTileDestination
+import com.auralis.audio.domain.model.LaserShowBeamStyle
+import com.auralis.audio.domain.model.LaserShowOperatingMode
+import com.auralis.audio.domain.model.LaserShowPreset
+import com.auralis.audio.domain.model.LaserShowSceneType
+import com.auralis.audio.domain.model.LaserShowSettings
 import com.auralis.audio.domain.model.OscilloscopeSettings
 import com.auralis.audio.domain.model.UiComponentId
 import com.auralis.audio.domain.model.VisualPreset
@@ -167,6 +172,18 @@ fun VisualizerScreen(
     onOpenCustomizeFeatures: () -> Unit = {},
     focusPresetsSignal: Boolean = false,
     onConsumeFocusPresets: () -> Unit = {},
+    onSetLaserShowOperatingMode: (LaserShowOperatingMode) -> Unit = {},
+    onSelectLaserShowScene: (LaserShowSceneType) -> Unit = {},
+    onTriggerNextLaserShowScene: () -> Unit = {},
+    onSelectLaserShowBeamStyle: (LaserShowBeamStyle) -> Unit = {},
+    onUpdateLaserShowSettings: (LaserShowSettings) -> Unit = {},
+    onResetLaserShowSettings: () -> Unit = {},
+    onApplyLaserShowPreset: (LaserShowPreset) -> Unit = {},
+    onSaveCustomLaserShowPreset: (String) -> Unit = {},
+    onRenameCustomLaserShowPreset: (String, String) -> Unit = {},
+    onDuplicateLaserShowPreset: (String) -> Unit = {},
+    onDeleteCustomLaserShowPreset: (String) -> Unit = {},
+    onClearLaserShowPresetStatus: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val vis = uiState.visualizer
@@ -211,7 +228,12 @@ fun VisualizerScreen(
             onSkipPrevious = onSkipPrevious,
             onUpdateBrightness = onUpdateBrightness,
             onUpdateSensitivity = onUpdateSensitivity,
-            onSurfaceActiveChanged = onSurfaceActiveChanged
+            onSurfaceActiveChanged = onSurfaceActiveChanged,
+            onSetLaserShowOperatingMode = onSetLaserShowOperatingMode,
+            onSelectLaserShowScene = onSelectLaserShowScene,
+            onTriggerNextLaserShowScene = onTriggerNextLaserShowScene,
+            onSelectLaserShowBeamStyle = onSelectLaserShowBeamStyle,
+            onUpdateLaserShowSettings = onUpdateLaserShowSettings
         )
         return
     }
@@ -288,6 +310,17 @@ fun VisualizerScreen(
                             }
                             VisualizationEngineMode.STEREO_XY_OSCILLOSCOPE ->
                                 "L/R Vectorscope · Corr ${String.format("%+.2f", oscTelemetry.stereoCorrelation)}"
+                            VisualizationEngineMode.LASER_SHOW -> {
+                                val laser = vis.laserShowState
+                                val lt = laser.telemetry
+                                val ls = laser.settings
+                                val sceneDesc = if (lt.isTransitioning && lt.outgoingScene != null) {
+                                    "${lt.outgoingScene.shortLabel} -> ${lt.activeScene.shortLabel}"
+                                } else {
+                                    lt.activeScene.displayName
+                                }
+                                "$sceneDesc · ${ls.beamStyle.shortLabel} · ${ls.operatingMode.shortLabel} · ${ls.colorPalette.displayName}"
+                            }
                         },
                         style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -421,6 +454,15 @@ fun VisualizerScreen(
                         }
                     }
                 }
+            } else if (activeEngineMode == VisualizationEngineMode.LASER_SHOW) {
+                Spacer(modifier = Modifier.height(10.dp))
+                LaserShowHeaderSceneSelector(
+                    laserShowState = vis.laserShowState,
+                    onSetOperatingMode = onSetLaserShowOperatingMode,
+                    onSelectScene = onSelectLaserShowScene,
+                    onSelectBeamStyle = onSelectLaserShowBeamStyle,
+                    onTriggerNextScene = onTriggerNextLaserShowScene
+                )
             }
         }
 
@@ -536,6 +578,8 @@ fun VisualizerScreen(
                     Text(
                         text = when (activeEngineMode) {
                             VisualizationEngineMode.AURALIS_VISUAL_ENGINE -> vis.activeVisualizationName
+                            VisualizationEngineMode.LASER_SHOW ->
+                                "Laser Show · ${vis.laserShowState.telemetry.activeScene.displayName}"
                             else -> activeEngineMode.displayName
                         },
                         style = MaterialTheme.typography.labelLarge,
@@ -549,6 +593,8 @@ fun VisualizerScreen(
                         text = when (activeEngineMode) {
                             VisualizationEngineMode.AURALIS_VISUAL_ENGINE ->
                                 "${vis.measuredFps} FPS · ${vis.quality.displayName}"
+                            VisualizationEngineMode.LASER_SHOW ->
+                                "${vis.laserShowState.settings.beamStyle.shortLabel} · ${vis.measuredFps} FPS"
                             VisualizationEngineMode.CLASSIC_OSCILLOSCOPE -> {
                                 val osc = vis.oscilloscopeSettings
                                 val shownTb = if (oscTelemetry.effectiveTimebaseMsPerDiv > 0f &&
@@ -602,6 +648,9 @@ fun VisualizerScreen(
                     )
                 }
                 Spacer(modifier = Modifier.height(10.dp))
+            } else if (activeEngineMode == VisualizationEngineMode.LASER_SHOW) {
+                LaserShowTelemetryBar(laserShowState = vis.laserShowState)
+                Spacer(modifier = Modifier.height(10.dp))
             } else if (vis.oscilloscopeSettings.showReadouts) {
                 OscilloscopeTelemetryBar(
                     mode = activeEngineMode,
@@ -618,10 +667,11 @@ fun VisualizerScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (activeEngineMode == VisualizationEngineMode.AURALIS_VISUAL_ENGINE) {
-                            "Auralis GLES 3.0 Engine"
-                        } else {
-                            "Oscilloscope Engine"
+                        text = when (activeEngineMode) {
+                            VisualizationEngineMode.AURALIS_VISUAL_ENGINE -> "Auralis GLES 3.0 Engine"
+                            VisualizationEngineMode.LASER_SHOW -> "Laser Show GLES 3.0 Engine"
+                            VisualizationEngineMode.CLASSIC_OSCILLOSCOPE,
+                            VisualizationEngineMode.STEREO_XY_OSCILLOSCOPE -> "Oscilloscope Engine"
                         },
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
@@ -669,6 +719,25 @@ fun VisualizerScreen(
                     onResetSettings = onResetOscilloscopeSettings
                 )
             }
+        } else if (activeEngineMode == VisualizationEngineMode.LASER_SHOW) {
+            LaserShowWorkspaceSection(
+                laserShowState = vis.laserShowState,
+                controlMode = mode,
+                targetFps = vis.targetFps,
+                onUpdateTargetFps = onUpdateTargetFps,
+                onSetOperatingMode = onSetLaserShowOperatingMode,
+                onSelectScene = onSelectLaserShowScene,
+                onTriggerNextScene = onTriggerNextLaserShowScene,
+                onSelectBeamStyle = onSelectLaserShowBeamStyle,
+                onUpdateSettings = onUpdateLaserShowSettings,
+                onResetSettings = onResetLaserShowSettings,
+                onApplyPreset = onApplyLaserShowPreset,
+                onSaveCustomPreset = onSaveCustomLaserShowPreset,
+                onRenameCustomPreset = onRenameCustomLaserShowPreset,
+                onDuplicatePreset = onDuplicateLaserShowPreset,
+                onDeleteCustomPreset = onDeleteCustomLaserShowPreset,
+                onClearPresetStatus = onClearLaserShowPresetStatus
+            )
         } else {
             PowerampHardwarePanel(contentPadding = 12.dp) {
                 AuralisSectionHeader(
@@ -874,7 +943,12 @@ private fun FullScreenVisualizerOverlay(
     onSkipPrevious: () -> Unit,
     onUpdateBrightness: (Float) -> Unit,
     onUpdateSensitivity: (Float, Float) -> Unit,
-    onSurfaceActiveChanged: (String, Boolean) -> Unit
+    onSurfaceActiveChanged: (String, Boolean) -> Unit,
+    onSetLaserShowOperatingMode: (LaserShowOperatingMode) -> Unit,
+    onSelectLaserShowScene: (LaserShowSceneType) -> Unit,
+    onTriggerNextLaserShowScene: () -> Unit,
+    onSelectLaserShowBeamStyle: (LaserShowBeamStyle) -> Unit,
+    onUpdateLaserShowSettings: (LaserShowSettings) -> Unit
 ) {
     val vis = uiState.visualizer
     val activeEngineMode = vis.visualizationMode
@@ -957,6 +1031,8 @@ private fun FullScreenVisualizerOverlay(
                                     VisualizationEngineMode.AURALIS_VISUAL_ENGINE -> vis.activeVisualizationName
                                     VisualizationEngineMode.CLASSIC_OSCILLOSCOPE -> "Classic Oscilloscope (X-T)"
                                     VisualizationEngineMode.STEREO_XY_OSCILLOSCOPE -> "Stereo XY (Lissajous)"
+                                    VisualizationEngineMode.LASER_SHOW ->
+                                        "Laser Show · ${vis.laserShowState.telemetry.activeScene.displayName}"
                                 },
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
@@ -976,6 +1052,10 @@ private fun FullScreenVisualizerOverlay(
                                     }
                                     VisualizationEngineMode.STEREO_XY_OSCILLOSCOPE ->
                                         "${vis.measuredFps} FPS · Phase ${String.format("%+.2f", oscTelemetry.stereoCorrelation)} · ${uiState.playback.currentTrack?.title ?: "No Track"}"
+                                    VisualizationEngineMode.LASER_SHOW -> {
+                                        val ls = vis.laserShowState.settings
+                                        "${vis.measuredFps} FPS · ${ls.beamStyle.shortLabel} · ${ls.operatingMode.shortLabel} · ${uiState.playback.currentTrack?.title ?: "No Track"}"
+                                    }
                                 },
                                 style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                                 color = Color(0xFFB3C2D6),
@@ -1112,6 +1192,15 @@ private fun FullScreenVisualizerOverlay(
                                     labelColor = Color.White
                                 )
                             }
+                            VisualizationEngineMode.LASER_SHOW -> {
+                                LaserShowFullScreenQuickControls(
+                                    laserShowState = vis.laserShowState,
+                                    onSetOperatingMode = onSetLaserShowOperatingMode,
+                                    onSelectScene = onSelectLaserShowScene,
+                                    onSelectBeamStyle = onSelectLaserShowBeamStyle,
+                                    onUpdateSettings = onUpdateLaserShowSettings
+                                )
+                            }
                         }
                     }
 
@@ -1213,6 +1302,24 @@ private fun FullScreenVisualizerOverlay(
                                         Icon(Icons.Outlined.SkipNext, contentDescription = "Next Visual", tint = Color.White)
                                     }
                                 }
+                            } else if (activeEngineMode == VisualizationEngineMode.LASER_SHOW) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    OutlinedButton(onClick = onTriggerNextLaserShowScene) {
+                                        Text("Next", color = Color.White)
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            val styles = LaserShowBeamStyle.entries
+                                            val nextIdx = (styles.indexOf(vis.laserShowState.settings.beamStyle) + 1) % styles.size
+                                            onSelectLaserShowBeamStyle(styles[nextIdx])
+                                        }
+                                    ) {
+                                        Text(vis.laserShowState.settings.beamStyle.shortLabel, color = Color.White)
+                                    }
+                                }
                             } else {
                                 OutlinedButton(
                                     onClick = {
@@ -1272,16 +1379,22 @@ private fun FullScreenVisualizerOverlay(
 
                             OutlinedButton(
                                 onClick = {
-                                    val target = if (activeEngineMode == VisualizationEngineMode.AURALIS_VISUAL_ENGINE) {
-                                        VisualizationEngineMode.CLASSIC_OSCILLOSCOPE
-                                    } else {
-                                        VisualizationEngineMode.AURALIS_VISUAL_ENGINE
+                                    val target = when (activeEngineMode) {
+                                        VisualizationEngineMode.AURALIS_VISUAL_ENGINE -> VisualizationEngineMode.LASER_SHOW
+                                        VisualizationEngineMode.LASER_SHOW -> VisualizationEngineMode.CLASSIC_OSCILLOSCOPE
+                                        VisualizationEngineMode.CLASSIC_OSCILLOSCOPE,
+                                        VisualizationEngineMode.STEREO_XY_OSCILLOSCOPE -> VisualizationEngineMode.AURALIS_VISUAL_ENGINE
                                     }
                                     onSelectVisualizationMode(target)
                                 }
                             ) {
                                 Text(
-                                    text = if (activeEngineMode == VisualizationEngineMode.AURALIS_VISUAL_ENGINE) "Scope" else "Visuals",
+                                    text = when (activeEngineMode) {
+                                        VisualizationEngineMode.AURALIS_VISUAL_ENGINE -> "Laser"
+                                        VisualizationEngineMode.LASER_SHOW -> "Scope"
+                                        VisualizationEngineMode.CLASSIC_OSCILLOSCOPE,
+                                        VisualizationEngineMode.STEREO_XY_OSCILLOSCOPE -> "Visuals"
+                                    },
                                     color = Color.White
                                 )
                             }

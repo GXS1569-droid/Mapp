@@ -252,7 +252,8 @@ object VisualizationRegistry {
     ): String = when (mode) {
         VisualizationEngineMode.CLASSIC_OSCILLOSCOPE -> OSC_CLASSIC_ID
         VisualizationEngineMode.STEREO_XY_OSCILLOSCOPE -> OSC_STEREO_XY_ID
-        VisualizationEngineMode.AURALIS_VISUAL_ENGINE ->
+        VisualizationEngineMode.AURALIS_VISUAL_ENGINE,
+        VisualizationEngineMode.LASER_SHOW ->
             findDescriptor(lastVisualId)?.takeIf { !it.isBuiltInOscilloscope }?.id ?: DEFAULT_VISUALIZATION_ID
     }
 

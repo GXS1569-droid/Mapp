@@ -1,5 +1,10 @@
 package com.auralis.audio.visualization
 
+import com.auralis.audio.domain.model.LaserShowBeamStyle
+import com.auralis.audio.domain.model.LaserShowOperatingMode
+import com.auralis.audio.domain.model.LaserShowPreset
+import com.auralis.audio.domain.model.LaserShowSceneType
+import com.auralis.audio.domain.model.LaserShowSettings
 import com.auralis.audio.domain.model.OscilloscopeSettings
 import com.auralis.audio.domain.model.VisualPreset
 import com.auralis.audio.domain.model.VisualizationAutoSwitchConfig
@@ -113,5 +118,24 @@ interface VisualizerEngine : AudioSpectrumSink {
     suspend fun restoreOscilloscopeState(
         mode: VisualizationEngineMode,
         settings: OscilloscopeSettings
+    ) {}
+
+    // Laser Show controls (independent of the 300 visual catalog & Oscilloscopes)
+    suspend fun updateLaserShowSettings(settings: LaserShowSettings) {}
+    suspend fun setLaserShowOperatingMode(operatingMode: LaserShowOperatingMode) {}
+    suspend fun selectLaserShowScene(scene: LaserShowSceneType) {}
+    suspend fun triggerNextLaserShowScene() {}
+    suspend fun selectLaserShowBeamStyle(beamStyle: LaserShowBeamStyle) {}
+    suspend fun resetLaserShowSettings() {}
+    suspend fun applyLaserShowPreset(preset: LaserShowPreset) {}
+    suspend fun saveCustomLaserShowPreset(name: String): LaserShowPreset? = null
+    suspend fun renameCustomLaserShowPreset(presetId: String, newName: String) {}
+    suspend fun duplicateLaserShowPreset(presetId: String) {}
+    suspend fun deleteCustomLaserShowPreset(presetId: String) {}
+    suspend fun clearLaserShowPresetStatus() {}
+    suspend fun restoreLaserShowState(
+        settings: LaserShowSettings,
+        customPresets: List<LaserShowPreset>,
+        activePresetId: String?
     ) {}
 }
