@@ -190,7 +190,7 @@ class AuralisVisualizationEngineTest {
         )
 
         // Unknown visualization ID rejected
-        val unknownVis = json.replace("geom_layered_tunnels", "milkdrop_unknown_999")
+        val unknownVis = json.replace("geom_layered_tunnels", "removed_engine_unknown_999")
         assertTrue(
             VisualPresetJsonCodec.fromJson(unknownVis, VisualizationRegistry::isKnownId)
                 is VisualPresetValidationResult.Invalid
