@@ -20,7 +20,7 @@ class FeatureTileCustomizationTest {
     fun `registry contains unique IDs covers all actions and excludes unsupported features`() {
         val ids = FeatureTileRegistry.allFeatures.map { it.id }
         assertEquals("Feature IDs must be unique", ids.size, ids.toSet().size)
-        assertEquals(35, FeatureTileRegistry.allFeatures.size)
+        assertEquals(36, FeatureTileRegistry.allFeatures.size)
 
         // Unsupported features (e.g., Sleep Timer) must not exist in registry
         assertFalse(ids.any { it.contains("sleep", ignoreCase = true) })
