@@ -180,7 +180,7 @@ fun VisualizerScreen(
     onResetLaserShowSettings: () -> Unit = {},
     onApplyLaserShowPreset: (LaserShowPreset) -> Unit = {},
     onSaveCustomLaserShowPreset: (String) -> Unit = {},
-    onRenameCustomLaserShowPreset: (String, String) -> Unit = {},
+    onRenameCustomLaserShowPreset: (String, String) -> Unit = { _, _ -> },
     onDuplicateLaserShowPreset: (String) -> Unit = {},
     onDeleteCustomLaserShowPreset: (String) -> Unit = {},
     onClearLaserShowPresetStatus: () -> Unit = {},

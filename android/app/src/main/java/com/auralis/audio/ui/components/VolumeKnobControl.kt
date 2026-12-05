@@ -143,6 +143,7 @@ fun RotaryVolumeKnob(
         knobStyle == UiKnobStyle.NEON_GLOW || isDragging -> semanticColors.primaryAccent
         else -> MaterialTheme.colorScheme.onSurface
     }
+    val dialEdgeColor = MaterialTheme.colorScheme.background
 
     val stateLabel = if (isMuted) "Muted ($volumePct% saved)" else "$volumePct%"
     val sweepRad = 270.0 * PI / 180.0
@@ -368,7 +369,7 @@ fun RotaryVolumeKnob(
                         brush = Brush.radialGradient(
                             colors = listOf(
                                 dialSurfaceColor.copy(alpha = 0.96f),
-                                MaterialTheme.colorScheme.background.copy(alpha = 0.88f)
+                                dialEdgeColor.copy(alpha = 0.88f)
                             ),
                             center = Offset(center.x - innerRadius * 0.22f, center.y - innerRadius * 0.22f),
                             radius = innerRadius * 1.45f
@@ -452,7 +453,7 @@ fun RotaryVolumeKnob(
                     text = "OUTPUT VOLUME",
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
-                    color = semanticColors.mutedLabel
+                    color = semanticColors.secondaryText
                 )
                 Text(
                     text = if (isMuted) "Muted · Saved $volumePct%" else "$volumePct% Output",
@@ -508,7 +509,7 @@ fun RotaryVolumeKnob(
                     Text(
                         text = "Rotate dial",
                         style = MaterialTheme.typography.labelSmall,
-                        color = semanticColors.mutedLabel
+                        color = semanticColors.secondaryText
                     )
                 }
             }

@@ -1,6 +1,7 @@
 package com.auralis.audio.visualization.lasershow
 
 import com.auralis.audio.domain.model.LaserShowSceneType
+import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.sin
 
