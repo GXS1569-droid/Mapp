@@ -182,6 +182,21 @@ fun DashboardScreen(
         )
     }
 
+    AuralisDashboardExperience(
+        uiState = uiState,
+        artworkManager = artworkManager,
+        activeArtwork = resolvedActiveArt,
+        onScanDeviceMusic = triggerScan,
+        onPickAudioFiles = { audioPicker.launch(arrayOf("audio/*")) },
+        onPlayLibraryTracks = onPlayLibraryTracks,
+        onShuffleAllTracks = onShuffleAllTracks,
+        onTogglePlayPause = onTogglePlayPause,
+        onSkipNext = onSkipNext,
+        onNavigate = onNavigate,
+        modifier = modifier
+    )
+    return
+
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val isWide = maxWidth >= 600.dp
         val quickColumns = if (isWide) 5 else 3
