@@ -30,15 +30,6 @@ class UniversalVisualizationDelayTest {
         const val MS_TO_NS = 1_000_000L
     }
 
-    private fun runBlockingWithFailureDetails(block: suspend () -> Unit) = runBlocking {
-        try {
-            block()
-        } catch (failure: Throwable) {
-            failure.printStackTrace()
-            throw failure
-        }
-    }
-
     private fun makeStereoSinePcm(
         frames: Int,
         sampleRateHz: Int,
@@ -207,7 +198,7 @@ class UniversalVisualizationDelayTest {
     }
 
     @Test
-    fun chronologicalOrderPreservedAndAudioPlaybackTapIsNeverDelayed() = runBlockingWithFailureDetails {
+    fun chronologicalOrderPreservedAndAudioPlaybackTapIsNeverDelayed() = runBlocking {
         var fakeNs = 5_000_000_000L
         val engine = AuralisVisualizerEngine(nanoTimeProvider = { fakeNs })
         val spectrum = engine.spectrumAnalyzer
