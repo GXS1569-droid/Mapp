@@ -253,7 +253,17 @@ class UniversalVisualizationDelayTest {
         fakeNs += 100L * MS_TO_NS
         val frameAt300 = spectrum.analyzeFrame(1.0f, 1.0f, waveL, waveR)
         assertTrue(frameAt300.isActiveSignal)
-        assertTrue("t=300ms should present Chunk B (treb=${frameAt300.treb}, bass=${frameAt300.bass})", frameAt300.treb > frameAt300.bass)
+        // Frequency-band outputs are intentionally smoothed and may lag a sudden tone change.
+        // Verify the actual delayed PCM window instead: it must be the tail of Chunk B, not A or C.
+        for (i in waveL.indices) {
+            val expectedChunkBIndex = (chunkB.size / 2 - waveL.size + i) * 2
+            assertEquals(
+                "t=300ms must expose Chunk B PCM in chronological order at sample $i",
+                chunkB[expectedChunkBIndex],
+                waveL[i],
+                0.00001f
+            )
+        }
 
         val d2 = spectrum.readStereoDeltaWindow(lastEnd1, lastEpoch1, 4096, 1024, deltaL, deltaR, meta)
         assertEquals("Delta window must include 2048 new frames + 1 overlap sample", 2049, d2)
