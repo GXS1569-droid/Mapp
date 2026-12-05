@@ -16,10 +16,10 @@ import org.junit.Test
 class PowerampNavigationAndSettingsTest {
 
     @Test
-    fun appSettingsDefaultToPowerampObsidianAndNeonGreen() {
+    fun appSettingsDefaultToDarkPrismViolet() {
         val defaults = AppSettings()
         assertEquals(ThemePreference.DARK, defaults.themePreference)
-        assertEquals(AccentColorPreset.NEON_GREEN, defaults.manualAccentPreset)
+        assertEquals(AccentColorPreset.VIOLET, defaults.manualAccentPreset)
         assertFalse(defaults.playerInlineVisualizer)
     }
 
