@@ -76,6 +76,7 @@ import com.auralis.audio.ui.components.ControlModeSelector
 import com.auralis.audio.ui.components.PowerampHardwarePanel
 import com.auralis.audio.ui.components.PowerampMetricBadge
 import com.auralis.audio.ui.components.PowerampSegmentedTabs
+import com.auralis.audio.ui.components.UniversalVisualizationDelayControl
 import com.auralis.audio.ui.design.AuralisFilterPill
 import com.auralis.audio.ui.design.AuralisSectionHeader
 import com.auralis.audio.ui.design.AuralisSectionSlotWrapper
@@ -102,6 +103,7 @@ fun SettingsScreen(
     onSelectOutputRouting: (AudioOutputRouting) -> Unit,
     onUpdateVisualizerQuality: (VisualizerQuality) -> Unit,
     onUpdateVisualizerTargetFps: (Int) -> Unit,
+    onUpdateVisualizerDelayMs: (Int) -> Unit = {},
     onScanDeviceMusic: () -> Unit,
     onPickAudioFiles: (List<Uri>) -> Unit,
     onOpenEqualizer: () -> Unit,
@@ -414,6 +416,13 @@ fun SettingsScreen(
                                     value = vis.targetFps.toFloat().coerceIn(30f, 120f),
                                     onValueChange = { onUpdateVisualizerTargetFps(it.roundToInt()) },
                                     valueRange = 30f..120f
+                                )
+
+                                SettingsDivider(verticalPadding = 8.dp)
+
+                                UniversalVisualizationDelayControl(
+                                    delayMs = vis.visualizationDelayMs,
+                                    onDelayChange = onUpdateVisualizerDelayMs
                                 )
 
                                 SettingsDivider(verticalPadding = 8.dp)

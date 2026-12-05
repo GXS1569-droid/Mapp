@@ -105,12 +105,14 @@ import com.auralis.audio.domain.model.VisualizationAutoSwitchConfig
 import com.auralis.audio.domain.model.VisualizationAutoSwitchInterval
 import com.auralis.audio.domain.model.VisualizationCategory
 import com.auralis.audio.domain.model.VisualizationConfig
+import com.auralis.audio.domain.model.VisualizationDelayConfig
 import com.auralis.audio.domain.model.VisualizationEngineMode
 import com.auralis.audio.domain.model.VisualizationPerformanceMode
 import com.auralis.audio.domain.model.VisualizerQuality
 import com.auralis.audio.ui.components.PowerampHardwarePanel
 import com.auralis.audio.ui.components.PowerampMetricBadge
 import com.auralis.audio.ui.components.PowerampSegmentedTabs
+import com.auralis.audio.ui.components.UniversalVisualizationDelayControl
 import com.auralis.audio.ui.components.VisualizerSurfaceView
 import com.auralis.audio.ui.design.AuralisCornerRadius
 import com.auralis.audio.ui.design.AuralisFilterPill
@@ -153,6 +155,7 @@ fun VisualizerScreen(
     onUpdateBrightness: (Float) -> Unit,
     onUpdateTargetFps: (Int) -> Unit,
     onUpdateQuality: (VisualizerQuality) -> Unit,
+    onUpdateDelayMs: (Int) -> Unit = {},
     onTouchInput: (Float, Float, Boolean) -> Unit,
     onTogglePlayPause: () -> Unit,
     onSkipNext: () -> Unit,
@@ -228,6 +231,7 @@ fun VisualizerScreen(
             onSkipPrevious = onSkipPrevious,
             onUpdateBrightness = onUpdateBrightness,
             onUpdateSensitivity = onUpdateSensitivity,
+            onUpdateDelayMs = onUpdateDelayMs,
             onSurfaceActiveChanged = onSurfaceActiveChanged,
             onSetLaserShowOperatingMode = onSetLaserShowOperatingMode,
             onSelectLaserShowScene = onSelectLaserShowScene,
@@ -691,6 +695,13 @@ fun VisualizerScreen(
             }
         }
 
+        PowerampHardwarePanel(contentPadding = 12.dp) {
+            UniversalVisualizationDelayControl(
+                delayMs = vis.visualizationDelayMs,
+                onDelayChange = onUpdateDelayMs
+            )
+        }
+
         if (activeEngineMode == VisualizationEngineMode.CLASSIC_OSCILLOSCOPE ||
             activeEngineMode == VisualizationEngineMode.STEREO_XY_OSCILLOSCOPE
         ) {
@@ -943,6 +954,7 @@ private fun FullScreenVisualizerOverlay(
     onSkipPrevious: () -> Unit,
     onUpdateBrightness: (Float) -> Unit,
     onUpdateSensitivity: (Float, Float) -> Unit,
+    onUpdateDelayMs: (Int) -> Unit = {},
     onSurfaceActiveChanged: (String, Boolean) -> Unit,
     onSetLaserShowOperatingMode: (LaserShowOperatingMode) -> Unit,
     onSelectLaserShowScene: (LaserShowSceneType) -> Unit,
@@ -1202,6 +1214,14 @@ private fun FullScreenVisualizerOverlay(
                                 )
                             }
                         }
+
+                        UniversalVisualizationDelayControl(
+                            delayMs = vis.visualizationDelayMs,
+                            onDelayChange = onUpdateDelayMs,
+                            titleColor = Color.White,
+                            subtitleColor = Color(0xFFB3C2D6),
+                            showSubtitle = false
+                        )
                     }
 
                     if (showTransportHud) {

@@ -5,6 +5,7 @@ import com.auralis.audio.domain.model.VisualPreset
 import com.auralis.audio.domain.model.VisualizationAutoSwitchConfig
 import com.auralis.audio.domain.model.VisualizationCategory
 import com.auralis.audio.domain.model.VisualizationConfig
+import com.auralis.audio.domain.model.VisualizationDelayConfig
 import com.auralis.audio.domain.model.VisualizationEngineMode
 import com.auralis.audio.domain.model.VisualizationPerformanceMode
 import com.auralis.audio.domain.model.VisualizationPlaylist
@@ -195,13 +196,20 @@ class FoundationVisualizerEngine : VisualizerEngine {
         _visualizerState.update { it.copy(quality = quality) }
     }
 
+    override suspend fun updateDelayMs(delayMs: Int) {
+        _visualizerState.update {
+            it.copy(visualizationDelayMs = VisualizationDelayConfig.sanitizeDelayMs(delayMs))
+        }
+    }
+
     override suspend fun restoreVisualizerSettings(
         enabled: Boolean,
         targetFps: Int,
         quality: VisualizerQuality,
         brightness: Float,
         audioSensitivity: Float,
-        beatSensitivity: Float
+        beatSensitivity: Float,
+        delayMs: Int
     ) {
         _visualizerState.update {
             it.copy(
@@ -210,7 +218,8 @@ class FoundationVisualizerEngine : VisualizerEngine {
                 quality = quality,
                 brightness = brightness.coerceIn(0.4f, 1.6f),
                 audioSensitivity = audioSensitivity.coerceIn(0.2f, 2.5f),
-                beatDetectionSensitivity = beatSensitivity.coerceIn(0.2f, 2.5f)
+                beatDetectionSensitivity = beatSensitivity.coerceIn(0.2f, 2.5f),
+                visualizationDelayMs = VisualizationDelayConfig.sanitizeDelayMs(delayMs)
             )
         }
     }

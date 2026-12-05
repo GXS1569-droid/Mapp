@@ -968,6 +968,7 @@ fun AuralisRootScaffold(
                         onUpdateBrightness = viewModel::updateVisualizerBrightness,
                         onUpdateTargetFps = viewModel::updateVisualizerTargetFps,
                         onUpdateQuality = viewModel::updateVisualizerQuality,
+                        onUpdateDelayMs = viewModel::updateVisualizerDelayMs,
                         onTouchInput = viewModel::onVisualizerTouchInput,
                         onTogglePlayPause = viewModel::togglePlayPause,
                         onSkipNext = viewModel::skipToNext,
@@ -1062,6 +1063,7 @@ fun AuralisRootScaffold(
                         onSelectOutputRouting = viewModel::setOutputRouting,
                         onUpdateVisualizerQuality = viewModel::updateVisualizerQuality,
                         onUpdateVisualizerTargetFps = viewModel::updateVisualizerTargetFps,
+                        onUpdateVisualizerDelayMs = viewModel::updateVisualizerDelayMs,
                         onScanDeviceMusic = viewModel::scanDeviceMusic,
                         onPickAudioFiles = viewModel::loadAudioUris,
                         onOpenEqualizer = {

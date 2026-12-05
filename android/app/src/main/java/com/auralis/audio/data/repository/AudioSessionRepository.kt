@@ -211,7 +211,8 @@ class AudioSessionRepository(
                 quality = persisted.quality,
                 brightness = persisted.brightness,
                 audioSensitivity = persisted.audioSensitivity,
-                beatSensitivity = persisted.beatSensitivity
+                beatSensitivity = persisted.beatSensitivity,
+                delayMs = persisted.visualizationDelayMs
             )
             visualizerEngine.restoreVisualConfigs(
                 configs = persisted.perVisualizationConfigs,
@@ -1108,6 +1109,11 @@ class AudioSessionRepository(
         persistVisualizerState(immediate = true)
     }
 
+    suspend fun updateVisualizerDelayMs(delayMs: Int) {
+        visualizerEngine.updateDelayMs(delayMs)
+        persistVisualizerState(immediate = false)
+    }
+
     suspend fun setVisualizationMode(mode: VisualizationEngineMode) {
         visualizerEngine.setVisualizationMode(mode)
         syncVisualizerTapState()
@@ -1235,7 +1241,8 @@ class AudioSessionRepository(
                     customPlaylists = v.playlists.filter { !it.isBuiltIn },
                     activePlaylistId = v.activePlaylistId,
                     autoSwitchConfig = v.autoSwitchConfig,
-                    performanceMode = v.performanceMode
+                    performanceMode = v.performanceMode,
+                    visualizationDelayMs = v.visualizationDelayMs
                 )
             )
         }

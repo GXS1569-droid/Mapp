@@ -14,6 +14,19 @@ enum class VisualizerQuality(val displayName: String, val renderScale: Float, va
     ULTRA("Ultra (1.25x · 2048 FFT)", 1.25f, 2048)
 }
 
+object VisualizationDelayConfig {
+    const val MIN_DELAY_MS = 0
+    const val MAX_DELAY_MS = 1000
+    const val STEP_MS = 5
+    const val DEFAULT_DELAY_MS = 0
+
+    fun sanitizeDelayMs(delayMs: Int): Int {
+        val clamped = delayMs.coerceIn(MIN_DELAY_MS, MAX_DELAY_MS)
+        val snapped = ((clamped + STEP_MS / 2) / STEP_MS) * STEP_MS
+        return snapped.coerceIn(MIN_DELAY_MS, MAX_DELAY_MS)
+    }
+}
+
 data class VisualizerState(
     val enabled: Boolean = false,
     val isFullScreen: Boolean = false,
@@ -61,5 +74,6 @@ data class VisualizerState(
     val autoSwitchConfig: VisualizationAutoSwitchConfig = VisualizationAutoSwitchConfig(),
     val performanceMode: VisualizationPerformanceMode = VisualizationPerformanceMode.AUTO,
     val adaptiveWorkloadScale: Float = 1.0f,
-    val laserShowState: LaserShowState = LaserShowState()
+    val laserShowState: LaserShowState = LaserShowState(),
+    val visualizationDelayMs: Int = VisualizationDelayConfig.DEFAULT_DELAY_MS
 )

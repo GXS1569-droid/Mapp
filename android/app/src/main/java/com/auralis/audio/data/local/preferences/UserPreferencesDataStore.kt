@@ -23,6 +23,7 @@ import com.auralis.audio.domain.model.ThemePreference
 import com.auralis.audio.domain.model.VisualizationAutoSwitchConfig
 import com.auralis.audio.domain.model.VisualizationAutoSwitchInterval
 import com.auralis.audio.domain.model.VisualizationConfig
+import com.auralis.audio.domain.model.VisualizationDelayConfig
 import com.auralis.audio.domain.model.VisualizationEngineMode
 import com.auralis.audio.domain.model.VisualizationMainCategory
 import com.auralis.audio.domain.model.VisualizationPerformanceMode
@@ -53,7 +54,8 @@ data class PersistedVisualizerSettings(
     val customPlaylists: List<VisualizationPlaylist> = emptyList(),
     val activePlaylistId: String? = null,
     val autoSwitchConfig: VisualizationAutoSwitchConfig = VisualizationAutoSwitchConfig(),
-    val performanceMode: VisualizationPerformanceMode = VisualizationPerformanceMode.AUTO
+    val performanceMode: VisualizationPerformanceMode = VisualizationPerformanceMode.AUTO,
+    val visualizationDelayMs: Int = VisualizationDelayConfig.DEFAULT_DELAY_MS
 )
 
 data class PersistedPlaybackSession(
@@ -99,6 +101,7 @@ class UserPreferencesDataStore(private val context: Context) {
         val VIS_ACTIVE_PLAYLIST_ID = stringPreferencesKey("vis_active_playlist_id")
         val VIS_AUTOSWITCH_CONFIG = stringPreferencesKey("vis_autoswitch_config")
         val VIS_PERFORMANCE_MODE = stringPreferencesKey("vis_performance_mode")
+        val VIS_DELAY_MS = intPreferencesKey("vis_delay_ms")
 
         // Isolated Laser Show persistence keys
         val LASER_SHOW_SETTINGS = stringPreferencesKey("laser_show_settings")
@@ -249,7 +252,10 @@ class UserPreferencesDataStore(private val context: Context) {
                 customPlaylists = deserializePlaylists(prefs[Keys.VIS_CUSTOM_PLAYLISTS]),
                 activePlaylistId = prefs[Keys.VIS_ACTIVE_PLAYLIST_ID]?.takeIf { it.isNotBlank() },
                 autoSwitchConfig = deserializeAutoSwitch(prefs[Keys.VIS_AUTOSWITCH_CONFIG]),
-                performanceMode = VisualizationPerformanceMode.fromName(prefs[Keys.VIS_PERFORMANCE_MODE])
+                performanceMode = VisualizationPerformanceMode.fromName(prefs[Keys.VIS_PERFORMANCE_MODE]),
+                visualizationDelayMs = VisualizationDelayConfig.sanitizeDelayMs(
+                    prefs[Keys.VIS_DELAY_MS] ?: VisualizationDelayConfig.DEFAULT_DELAY_MS
+                )
             )
         }
 
@@ -356,6 +362,7 @@ class UserPreferencesDataStore(private val context: Context) {
             else prefs[Keys.VIS_ACTIVE_PLAYLIST_ID] = settings.activePlaylistId
             prefs[Keys.VIS_AUTOSWITCH_CONFIG] = serializeAutoSwitch(settings.autoSwitchConfig)
             prefs[Keys.VIS_PERFORMANCE_MODE] = settings.performanceMode.name
+            prefs[Keys.VIS_DELAY_MS] = VisualizationDelayConfig.sanitizeDelayMs(settings.visualizationDelayMs)
 
             prefs.remove(Keys.LEGACY_VIS_ACTIVE_SHADER_ID)
             prefs.remove(Keys.LEGACY_VIS_ACTIVE_ISF_SHADER_ID)

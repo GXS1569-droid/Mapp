@@ -10,6 +10,7 @@ import com.auralis.audio.domain.model.VisualPreset
 import com.auralis.audio.domain.model.VisualizationAutoSwitchConfig
 import com.auralis.audio.domain.model.VisualizationCategory
 import com.auralis.audio.domain.model.VisualizationConfig
+import com.auralis.audio.domain.model.VisualizationDelayConfig
 import com.auralis.audio.domain.model.VisualizationEngineMode
 import com.auralis.audio.domain.model.VisualizationPerformanceMode
 import com.auralis.audio.domain.model.VisualizationPlaylist
@@ -104,13 +105,15 @@ interface VisualizerEngine : AudioSpectrumSink {
     suspend fun updateBrightness(brightness: Float)
     suspend fun updateTargetFps(fps: Int)
     suspend fun updateQuality(quality: VisualizerQuality)
+    suspend fun updateDelayMs(delayMs: Int) {}
     suspend fun restoreVisualizerSettings(
         enabled: Boolean,
         targetFps: Int,
         quality: VisualizerQuality,
         brightness: Float,
         audioSensitivity: Float,
-        beatSensitivity: Float
+        beatSensitivity: Float,
+        delayMs: Int = VisualizationDelayConfig.DEFAULT_DELAY_MS
     )
 
     suspend fun setVisualizationMode(mode: VisualizationEngineMode) {}

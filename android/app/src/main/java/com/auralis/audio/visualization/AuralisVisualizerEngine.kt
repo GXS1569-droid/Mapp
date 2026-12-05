@@ -11,6 +11,7 @@ import com.auralis.audio.domain.model.VisualPreset
 import com.auralis.audio.domain.model.VisualizationAutoSwitchConfig
 import com.auralis.audio.domain.model.VisualizationCategory
 import com.auralis.audio.domain.model.VisualizationConfig
+import com.auralis.audio.domain.model.VisualizationDelayConfig
 import com.auralis.audio.domain.model.VisualizationEngineMode
 import com.auralis.audio.domain.model.VisualizationPerformanceMode
 import com.auralis.audio.domain.model.VisualizationPlaylist
@@ -32,9 +33,11 @@ import kotlin.math.max
  * (Categories B-H across 56 original visualizations), and [AuralisOscilloscopeGlRenderer]
  * (Category A Dual-Mode Oscilloscopes) multiplexed via [AuralisCompositeVisualizerRenderer].
  */
-class AuralisVisualizerEngine : VisualizerEngine {
+class AuralisVisualizerEngine(
+    nanoTimeProvider: () -> Long = { System.nanoTime() }
+) : VisualizerEngine {
 
-    val spectrumAnalyzer = AudioSpectrumAnalyzer()
+    val spectrumAnalyzer = AudioSpectrumAnalyzer(nanoTimeProvider = nanoTimeProvider)
     val visualizationManager = AuralisVisualizationManager(VisualizationRegistry.DEFAULT_VISUALIZATION_ID)
 
     override val isNativeLibraryLoaded: Boolean = true
@@ -509,18 +512,26 @@ class AuralisVisualizerEngine : VisualizerEngine {
         _visualizerState.update { it.copy(quality = quality) }
     }
 
+    override suspend fun updateDelayMs(delayMs: Int) {
+        val sanitized = VisualizationDelayConfig.sanitizeDelayMs(delayMs)
+        spectrumAnalyzer.updateDelayMs(sanitized)
+        _visualizerState.update { it.copy(visualizationDelayMs = sanitized) }
+    }
+
     override suspend fun restoreVisualizerSettings(
         enabled: Boolean,
         targetFps: Int,
         quality: VisualizerQuality,
         brightness: Float,
         audioSensitivity: Float,
-        beatSensitivity: Float
+        beatSensitivity: Float,
+        delayMs: Int
     ) {
         val fps = targetFps.coerceIn(30, 120)
         val bright = brightness.coerceIn(0.4f, 1.6f)
         val audio = audioSensitivity.coerceIn(0.2f, 2.5f)
         val beat = beatSensitivity.coerceIn(0.2f, 2.5f)
+        val sanitizedDelay = VisualizationDelayConfig.sanitizeDelayMs(delayMs)
 
         oscilloscopeRenderer.enabled = enabled
         visualSurfaceRenderer.enabled = enabled
@@ -532,6 +543,7 @@ class AuralisVisualizerEngine : VisualizerEngine {
         visualSurfaceRenderer.brightness = bright
         visualSurfaceRenderer.audioSensitivity = audio
         visualSurfaceRenderer.beatSensitivity = beat
+        spectrumAnalyzer.updateDelayMs(sanitizedDelay)
 
         _visualizerState.update {
             it.copy(
@@ -540,7 +552,8 @@ class AuralisVisualizerEngine : VisualizerEngine {
                 quality = quality,
                 brightness = bright,
                 audioSensitivity = audio,
-                beatDetectionSensitivity = beat
+                beatDetectionSensitivity = beat,
+                visualizationDelayMs = sanitizedDelay
             )
         }
         if (!enabled && !spectrumConsumerActive) {

@@ -884,6 +884,10 @@ class AuralisMainViewModel(
         viewModelScope.launch { audioSessionRepository.updateVisualizerQuality(quality) }
     }
 
+    fun updateVisualizerDelayMs(delayMs: Int) {
+        viewModelScope.launch { audioSessionRepository.updateVisualizerDelayMs(delayMs) }
+    }
+
     fun setVisualizationMode(mode: VisualizationEngineMode) {
         viewModelScope.launch { audioSessionRepository.setVisualizationMode(mode) }
     }
