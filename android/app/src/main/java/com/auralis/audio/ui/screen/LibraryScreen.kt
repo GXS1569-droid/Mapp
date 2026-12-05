@@ -1335,7 +1335,9 @@ fun LibraryScreen(
             onApplySelected = onDownloadAndApplyArtwork,
             onAssignLocalImage = onAssignLocalArtworkUri,
             onRemoveArtwork = onRemoveAssignedArtwork,
-            onToggleWeakMatches = onToggleWeakArtworkMatches
+            onToggleWeakMatches = onToggleWeakArtworkMatches,
+            artworkManager = artworkManager,
+            artworkRevision = uiState.library.artworkRevision
         )
     }
 

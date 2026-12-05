@@ -1,6 +1,5 @@
 package com.auralis.audio.ui.screen
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -31,20 +30,18 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DragIndicator
+import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -61,7 +58,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -70,8 +66,10 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -82,9 +80,12 @@ import com.auralis.audio.domain.model.FeatureTileDestination
 import com.auralis.audio.domain.model.FeatureTileSize
 import com.auralis.audio.ui.components.PowerampHardwarePanel
 import com.auralis.audio.ui.components.PowerampMetricBadge
-import com.auralis.audio.ui.design.AuralisCornerRadius
 import com.auralis.audio.ui.design.AuralisEmptyStateCard
+import com.auralis.audio.ui.design.AuralisFilterPill
+import com.auralis.audio.ui.design.AuralisSectionHeader
 import com.auralis.audio.ui.design.AuralisSpacing
+import com.auralis.audio.ui.design.AuralisTouchTarget
+import com.auralis.audio.ui.design.LocalAuralisSemanticColors
 import com.auralis.audio.ui.design.LocalAuralisUiConfig
 import com.auralis.audio.ui.features.FeatureTileDragMath
 import com.auralis.audio.ui.features.FeatureTileRegistry
@@ -210,11 +211,16 @@ fun CustomizeFeaturesScreen(
             }
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Top Editor Header Bar: Title + Restore Defaults + Done
+            // Top Editor Header Bar: Destination Switcher + Restore Defaults + Done
+            val semanticColors = LocalAuralisSemanticColors.current
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
+                color = MaterialTheme.colorScheme.surface.copy(alpha = uiConfig.colors.surfaceAlpha.coerceAtLeast(0.88f)),
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                border = BorderStroke(
+                    width = uiConfig.componentStyle.borderWidthDp.coerceIn(0.6f, 1.4f).dp,
+                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
+                )
             ) {
                 Column(
                     modifier = Modifier
@@ -227,10 +233,14 @@ fun CustomizeFeaturesScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 8.dp)
+                        ) {
                             Text(
-                                text = "Customize Features",
-                                style = MaterialTheme.typography.titleLarge,
+                                text = selectedDestination.displayName,
+                                style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
@@ -250,29 +260,31 @@ fun CustomizeFeaturesScreen(
                         ) {
                             OutlinedButton(
                                 onClick = { onRestoreDefaults(selectedDestination) },
+                                modifier = Modifier.defaultMinSize(minHeight = AuralisTouchTarget.compactChip),
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                             ) {
                                 Icon(Icons.Outlined.RestartAlt, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Defaults", maxLines = 1)
+                                Text("Defaults", maxLines = 1, softWrap = false)
                             }
                             Button(
                                 onClick = onDone,
+                                modifier = Modifier.defaultMinSize(minHeight = AuralisTouchTarget.compactChip),
                                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
                             ) {
                                 Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Done", maxLines = 1)
+                                Text("Done", maxLines = 1, softWrap = false)
                             }
                         }
                     }
 
-                    // Edit mode indicator banner
+                    // Quick-Settings-style Edit Mode banner
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(10.dp),
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.42f))
+                        color = semanticColors.primaryAccent.copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, semanticColors.primaryAccent.copy(alpha = 0.38f))
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
@@ -281,7 +293,7 @@ fun CustomizeFeaturesScreen(
                         ) {
                             PowerampMetricBadge(text = "EDIT MODE", highlighted = true)
                             Text(
-                                text = "Hold & drag tiles to reorder or drop into Active. Tap any Available tile to add.",
+                                text = "Long-press & drag to reorder or drop into Active. Tap Available tiles to add.",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 2,
@@ -290,12 +302,13 @@ fun CustomizeFeaturesScreen(
                         }
                     }
 
-                    // Destination selector tabs
+                    // Destination selector pills
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         FeatureTileDestination.entries.forEach { dest ->
                             val selected = dest == selectedDestination
@@ -303,10 +316,11 @@ fun CustomizeFeaturesScreen(
                                 uiState.featureCustomization,
                                 dest
                             ).size
-                            FilterChip(
+                            AuralisFilterPill(
+                                label = dest.shortName,
                                 selected = selected,
                                 onClick = { selectedDestName = dest.name },
-                                label = { Text("${dest.shortName} ($count)", maxLines = 1) }
+                                countBadge = "$count"
                             )
                         }
                     }
@@ -354,20 +368,15 @@ fun CustomizeFeaturesScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column {
-                                Text(
-                                    text = "ACTIVE FEATURES",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                                Text(
-                                    text = "${selectedDestination.displayName} · ${activeTiles.size} active",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+                            AuralisSectionHeader(
+                                title = "Active Tiles",
+                                subtitle = "${selectedDestination.displayName} · hold & drag to reorder",
+                                leadingIcon = Icons.Outlined.Widgets,
+                                badgeText = "${activeTiles.size} ACTIVE",
+                                modifier = Modifier.weight(1f)
+                            )
                             if (dropHighlighted) {
+                                Spacer(modifier = Modifier.width(8.dp))
                                 PowerampMetricBadge(text = "DROP HERE", highlighted = true)
                             }
                         }
@@ -509,49 +518,40 @@ fun CustomizeFeaturesScreen(
                     // SECTION B: AVAILABLE FEATURES (Category Filter + Add/Drag)
                     // =====================================================
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column {
-                                Text(
-                                    text = "AVAILABLE FEATURES",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = "${allAvailableTiles.size} remaining for ${selectedDestination.shortName}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            TextButton(onClick = { selectedCategoryFilter = null }) {
-                                Text(if (selectedCategoryFilter == null) "All Categories" else "Show All")
-                            }
-                        }
+                        AuralisSectionHeader(
+                            title = "Available Tiles",
+                            subtitle = "Supported actions not yet placed in ${selectedDestination.shortName}",
+                            leadingIcon = Icons.Outlined.GridView,
+                            badgeText = "${allAvailableTiles.size} LEFT",
+                            actionLabel = if (selectedCategoryFilter != null) "Show All" else null,
+                            onAction = if (selectedCategoryFilter != null) {
+                                { selectedCategoryFilter = null }
+                            } else null
+                        )
 
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            FilterChip(
+                            AuralisFilterPill(
+                                label = "All",
                                 selected = selectedCategoryFilter == null,
                                 onClick = { selectedCategoryFilter = null },
-                                label = { Text("All (${allAvailableTiles.size})") }
+                                countBadge = "${allAvailableTiles.size}"
                             )
                             FeatureTileCategory.entries.forEach { cat ->
                                 val count = allAvailableTiles.count { it.category == cat }
                                 if (count > 0) {
-                                    FilterChip(
+                                    AuralisFilterPill(
+                                        label = cat.label,
                                         selected = selectedCategoryFilter == cat,
                                         onClick = {
                                             selectedCategoryFilter = if (selectedCategoryFilter == cat) null else cat
                                         },
-                                        label = { Text("${cat.label} ($count)") }
+                                        countBadge = "$count"
                                     )
                                 }
                             }
@@ -779,6 +779,8 @@ private fun ActiveEditableTileCard(
     onRemove: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val uiConfig = LocalAuralisUiConfig.current
+    val semanticColors = LocalAuralisSemanticColors.current
     val a11yActions = buildList {
         if (canMoveEarlier) {
             add(CustomAccessibilityAction("Move ${definition.title} earlier") { onMoveEarlier(); true })
@@ -793,22 +795,29 @@ private fun ActiveEditableTileCard(
 
     Surface(
         modifier = modifier
-            .defaultMinSize(minHeight = 76.dp)
+            .defaultMinSize(minHeight = 84.dp)
             .alpha(if (isDraggingThis) 0.25f else 1f)
             .semantics {
+                contentDescription = if (removable) {
+                    "${definition.title}, active ${definition.category.label} tile"
+                } else {
+                    "${definition.title}, required core control"
+                }
                 if (a11yActions.isNotEmpty()) {
                     customActions = a11yActions
                 }
             },
         shape = RoundedCornerShape(cornerRadiusDp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(
+            alpha = uiConfig.colors.surfaceAlpha.coerceIn(0.55f, 0.96f)
+        ),
         contentColor = MaterialTheme.colorScheme.onSurface,
         border = BorderStroke(
-            width = if (isDropHighlight) 2.dp else 1.dp,
+            width = if (isDropHighlight) 2.dp else uiConfig.componentStyle.borderWidthDp.coerceIn(0.8f, 1.5f).dp,
             color = if (isDropHighlight) {
-                MaterialTheme.colorScheme.primary
+                semanticColors.primaryAccent
             } else {
-                MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+                semanticColors.primaryAccent.copy(alpha = 0.36f)
             }
         )
     ) {
@@ -816,7 +825,7 @@ private fun ActiveEditableTileCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -841,42 +850,60 @@ private fun ActiveEditableTileCard(
                             isFavorite = isFavorite
                         ),
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
+                        tint = semanticColors.primaryAccent,
                         modifier = Modifier.size(18.dp)
                     )
                 }
 
                 if (removable) {
-                    IconButton(
-                        onClick = onRemove,
-                        modifier = Modifier.size(28.dp)
+                    Surface(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(onClick = onRemove),
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.error.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.35f))
                     ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Close,
-                            contentDescription = "Remove ${definition.title}",
-                            tint = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(16.dp)
-                        )
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Outlined.Close,
+                                contentDescription = "Remove ${definition.title}",
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
                     }
                 } else {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                         modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                            .clip(RoundedCornerShape(7.dp))
+                            .background(semanticColors.primaryAccent.copy(alpha = 0.14f))
+                            .border(
+                                1.dp,
+                                semanticColors.primaryAccent.copy(alpha = 0.38f),
+                                RoundedCornerShape(7.dp)
+                            )
+                            .padding(horizontal = 7.dp, vertical = 4.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Lock,
                             contentDescription = "Required control",
-                            tint = MaterialTheme.colorScheme.primary,
+                            tint = semanticColors.primaryAccent,
                             modifier = Modifier.size(11.dp)
                         )
                         Text(
                             text = "Core",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = FontFamily.Monospace,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            fontWeight = FontWeight.SemiBold,
+                            color = semanticColors.primaryAccent,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
@@ -900,9 +927,12 @@ private fun ActiveEditableTileCard(
                     text = definition.category.label,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
                 if (badgeText != null) {
+                    Spacer(modifier = Modifier.width(4.dp))
                     PowerampMetricBadge(text = badgeText, highlighted = highlighted)
                 }
             }
@@ -921,27 +951,33 @@ private fun AvailableAddTileCard(
     onAdd: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val uiConfig = LocalAuralisUiConfig.current
+    val semanticColors = LocalAuralisSemanticColors.current
     Surface(
         modifier = modifier
-            .defaultMinSize(minHeight = 76.dp)
+            .defaultMinSize(minHeight = 84.dp)
             .alpha(if (isDraggingThis) 0.35f else 1f)
             .clip(RoundedCornerShape(cornerRadiusDp))
             .clickable(onClick = onAdd)
             .semantics {
+                contentDescription = "${definition.title}, available ${definition.category.label} tile, tap to add"
                 customActions = listOf(
                     CustomAccessibilityAction("Add ${definition.title}") { onAdd(); true }
                 )
             },
         shape = RoundedCornerShape(cornerRadiusDp),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = uiConfig.colors.surfaceAlpha),
         contentColor = MaterialTheme.colorScheme.onSurface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+        border = BorderStroke(
+            width = uiConfig.componentStyle.borderWidthDp.coerceIn(0.6f, 1.4f).dp,
+            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.42f)
+        )
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -958,19 +994,20 @@ private fun AvailableAddTileCard(
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(18.dp)
                 )
-                Box(
-                    modifier = Modifier
-                        .size(24.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
-                    contentAlignment = Alignment.Center
+                Surface(
+                    modifier = Modifier.size(28.dp),
+                    shape = RoundedCornerShape(8.dp),
+                    color = semanticColors.primaryAccent.copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, semanticColors.primaryAccent.copy(alpha = 0.35f))
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Add,
-                        contentDescription = "Add ${definition.title}",
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(16.dp)
-                    )
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Outlined.Add,
+                            contentDescription = "Add ${definition.title}",
+                            tint = semanticColors.primaryAccent,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
                 }
             }
 

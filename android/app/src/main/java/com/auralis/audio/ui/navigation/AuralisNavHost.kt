@@ -368,7 +368,9 @@ fun AuralisRootScaffold(
                                                 }
                                                 Text(
                                                     text = titleText,
-                                                    style = MaterialTheme.typography.titleLarge,
+                                                    style = MaterialTheme.typography.titleLarge.copy(
+                                                        fontFeatureSettings = "tnum"
+                                                    ),
                                                     fontWeight = FontWeight.Bold,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis
@@ -376,7 +378,9 @@ fun AuralisRootScaffold(
                                                 if (currentDestination == AuralisDestination.DASHBOARD && uiState.library.tracks.isNotEmpty()) {
                                                     Text(
                                                         text = "${uiState.library.tracks.size} tracks · ${uiState.library.albums.size} albums",
-                                                        style = MaterialTheme.typography.labelSmall,
+                                                        style = MaterialTheme.typography.labelSmall.copy(
+                                                            fontFeatureSettings = "tnum"
+                                                        ),
                                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                         maxLines = 1,
                                                         overflow = TextOverflow.Ellipsis
@@ -1598,7 +1602,10 @@ private fun AuralisDrawerContent(
                                     {
                                         Text(
                                             text = txt,
-                                            style = MaterialTheme.typography.labelMedium,
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                fontFeatureSettings = "tnum"
+                                            ),
+                                            fontWeight = FontWeight.SemiBold,
                                             color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1
                                         )

@@ -14,20 +14,23 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Album
@@ -53,6 +56,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -68,6 +72,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -80,6 +88,10 @@ import com.auralis.audio.domain.model.ArtworkMatchTier
 import com.auralis.audio.domain.model.ArtworkSourceType
 import com.auralis.audio.domain.model.AudioTrack
 import com.auralis.audio.domain.model.OnlineArtworkCandidate
+import com.auralis.audio.ui.design.AuralisEmptyStateCard
+import com.auralis.audio.ui.design.AuralisTouchTarget
+import com.auralis.audio.ui.design.LocalAuralisSemanticColors
+import com.auralis.audio.ui.design.LocalAuralisUiConfig
 import com.auralis.audio.ui.viewmodel.OnlineArtworkSearchUiState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -231,7 +243,7 @@ private fun loadSampledRemoteBitmap(urlString: String, maxDimPx: Int = 256): Bit
 }
 
 @Composable
-private fun RemotePreviewThumbnail(url: String, maxDimPx: Int = 256, modifier: Modifier = Modifier) {
+private fun RemotePreviewThumbnail(url: String, maxDimPx: Int = 320, modifier: Modifier = Modifier) {
     val bmp by produceState<Bitmap?>(initialValue = null, key1 = url, key2 = maxDimPx) {
         value = withContext(Dispatchers.IO) {
             runCatching { loadSampledRemoteBitmap(url, maxDimPx) }.getOrNull()
@@ -240,7 +252,7 @@ private fun RemotePreviewThumbnail(url: String, maxDimPx: Int = 256, modifier: M
     val image = remember(bmp) { bmp?.takeIf { !it.isRecycled }?.asImageBitmap() }
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(10.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant),
         contentAlignment = Alignment.Center
     ) {
@@ -255,7 +267,8 @@ private fun RemotePreviewThumbnail(url: String, maxDimPx: Int = 256, modifier: M
             Icon(
                 imageVector = Icons.Outlined.ImageSearch,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                modifier = Modifier.size(28.dp)
             )
         }
     }
@@ -271,12 +284,31 @@ fun ArtworkFinderDialog(
     onApplySelected: (ArtworkAssignmentScope) -> Unit,
     onAssignLocalImage: (AudioTrack, Uri, ArtworkAssignmentScope) -> Unit,
     onRemoveArtwork: (AudioTrack, ArtworkAssignmentScope) -> Unit,
-    onToggleWeakMatches: () -> Unit = {}
+    onToggleWeakMatches: () -> Unit = {},
+    artworkManager: AlbumArtworkManager? = null,
+    artworkRevision: Long = 0L
 ) {
     val track = searchState.targetTrack ?: return
+    val uiConfig = LocalAuralisUiConfig.current
+    val semanticColors = LocalAuralisSemanticColors.current
+
     var applyScopeName by rememberSaveable { mutableStateOf(ArtworkAssignmentScope.ENTIRE_ALBUM.name) }
     val applyScope = runCatching { ArtworkAssignmentScope.valueOf(applyScopeName) }
         .getOrDefault(ArtworkAssignmentScope.ENTIRE_ALBUM)
+
+    val currentArtwork = if (artworkManager != null) {
+        rememberTrackArtwork(
+            track = track,
+            artworkManager = artworkManager,
+            artworkRevision = artworkRevision,
+            maxDimensionPx = 256
+        )
+    } else {
+        null
+    }
+
+    val isCustomAssigned = currentArtwork?.sourceType == ArtworkSourceType.USER_SONG ||
+        currentArtwork?.sourceType == ArtworkSourceType.USER_ALBUM
 
     val localImagePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -286,290 +318,501 @@ fun ArtworkFinderDialog(
         }
     }
 
+    val dialogCorner = uiConfig.componentStyle.cornerRadiusDp.coerceIn(14f, 24f).dp
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Surface(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp)
-                .heightIn(max = 680.dp),
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surface,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            tonalElevation = 6.dp
+                .padding(horizontal = 14.dp, vertical = 16.dp),
+            contentAlignment = Alignment.Center
         ) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+            val maxDialogHeight = (maxHeight * 0.92f).coerceIn(420.dp, 760.dp)
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 580.dp)
+                    .heightIn(max = maxDialogHeight),
+                shape = RoundedCornerShape(dialogCorner),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = uiConfig.colors.surfaceAlpha.coerceAtLeast(0.95f)),
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)),
+                tonalElevation = 6.dp,
+                shadowElevation = 12.dp
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Album Artwork Finder",
-                            style = MaterialTheme.typography.titleLarge
-                        )
-                        Text(
-                            text = "${track.title} · ${track.album}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    IconButton(onClick = onDismiss) {
-                        Icon(Icons.Outlined.Close, contentDescription = "Close")
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                // Assignment Scope Selector
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    ArtworkAssignmentScope.entries.forEach { scope ->
-                        val selected = applyScope == scope
-                        OutlinedButton(
-                            onClick = { applyScopeName = scope.name },
-                            modifier = Modifier.weight(1f),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                    // Header
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 8.dp)
                         ) {
                             Text(
-                                text = scope.label,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                text = "Album Artwork Finder",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
-                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "MusicBrainz · Cover Art Archive · Apple iTunes · Local SAF",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = semanticColors.primaryAccent,
+                                maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                OutlinedTextField(
-                    value = searchState.queryArtist,
-                    onValueChange = { onUpdateFields(searchState.queryTitle, it, searchState.queryAlbum) },
-                    label = { Text("Artist") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = searchState.queryAlbum,
-                        onValueChange = { onUpdateFields(searchState.queryTitle, searchState.queryArtist, it) },
-                        label = { Text("Album") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                    OutlinedTextField(
-                        value = searchState.queryTitle,
-                        onValueChange = { onUpdateFields(it, searchState.queryArtist, searchState.queryAlbum) },
-                        label = { Text("Song Title") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Button(
-                        onClick = onSearchOnline,
-                        enabled = !searchState.isSearching && !searchState.isDownloading,
-                        modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
-                    ) {
-                        if (searchState.isSearching) {
-                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                        } else {
-                            Icon(Icons.Outlined.Search, contentDescription = null, modifier = Modifier.size(18.dp))
+                        IconButton(
+                            onClick = onDismiss,
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                        ) {
+                            Icon(Icons.Outlined.Close, contentDescription = "Close artwork finder")
                         }
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Search Online", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                     }
-                    OutlinedButton(
-                        onClick = { localImagePicker.launch(arrayOf("image/*")) },
-                        enabled = !searchState.isDownloading,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
+
+                    // Current Artwork Preview + Track Context
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.52f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
                     ) {
-                        Icon(Icons.Outlined.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Pick Local", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-                    }
-                    IconButton(onClick = { onRemoveArtwork(track, applyScope) }) {
-                        Icon(
-                            Icons.Outlined.DeleteOutline,
-                            contentDescription = "Remove assigned artwork",
-                            tint = MaterialTheme.colorScheme.error
-                        )
-                    }
-                }
-
-                searchState.errorMessage?.let { err ->
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(text = err, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                }
-                searchState.statusMessage?.let { msg ->
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(text = msg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                LazyColumn(
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .heightIn(max = 260.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    if (searchState.hasSearched && !searchState.isSearching && searchState.results.isEmpty()) {
-                        item(key = "no_confident_match_guidance") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
-                                modifier = Modifier.fillMaxWidth()
+                                shape = RoundedCornerShape(9.dp),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
+                                color = MaterialTheme.colorScheme.surface
                             ) {
-                                Column(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                AlbumArtworkCover(
+                                    track = track,
+                                    resolvedArtwork = currentArtwork,
+                                    modifier = Modifier
+                                        .size(56.dp)
+                                        .clip(RoundedCornerShape(9.dp))
+                                )
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = track.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${track.artist} · ${track.album}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    Text(
-                                        text = "No confident artwork match found",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = MaterialTheme.colorScheme.onSurface
+                                    PowerampMetricBadge(
+                                        text = currentArtwork?.sourceType?.label ?: "LOCAL PRIORITY",
+                                        highlighted = isCustomAssigned
                                     )
-                                    Text(
-                                        text = "Check album or artist spelling, remove extra remix/edition tags, or choose a local image. Existing embedded or saved artwork stays intact.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                                    currentArtwork?.attribution?.takeIf { it.isNotBlank() }?.let { note ->
+                                        Text(
+                                            text = note,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false)
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
 
-                    items(searchState.results, key = { it.id }) { candidate ->
-                        ArtworkCandidateRow(
-                            candidate = candidate,
-                            isSelected = searchState.selectedCandidate?.id == candidate.id,
-                            onSelect = { onSelectCandidate(candidate) }
+                    // Assignment Scope Selector
+                    PowerampSegmentedTabs(
+                        items = ArtworkAssignmentScope.entries,
+                        selectedItem = applyScope,
+                        labelFor = { it.label },
+                        onSelect = { scope -> applyScopeName = scope.name }
+                    )
+
+                    // Search Metadata Fields
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedTextField(
+                            value = searchState.queryArtist,
+                            onValueChange = { onUpdateFields(searchState.queryTitle, it, searchState.queryAlbum) },
+                            label = { Text("Artist") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
                         )
-                    }
-
-                    if (searchState.weakResults.isNotEmpty()) {
-                        item(key = "weak_matches_toggle") {
-                            TextButton(
-                                onClick = onToggleWeakMatches,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Icon(
-                                    imageVector = if (searchState.showWeakMatches) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = if (searchState.showWeakMatches) {
-                                        "Hide weak matches (${searchState.weakResults.size})"
-                                    } else {
-                                        "Show ${searchState.weakResults.size} weak match${if (searchState.weakResults.size == 1) "" else "es"}"
-                                    },
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                        if (searchState.showWeakMatches) {
-                            items(searchState.weakResults, key = { "weak_${it.id}" }) { candidate ->
-                                ArtworkCandidateRow(
-                                    candidate = candidate,
-                                    isSelected = searchState.selectedCandidate?.id == candidate.id,
-                                    onSelect = { onSelectCandidate(candidate) }
-                                )
-                            }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = searchState.queryAlbum,
+                                onValueChange = { onUpdateFields(searchState.queryTitle, searchState.queryArtist, it) },
+                                label = { Text("Album") },
+                                singleLine = true,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.weight(1f)
+                            )
+                            OutlinedTextField(
+                                value = searchState.queryTitle,
+                                onValueChange = { onUpdateFields(it, searchState.queryArtist, searchState.queryAlbum) },
+                                label = { Text("Song Title") },
+                                singleLine = true,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.weight(1f)
+                            )
                         }
                     }
-                }
 
-                val selectedCandidate = searchState.selectedCandidate
-                if (selectedCandidate != null) {
-                    Spacer(modifier = Modifier.height(10.dp))
-                    HorizontalDivider()
-                    Spacer(modifier = Modifier.height(8.dp))
+                    // Search, Pick Local & Remove Custom Action Row
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        RemotePreviewThumbnail(
-                            url = selectedCandidate.previewUrl,
-                            maxDimPx = 384,
-                            modifier = Modifier.size(72.dp)
-                        )
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        Button(
+                            onClick = onSearchOnline,
+                            enabled = !searchState.isSearching && !searchState.isDownloading,
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = AuralisTouchTarget.compactChip),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
+                        ) {
+                            if (searchState.isSearching) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.onPrimary
+                                )
+                            } else {
+                                Icon(Icons.Outlined.Search, contentDescription = null, modifier = Modifier.size(18.dp))
+                            }
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (searchState.isSearching) "Searching..." else "Search Online",
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = { localImagePicker.launch(arrayOf("image/*")) },
+                            enabled = !searchState.isDownloading,
+                            modifier = Modifier.defaultMinSize(minHeight = AuralisTouchTarget.compactChip),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
+                        ) {
+                            Icon(Icons.Outlined.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text("Pick Local", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                        }
+                        Surface(
+                            modifier = Modifier
+                                .size(AuralisTouchTarget.compactChip)
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { onRemoveArtwork(track, applyScope) },
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.error.copy(alpha = 0.12f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.35f))
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Outlined.DeleteOutline,
+                                    contentDescription = "Remove custom ${applyScope.label.lowercase()} artwork",
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    // Error / Status Feedback Banners
+                    searchState.errorMessage?.let { err ->
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.error.copy(alpha = 0.12f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.42f))
                         ) {
                             Text(
-                                text = selectedCandidate.album,
-                                style = MaterialTheme.typography.titleSmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "${selectedCandidate.artist} · ${selectedCandidate.resolutionLabel}",
+                                text = err,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "Applies to ${applyScope.label}: ${if (applyScope == ArtworkAssignmentScope.ENTIRE_ALBUM) track.album else track.title}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = selectedCandidate.licenseAndTermsNote,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
                             )
                         }
                     }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Button(
-                        onClick = { onApplySelected(applyScope) },
-                        enabled = !searchState.isDownloading,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        if (searchState.isDownloading) {
-                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                        } else {
-                            Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                    searchState.statusMessage?.let { msg ->
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(10.dp),
+                            color = semanticColors.primaryAccent.copy(alpha = 0.12f),
+                            border = BorderStroke(1.dp, semanticColors.primaryAccent.copy(alpha = 0.38f))
+                        ) {
+                            Text(
+                                text = msg,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = semanticColors.primaryAccent,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                            )
                         }
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "Download & Apply (${applyScope.label})",
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                    }
+
+                    // Candidate Grid Area
+                    val confidentRows = remember(searchState.results) {
+                        searchState.results.chunked(2)
+                    }
+                    val weakRows = remember(searchState.weakResults) {
+                        searchState.weakResults.chunked(2)
+                    }
+
+                    LazyColumn(
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .heightIn(min = 120.dp, max = 300.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (searchState.isSearching && searchState.results.isEmpty()) {
+                            item(key = "searching_artwork_card") {
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(14.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(22.dp),
+                                            strokeWidth = 2.4.dp
+                                        )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "Querying official metadata sources…",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            Text(
+                                                text = "MusicBrainz, Cover Art Archive & Apple iTunes (HTTPS verified, deterministic scoring).",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        } else if (!searchState.hasSearched && searchState.results.isEmpty()) {
+                            item(key = "initial_artwork_guidance") {
+                                AuralisEmptyStateCard(
+                                    icon = Icons.Outlined.ImageSearch,
+                                    title = "Search verified artwork or pick a local image",
+                                    subtitle = "Local priority stays active first: Song Override → Album Override → Embedded → MediaStore → Folder Cover."
+                                )
+                            }
+                        } else if (searchState.hasSearched && !searchState.isSearching && searchState.results.isEmpty()) {
+                            item(key = "no_confident_match_guidance") {
+                                AuralisEmptyStateCard(
+                                    icon = Icons.Outlined.ImageSearch,
+                                    title = "No confident artwork match found",
+                                    subtitle = "Check album or artist spelling, remove extra remix/edition tags, or pick a local image. Existing artwork stays intact."
+                                )
+                            }
+                        }
+
+                        items(confidentRows, key = { row -> row.joinToString("_") { it.id } }) { rowPair ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                rowPair.forEach { candidate ->
+                                    ArtworkCandidateGridCard(
+                                        candidate = candidate,
+                                        isSelected = searchState.selectedCandidate?.id == candidate.id,
+                                        onSelect = { onSelectCandidate(candidate) },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                if (rowPair.size == 1) {
+                                    Spacer(modifier = Modifier.weight(1f))
+                                }
+                            }
+                        }
+
+                        if (searchState.weakResults.isNotEmpty()) {
+                            item(key = "weak_matches_toggle") {
+                                TextButton(
+                                    onClick = onToggleWeakMatches,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Icon(
+                                        imageVector = if (searchState.showWeakMatches) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = if (searchState.showWeakMatches) {
+                                            "Hide weak matches (${searchState.weakResults.size})"
+                                        } else {
+                                            "Show ${searchState.weakResults.size} weak match${if (searchState.weakResults.size == 1) "" else "es"}"
+                                        },
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            if (searchState.showWeakMatches) {
+                                items(weakRows, key = { row -> "weak_" + row.joinToString("_") { it.id } }) { rowPair ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        rowPair.forEach { candidate ->
+                                            ArtworkCandidateGridCard(
+                                                candidate = candidate,
+                                                isSelected = searchState.selectedCandidate?.id == candidate.id,
+                                                onSelect = { onSelectCandidate(candidate) },
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
+                                        if (rowPair.size == 1) {
+                                            Spacer(modifier = Modifier.weight(1f))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Selected Candidate Preview & Apply Dock
+                    val selectedCandidate = searchState.selectedCandidate
+                    if (selectedCandidate != null) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                            border = BorderStroke(1.dp, semanticColors.primaryAccent.copy(alpha = 0.38f))
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    RemotePreviewThumbnail(
+                                        url = selectedCandidate.previewUrl,
+                                        maxDimPx = 384,
+                                        modifier = Modifier.size(64.dp)
+                                    )
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Text(
+                                            text = selectedCandidate.album,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "${selectedCandidate.artist} · ${selectedCandidate.resolutionLabel}",
+                                            style = MaterialTheme.typography.bodySmall.copy(
+                                                fontFeatureSettings = "tnum"
+                                            ),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "Target (${applyScope.label}): ${if (applyScope == ArtworkAssignmentScope.ENTIRE_ALBUM) track.album else track.title}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = semanticColors.primaryAccent,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = selectedCandidate.licenseAndTermsNote,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = onDismiss,
+                                        modifier = Modifier.defaultMinSize(minHeight = AuralisTouchTarget.compactChip),
+                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+                                    ) {
+                                        Text("Cancel", maxLines = 1, softWrap = false)
+                                    }
+                                    Button(
+                                        onClick = { onApplySelected(applyScope) },
+                                        enabled = !searchState.isDownloading,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .defaultMinSize(minHeight = AuralisTouchTarget.compactChip),
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
+                                    ) {
+                                        if (searchState.isDownloading) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(16.dp),
+                                                strokeWidth = 2.dp,
+                                                color = MaterialTheme.colorScheme.onPrimary
+                                            )
+                                        } else {
+                                            Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        }
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = if (searchState.isDownloading) "Downloading..." else "Download & Apply",
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -578,70 +821,129 @@ fun ArtworkFinderDialog(
 }
 
 @Composable
-private fun ArtworkCandidateRow(
+private fun ArtworkCandidateGridCard(
     candidate: OnlineArtworkCandidate,
     isSelected: Boolean,
-    onSelect: () -> Unit
+    onSelect: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .border(
-                width = if (isSelected) 2.dp else 1.dp,
-                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
-                shape = RoundedCornerShape(10.dp)
-            )
-            .clickable(onClick = onSelect)
-            .padding(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        RemotePreviewThumbnail(
-            url = candidate.previewUrl,
-            modifier = Modifier.size(56.dp)
+    val semanticColors = LocalAuralisSemanticColors.current
+    Surface(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(role = Role.RadioButton, onClick = onSelect)
+            .semantics {
+                contentDescription = "${candidate.album} by ${candidate.artist}, ${candidate.matchTier.label}, ${candidate.providerName}"
+            },
+        shape = RoundedCornerShape(12.dp),
+        color = if (isSelected) {
+            semanticColors.primaryAccent.copy(alpha = 0.12f)
+        } else {
+            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f)
+        },
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        border = BorderStroke(
+            width = if (isSelected) 2.dp else 1.dp,
+            color = if (isSelected) {
+                semanticColors.primaryAccent
+            } else {
+                MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+            }
         )
+    ) {
         Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
+            modifier = Modifier.padding(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(1f)
             ) {
+                RemotePreviewThumbnail(
+                    url = candidate.previewUrl,
+                    maxDimPx = 320,
+                    modifier = Modifier.fillMaxSize()
+                )
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(6.dp)
+                ) {
+                    ArtworkTierBadge(tier = candidate.matchTier)
+                }
+                if (isSelected) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(6.dp)
+                            .size(22.dp)
+                            .clip(CircleShape)
+                            .background(semanticColors.primaryAccent),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.CheckCircle,
+                            contentDescription = "Selected",
+                            tint = semanticColors.buttonContent,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+                }
+                Surface(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(6.dp),
+                    shape = RoundedCornerShape(6.dp),
+                    color = Color(0xCC06080C)
+                ) {
+                    Text(
+                        text = candidate.resolutionLabel,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = FontFamily.Monospace,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = Color(0xFFF0F4FA),
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                    )
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = candidate.album,
-                    style = MaterialTheme.typography.titleSmall,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
+                    overflow = TextOverflow.Ellipsis
                 )
-                ArtworkTierBadge(tier = candidate.matchTier)
-            }
-            Text(
-                text = "${candidate.artist} · ${candidate.resolutionLabel}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (candidate.matchReason.isNotBlank()) {
                 Text(
-                    text = candidate.matchReason,
-                    style = MaterialTheme.typography.labelSmall,
+                    text = candidate.artist,
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                Text(
+                    text = candidate.providerName,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = semanticColors.primaryAccent,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (candidate.matchReason.isNotBlank()) {
+                    Text(
+                        text = candidate.matchReason,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
-            Text(
-                text = candidate.providerName,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
         }
     }
 }
@@ -656,11 +958,11 @@ private fun ArtworkTierBadge(tier: ArtworkMatchTier) {
     }
     Surface(
         shape = RoundedCornerShape(6.dp),
-        color = tint.copy(alpha = 0.14f),
-        border = BorderStroke(1.dp, tint.copy(alpha = 0.45f))
+        color = Color(0xD80A0E14),
+        border = BorderStroke(1.dp, tint.copy(alpha = 0.65f))
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(3.dp)
         ) {
@@ -668,7 +970,7 @@ private fun ArtworkTierBadge(tier: ArtworkMatchTier) {
                 imageVector = icon,
                 contentDescription = tier.label,
                 tint = tint,
-                modifier = Modifier.size(12.dp)
+                modifier = Modifier.size(11.dp)
             )
             Text(
                 text = tier.label,
@@ -698,33 +1000,45 @@ fun FullScreenArtworkDialog(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xFF070A0F))
+                .background(Color(0xFF06080C))
                 .clickable(onClick = onDismiss)
                 .padding(20.dp)
         ) {
             IconButton(
                 onClick = onDismiss,
-                modifier = Modifier.align(Alignment.TopEnd)
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .minimumInteractiveComponentSize()
             ) {
                 Icon(Icons.Outlined.Close, contentDescription = "Close full-screen artwork", tint = Color.White)
             }
 
             Column(
-                modifier = Modifier.align(Alignment.Center),
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .widthIn(max = 520.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                AlbumArtworkCover(
-                    track = track,
-                    resolvedArtwork = resolvedArtwork,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(1f)
-                        .clip(RoundedCornerShape(16.dp))
-                )
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = Color(0xFF0D1117),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+                    shadowElevation = 16.dp
+                ) {
+                    AlbumArtworkCover(
+                        track = track,
+                        resolvedArtwork = resolvedArtwork,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(1f)
+                            .clip(RoundedCornerShape(18.dp))
+                    )
+                }
                 Text(
                     text = track.title,
                     style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
                     color = Color.White,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -736,21 +1050,34 @@ fun FullScreenArtworkDialog(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Text(
-                    text = buildString {
-                        append(resolvedArtwork?.sourceType?.label ?: ArtworkSourceType.FALLBACK.label)
-                        resolvedArtwork?.attribution?.takeIf { it.isNotBlank() }?.let { note ->
-                            append(" · ")
-                            append(note)
-                        }
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color(0xFF56CCF2),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = Color(0xFF131922),
+                    border = BorderStroke(1.dp, Color(0xFF56CCF2).copy(alpha = 0.35f))
+                ) {
+                    Text(
+                        text = buildString {
+                            append(resolvedArtwork?.sourceType?.label ?: ArtworkSourceType.FALLBACK.label)
+                            resolvedArtwork?.attribution?.takeIf { it.isNotBlank() }?.let { note ->
+                                append(" · ")
+                                append(note)
+                            }
+                        },
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = FontFamily.Monospace,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = Color(0xFF56CCF2),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                    )
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Button(onClick = onTogglePlayPause) {
+                    Button(
+                        onClick = onTogglePlayPause,
+                        modifier = Modifier.defaultMinSize(minHeight = AuralisTouchTarget.min)
+                    ) {
                         Text(
                             text = if (isPlaying) "Pause" else "Play",
                             maxLines = 1,
@@ -758,7 +1085,10 @@ fun FullScreenArtworkDialog(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    OutlinedButton(onClick = onOpenFinder) {
+                    OutlinedButton(
+                        onClick = onOpenFinder,
+                        modifier = Modifier.defaultMinSize(minHeight = AuralisTouchTarget.min)
+                    ) {
                         Text(
                             text = "Find / Change Art",
                             color = Color.White,
