@@ -1,8 +1,0 @@
-{
-  "name": "Remix Music-player-",
-  "description": "Imported from GitHub: GXS1569-droid/Music-player-",
-  "requestFramePermissions": [],
-  "majorCapabilities": [
-    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
-  ]
-}
