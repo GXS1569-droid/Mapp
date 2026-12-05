@@ -221,7 +221,13 @@ fun DashboardScreen(
                         shadowElevation = if (uiConfig.designSystem == UiDesignSystem.MINIMAL_FUSION) 0.dp else 6.dp,
                         border = BorderStroke(
                             width = 1.dp,
-                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                            brush = Brush.linearGradient(
+                                colors = listOf(
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.78f),
+                                    MaterialTheme.colorScheme.secondary.copy(alpha = 0.38f),
+                                    Color.White.copy(alpha = 0.14f)
+                                )
+                            )
                         )
                     ) {
                         Box(
@@ -984,7 +990,16 @@ fun DashboardScreen(
                                     shape = RoundedCornerShape(cardRadius),
                                     color = MaterialTheme.colorScheme.surface.copy(alpha = surfaceAlpha),
                                     contentColor = MaterialTheme.colorScheme.onSurface,
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.36f))
+                                    border = BorderStroke(
+            1.dp,
+            Brush.linearGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = 0.18f),
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.24f),
+                    MaterialTheme.colorScheme.secondary.copy(alpha = 0.16f)
+                )
+            )
+        )
                                 ) {
                                     Row(
                                         modifier = Modifier.padding(10.dp),
@@ -1079,11 +1094,19 @@ private fun TrackCarouselCard(
         contentColor = MaterialTheme.colorScheme.onSurface,
         border = BorderStroke(
             width = 1.dp,
-            color = if (isCurrent) {
-                MaterialTheme.colorScheme.primary.copy(alpha = 0.58f)
-            } else {
-                MaterialTheme.colorScheme.outline.copy(alpha = 0.36f)
-            }
+            brush = Brush.linearGradient(
+                colors = if (isCurrent) {
+                    listOf(
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.82f),
+                        MaterialTheme.colorScheme.secondary.copy(alpha = 0.46f)
+                    )
+                } else {
+                    listOf(
+                        Color.White.copy(alpha = 0.18f),
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
+                    )
+                }
+            )
         )
     ) {
         Column(modifier = Modifier.padding(8.dp)) {
