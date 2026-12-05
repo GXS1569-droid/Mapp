@@ -1206,8 +1206,25 @@ private fun AuralisAdaptiveNavBar(
     }
     val border = when (style) {
         UiNavBarStyle.MINIMAL_HAIRLINE -> BorderStroke(0.8.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.42f))
-        UiNavBarStyle.NEON_EDGE -> BorderStroke(1.1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.68f))
-        UiNavBarStyle.GLASS_FLOAT -> BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
+        UiNavBarStyle.NEON_EDGE -> BorderStroke(
+            1.1.dp,
+            Brush.linearGradient(
+                listOf(
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.88f),
+                    MaterialTheme.colorScheme.secondary.copy(alpha = 0.56f)
+                )
+            )
+        )
+        UiNavBarStyle.GLASS_FLOAT -> BorderStroke(
+            1.dp,
+            Brush.linearGradient(
+                listOf(
+                    Color.White.copy(alpha = 0.20f),
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.38f),
+                    MaterialTheme.colorScheme.secondary.copy(alpha = 0.24f)
+                )
+            )
+        )
         UiNavBarStyle.LIQUID_CAPSULE -> BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.32f))
         UiNavBarStyle.SOLID_DOCK -> null
     }
