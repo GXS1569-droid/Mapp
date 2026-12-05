@@ -359,9 +359,26 @@ fun LibraryScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "${library.tracks.size} songs  ·  ${library.albums.size} albums  ·  ${library.artists.size} artists",
+                                text = if (activeDrill is LibraryDrillFilter.None) {
+                                    when (section) {
+                                        LibraryBrowseSection.SONGS -> "Browse, search and organize every track"
+                                        LibraryBrowseSection.ALBUMS -> "Explore albums and their track collections"
+                                        LibraryBrowseSection.ARTISTS -> "Discover music by artist"
+                                        LibraryBrowseSection.GENRES -> "Find a sound for every mood"
+                                        LibraryBrowseSection.FOLDERS -> "Browse music by device folder"
+                                        LibraryBrowseSection.PLAYLISTS -> "Your personal mixes and playlists"
+                                        LibraryBrowseSection.FAVORITES -> "The tracks you have saved"
+                                        LibraryBrowseSection.RECENTLY_PLAYED -> "Pick up where your listening left off"
+                                        LibraryBrowseSection.RECENTLY_ADDED -> "The newest music in your library"
+                                        LibraryBrowseSection.QUEUE -> "Manage what plays next"
+                                    }
+                                } else {
+                                    "Explore tracks in this collection"
+                                },
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                         Surface(
