@@ -544,10 +544,10 @@ fun SettingsScreen(
                                                 color = MaterialTheme.colorScheme.primary
                                             )
                                             Text(
-                                                text = if (settings.dynamicAccentEnabled) {
-                                                    "Following the active album artwork"
-                                                } else {
-                                                    "Using ${settings.manualAccentPreset.displayName}"
+                                                text = when {
+                                                    uiConfig.colors.customColorsEnabled -> "Using the custom UI Studio palette"
+                                                    settings.dynamicAccentEnabled -> "Following the active album artwork"
+                                                    else -> "Using ${settings.manualAccentPreset.displayName}"
                                                 },
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
