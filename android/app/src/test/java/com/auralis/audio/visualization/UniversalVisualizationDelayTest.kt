@@ -276,7 +276,7 @@ class UniversalVisualizationDelayTest {
     }
 
     @Test
-    fun pauseResumeSeekAndSustained192kHzStreamingAtMaxDelayRemainReliable() = runBlockingWithFailureDetails {
+    fun pauseResumeSeekAndSustained192kHzStreamingAtMaxDelayRemainReliable() = runBlocking {
         var fakeNs = 1_000_000_000L
         val spectrum = AudioSpectrumAnalyzer(nanoTimeProvider = { fakeNs })
         spectrum.updateDelayMs(200)
