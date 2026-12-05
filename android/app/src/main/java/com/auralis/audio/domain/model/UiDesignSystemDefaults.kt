@@ -117,7 +117,7 @@ object UiDesignSystemDefaults {
                 ),
                 playerHero = PlayerHeroConfig(
                     presentationMode = HeroPresentationMode.FOLLOW_SWITCH,
-                    sizePreset = HeroSizePreset.WIDE,
+                    sizePreset = HeroSizePreset.STANDARD,
                     cornerRadiusDp = 22f,
                     showOverlayHint = true,
                     expandOnTap = true,
