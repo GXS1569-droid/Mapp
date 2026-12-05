@@ -74,6 +74,10 @@ internal fun AuralisDashboardExperience(
     val library = uiState.library
     val activeTrack = playback.currentTrack
     val semantic = LocalAuralisSemanticColors.current
+    val (albumCount, artistCount) = remember(library.tracks) {
+        library.tracks.map { it.album.trim().lowercase() }.filter { it.isNotBlank() }.distinct().size to
+            library.tracks.map { it.artist.trim().lowercase() }.filter { it.isNotBlank() }.distinct().size
+    }
     val (recentTracks, hasRecentPlaybackHistory) = remember(library.tracks, library.recentlyPlayedIds) {
         val byId = library.tracks.associateBy { it.id }
         val playedTracks = library.recentlyPlayedIds.mapNotNull(byId::get).take(8)
@@ -94,6 +98,31 @@ internal fun AuralisDashboardExperience(
                 Text("AURALIS", style = MaterialTheme.typography.labelMedium, color = semantic.primaryAccent, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.8.sp)
                 Text("Your sound,", style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.Bold)
                 Text("beautifully organized.", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.72f), fontWeight = FontWeight.Light)
+            }
+        }
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(9.dp)
+            ) {
+                DashboardMetricCard(
+                    value = library.tracks.size.toString(),
+                    label = "TRACKS",
+                    modifier = Modifier.weight(1f),
+                    accent = semantic.primaryAccent
+                )
+                DashboardMetricCard(
+                    value = albumCount.toString(),
+                    label = "ALBUMS",
+                    modifier = Modifier.weight(1f),
+                    accent = semantic.secondaryAccent
+                )
+                DashboardMetricCard(
+                    value = artistCount.toString(),
+                    label = "ARTISTS",
+                    modifier = Modifier.weight(1f),
+                    accent = semantic.primaryAccent
+                )
             }
         }
         item {
@@ -177,21 +206,37 @@ internal fun AuralisDashboardExperience(
             }
             items(recentTracks, key = { it.id }) { track ->
                 val art = rememberTrackArtwork(track, artworkManager, library.artworkRevision, 128)
-                Row(
-                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable {
+                Surface(
+                    modifier = Modifier.fillMaxWidth().clickable {
                         val index = library.tracks.indexOfFirst { it.id == track.id }
                         if (index >= 0) onPlayLibraryTracks(library.tracks, index)
-                    }.padding(vertical = 5.dp, horizontal = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    },
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
+                    border = androidx.compose.foundation.BorderStroke(
+                        1.dp,
+                        Brush.linearGradient(
+                            listOf(
+                                semantic.primaryAccent.copy(alpha = 0.24f),
+                                MaterialTheme.colorScheme.outline.copy(alpha = 0.12f),
+                                semantic.secondaryAccent.copy(alpha = 0.18f)
+                            )
+                        )
+                    )
                 ) {
-                    Surface(Modifier.size(54.dp), shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
-                        AlbumArtworkCover(track, art, Modifier.fillMaxSize())
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(Modifier.size(56.dp), shape = RoundedCornerShape(13.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
+                            AlbumArtworkCover(track, art, Modifier.fillMaxSize())
+                        }
+                        Column(Modifier.weight(1f).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(track.title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("${track.artist} · ${track.album}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        Text(formatTrackDurationMs(track.durationMs), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    Column(Modifier.weight(1f).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(track.title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("${track.artist} · ${track.album}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    Text(formatTrackDurationMs(track.durationMs), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             item {
@@ -208,6 +253,41 @@ internal fun AuralisDashboardExperience(
 }
 
 @Composable
+private fun DashboardMetricCard(
+    value: String,
+    label: String,
+    modifier: Modifier,
+    accent: Color
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(17.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.76f),
+        border = androidx.compose.foundation.BorderStroke(1.dp, accent.copy(alpha = 0.22f))
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Text(
+                value,
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                label,
+                style = MaterialTheme.typography.labelSmall,
+                color = accent,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.9.sp,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
 private fun DashboardActionTile(
     title: String,
     subtitle: String,
@@ -215,9 +295,33 @@ private fun DashboardActionTile(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    Surface(modifier = modifier.clickable(onClick = onClick), shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surface, border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.24f))) {
+    Surface(
+        modifier = modifier.clickable(onClick = onClick),
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
+        border = androidx.compose.foundation.BorderStroke(
+            1.dp,
+            Brush.linearGradient(
+                listOf(
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.34f),
+                    MaterialTheme.colorScheme.outline.copy(alpha = 0.14f),
+                    MaterialTheme.colorScheme.secondary.copy(alpha = 0.24f)
+                )
+            )
+        )
+    ) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Box(Modifier.size(40.dp).clip(RoundedCornerShape(13.dp)).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.13f)), contentAlignment = Alignment.Center) {
+            Box(
+                Modifier.size(40.dp).clip(RoundedCornerShape(13.dp)).background(
+                    Brush.linearGradient(
+                        listOf(
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
+                            MaterialTheme.colorScheme.secondary.copy(alpha = 0.12f)
+                        )
+                    )
+                ),
+                contentAlignment = Alignment.Center
+            ) {
                 Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
