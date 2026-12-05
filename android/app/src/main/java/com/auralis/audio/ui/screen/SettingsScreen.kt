@@ -165,7 +165,10 @@ fun SettingsScreen(
                 Text("PERSONALIZE YOUR EXPERIENCE", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.8.sp)
                 Text("Settings", style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
                 Text("Tune the look, sound, library and visual experience of Auralis.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     SettingsHeroChip(label = uiConfig.designSystem.displayName)
                     SettingsHeroChip(label = "$totalPresets presets")
                     SettingsHeroChip(label = "$totalActiveTiles shortcuts")
