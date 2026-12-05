@@ -250,9 +250,26 @@ fun AuralisSectionHeader(
             if (leadingIcon != null) {
                 Box(
                     modifier = Modifier
-                        .size(28.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+                        .size(30.dp)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(
+                            Brush.linearGradient(
+                                colors = listOf(
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.24f),
+                                    MaterialTheme.colorScheme.secondary.copy(alpha = 0.13f)
+                                )
+                            )
+                        )
+                        .border(
+                            width = 1.dp,
+                            brush = Brush.linearGradient(
+                                colors = listOf(
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.58f),
+                                    MaterialTheme.colorScheme.secondary.copy(alpha = 0.30f)
+                                )
+                            ),
+                            shape = RoundedCornerShape(9.dp)
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -844,6 +861,30 @@ fun AuralisStyledSurface(
     }
 
     val frostStrength = (uiConfig.colors.blurIntensityDp / 36f).coerceIn(0f, 1f)
+    val primaryAccent = MaterialTheme.colorScheme.primary
+    val secondaryAccent = MaterialTheme.colorScheme.secondary
+    val modernGlassBorder = Brush.linearGradient(
+        colors = if (highlighted) {
+            listOf(
+                primaryAccent.copy(alpha = 0.92f),
+                secondaryAccent.copy(alpha = 0.58f),
+                Color.White.copy(alpha = 0.20f)
+            )
+        } else {
+            listOf(
+                Color.White.copy(alpha = 0.20f),
+                primaryAccent.copy(alpha = 0.30f),
+                secondaryAccent.copy(alpha = 0.20f)
+            )
+        }
+    )
+    val resolvedBorder = when {
+        borderWidth <= 0.dp -> null
+        borderColorOverride != null -> BorderStroke(borderWidth, borderColorOverride)
+        uiConfig.designSystem == UiDesignSystem.MODERN_GLASS ->
+            BorderStroke(borderWidth, modernGlassBorder)
+        else -> BorderStroke(borderWidth, borderColor)
+    }
 
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -852,14 +893,16 @@ fun AuralisStyledSurface(
         contentColor = MaterialTheme.colorScheme.onSurface,
         tonalElevation = if (uiConfig.designSystem == UiDesignSystem.MINIMAL_FUSION) 0.dp else 1.dp,
         shadowElevation = elevation,
-        border = if (borderWidth > 0.dp) BorderStroke(borderWidth, borderColor) else null
+        border = resolvedBorder
     ) {
         val innerModifier = when (uiConfig.designSystem) {
             UiDesignSystem.MODERN_GLASS -> Modifier
                 .background(
-                    Brush.verticalGradient(
+                    Brush.linearGradient(
                         colors = listOf(
-                            Color.White.copy(alpha = 0.045f + frostStrength * 0.065f),
+                            Color.White.copy(alpha = 0.055f + frostStrength * 0.055f),
+                            primaryAccent.copy(alpha = if (highlighted) 0.075f else 0.035f),
+                            secondaryAccent.copy(alpha = 0.025f),
                             Color.Transparent
                         )
                     )
