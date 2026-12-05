@@ -136,11 +136,27 @@ internal fun AuralisDashboardExperience(
                 Box(Modifier.background(Brush.linearGradient(listOf(semantic.primaryAccent.copy(alpha = 0.18f), semantic.secondaryAccent.copy(alpha = 0.08f), Color.Transparent))).padding(18.dp)) {
                     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                 Text("LISTENING SPACE", style = MaterialTheme.typography.labelSmall, color = semantic.primaryAccent, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
                                 Text(if (activeTrack != null) "Continue listening" else "Ready when you are", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
+                                if (activeTrack != null) {
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = semantic.primaryAccent.copy(alpha = 0.12f),
+                                        border = androidx.compose.foundation.BorderStroke(1.dp, semantic.primaryAccent.copy(alpha = 0.28f))
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Box(Modifier.size(6.dp).clip(CircleShape).background(if (playback.isPlaying) semantic.primaryAccent else MaterialTheme.colorScheme.onSurfaceVariant))
+                                            Text(if (playback.isPlaying) "PLAYING NOW" else "PAUSED", style = MaterialTheme.typography.labelSmall, color = if (playback.isPlaying) semantic.primaryAccent else MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
+                                        }
+                                    }
+                                }
                             }
-                            Box(Modifier.size(38.dp).clip(CircleShape).background(semantic.primaryAccent.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
+                            Box(Modifier.size(42.dp).clip(RoundedCornerShape(15.dp)).background(Brush.linearGradient(listOf(semantic.primaryAccent.copy(alpha = 0.20f), semantic.secondaryAccent.copy(alpha = 0.12f)))), contentAlignment = Alignment.Center) {
                                 Icon(Icons.Outlined.AutoGraph, contentDescription = null, tint = semantic.primaryAccent)
                             }
                         }
@@ -206,20 +222,21 @@ internal fun AuralisDashboardExperience(
             }
             items(recentTracks, key = { it.id }) { track ->
                 val art = rememberTrackArtwork(track, artworkManager, library.artworkRevision, 128)
+                val isCurrentTrack = track.id == activeTrack?.id
                 Surface(
                     modifier = Modifier.fillMaxWidth().clickable {
                         val index = library.tracks.indexOfFirst { it.id == track.id }
                         if (index >= 0) onPlayLibraryTracks(library.tracks, index)
                     },
                     shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
+                    color = if (isCurrentTrack) semantic.primaryAccent.copy(alpha = 0.10f) else MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
                     border = androidx.compose.foundation.BorderStroke(
                         1.dp,
                         Brush.linearGradient(
                             listOf(
-                                semantic.primaryAccent.copy(alpha = 0.24f),
+                                semantic.primaryAccent.copy(alpha = if (isCurrentTrack) 0.58f else 0.24f),
                                 MaterialTheme.colorScheme.outline.copy(alpha = 0.12f),
-                                semantic.secondaryAccent.copy(alpha = 0.18f)
+                                semantic.secondaryAccent.copy(alpha = if (isCurrentTrack) 0.36f else 0.18f)
                             )
                         )
                     )
@@ -232,7 +249,10 @@ internal fun AuralisDashboardExperience(
                             AlbumArtworkCover(track, art, Modifier.fillMaxSize())
                         }
                         Column(Modifier.weight(1f).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(track.title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(track.title, style = MaterialTheme.typography.titleSmall, color = if (isCurrentTrack) semantic.primaryAccent else MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (isCurrentTrack) Text("NOW", style = MaterialTheme.typography.labelSmall, color = semantic.primaryAccent, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.7.sp)
+                            }
                             Text("${track.artist} · ${track.album}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         Text(formatTrackDurationMs(track.durationMs), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
