@@ -172,6 +172,8 @@ fun SettingsScreen(
                     SettingsHeroChip(label = uiConfig.designSystem.displayName)
                     SettingsHeroChip(label = "$totalPresets presets")
                     SettingsHeroChip(label = "$totalActiveTiles shortcuts")
+                    SettingsHeroChip(label = if (uiState.equalizer.enabled) "EQ active" else "EQ bypassed")
+                    SettingsHeroChip(label = if (uiState.effects.effectsMasterEnabled) "Effects active" else "Effects bypassed")
                 }
             }
         }
