@@ -29,11 +29,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.auralis.audio.domain.model.FeatureTileDefinition
+import com.auralis.audio.domain.model.UiDesignSystem
 import com.auralis.audio.ui.components.PowerampMetricBadge
 import com.auralis.audio.ui.design.LocalAuralisUiConfig
 import com.auralis.audio.ui.viewmodel.AuralisUiState
@@ -110,7 +113,25 @@ fun FeatureTileShortcutStrip(
                     .clickable(onClick = onCustomize),
                 shape = RoundedCornerShape(corner),
                 color = MaterialTheme.colorScheme.surface.copy(alpha = surfaceAlpha * 0.85f),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+                border = BorderStroke(
+                    1.dp,
+                    if (uiConfig.designSystem == UiDesignSystem.MODERN_GLASS) {
+                        Brush.linearGradient(
+                            listOf(
+                                Color.White.copy(alpha = 0.16f),
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.30f),
+                                MaterialTheme.colorScheme.secondary.copy(alpha = 0.20f)
+                            )
+                        )
+                    } else {
+                        Brush.linearGradient(
+                            listOf(
+                                MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+                                MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+                            )
+                        )
+                    }
+                )
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -159,11 +180,29 @@ fun FeatureTileShortcutStrip(
                         contentColor = MaterialTheme.colorScheme.onSurface,
                         border = BorderStroke(
                             width = 1.dp,
-                            color = if (runtime.highlighted) {
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
-                            } else {
-                                MaterialTheme.colorScheme.outline.copy(alpha = 0.42f)
-                            }
+                            brush = Brush.linearGradient(
+                                if (uiConfig.designSystem == UiDesignSystem.MODERN_GLASS) {
+                                    if (runtime.highlighted) {
+                                        listOf(
+                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.86f),
+                                            MaterialTheme.colorScheme.secondary.copy(alpha = 0.58f)
+                                        )
+                                    } else {
+                                        listOf(
+                                            Color.White.copy(alpha = 0.16f),
+                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.28f),
+                                            MaterialTheme.colorScheme.secondary.copy(alpha = 0.18f)
+                                        )
+                                    }
+                                } else {
+                                    val fallback = if (runtime.highlighted) {
+                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
+                                    } else {
+                                        MaterialTheme.colorScheme.outline.copy(alpha = 0.42f)
+                                    }
+                                    listOf(fallback, fallback)
+                                }
+                            )
                         )
                     ) {
                         Row(
