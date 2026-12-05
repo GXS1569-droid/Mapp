@@ -56,7 +56,6 @@ import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -79,8 +78,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -106,6 +107,9 @@ import com.auralis.audio.ui.components.PowerampHardwarePanel
 import com.auralis.audio.ui.components.PowerampMetricBadge
 import com.auralis.audio.ui.components.PowerampSegmentedTabs
 import com.auralis.audio.ui.components.VisualizerSurfaceView
+import com.auralis.audio.ui.design.AuralisCornerRadius
+import com.auralis.audio.ui.design.AuralisFilterPill
+import com.auralis.audio.ui.design.AuralisSectionHeader
 import com.auralis.audio.ui.design.LocalAuralisUiConfig
 import com.auralis.audio.ui.features.FeatureTileRegistry
 import com.auralis.audio.ui.features.FeatureTileShortcutStrip
@@ -237,8 +241,8 @@ fun VisualizerScreen(
         val activeEngineMode = vis.visualizationMode
         val oscTelemetry = vis.oscilloscopeTelemetry
 
-        // Poweramp Header + Engine Mode Switcher
-        PowerampHardwarePanel(contentPadding = 12.dp) {
+        // Studio Header + Engine Mode Switcher
+        PowerampHardwarePanel(contentPadding = 12.dp, highlighted = vis.enabled) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -285,17 +289,25 @@ fun VisualizerScreen(
                             VisualizationEngineMode.STEREO_XY_OSCILLOSCOPE ->
                                 "L/R Vectorscope · Corr ${String.format("%+.2f", oscTelemetry.stereoCorrelation)}"
                         },
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                TextButton(onClick = onOpenBrowser) {
+                OutlinedButton(
+                    onClick = onOpenBrowser,
+                    shape = RoundedCornerShape(AuralisCornerRadius.sm),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
+                ) {
                     Icon(Icons.Outlined.GridView, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = "All ${vis.availableVisualizations.size}",
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontFamily = FontFamily.Monospace,
+                            fontFeatureSettings = "tnum"
+                        ),
                         maxLines = 1,
                         softWrap = false,
                         overflow = TextOverflow.Ellipsis
@@ -317,9 +329,13 @@ fun VisualizerScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(MaterialTheme.colorScheme.background)
-                        .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+                        .clip(RoundedCornerShape(AuralisCornerRadius.sm))
+                        .background(MaterialTheme.colorScheme.background.copy(alpha = 0.85f))
+                        .border(
+                            1.dp,
+                            MaterialTheme.colorScheme.outline.copy(alpha = 0.45f),
+                            RoundedCornerShape(AuralisCornerRadius.sm)
+                        )
                         .padding(horizontal = 8.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -346,7 +362,7 @@ fun VisualizerScreen(
                         )
                         Text(
                             text = "${vis.activeMainCategory.displayName} (Cat ${vis.activeVisualizationCategory.code})",
-                            style = MaterialTheme.typography.labelMedium,
+                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                             color = MaterialTheme.colorScheme.primary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -394,20 +410,13 @@ fun VisualizerScreen(
                         state = peersListState,
                         flingBehavior = rememberSnapFlingBehavior(lazyListState = peersListState),
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         items(categoryPeers, key = { it.id }) { peer ->
-                            FilterChip(
+                            AuralisFilterPill(
+                                label = peer.name,
                                 selected = peer.id == vis.activeVisualizationId,
-                                onClick = { onSelectVisualization(peer.id) },
-                                label = {
-                                    Text(
-                                        text = peer.name,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
+                                onClick = { onSelectVisualization(peer.id) }
                             )
                         }
                     }
@@ -463,16 +472,23 @@ fun VisualizerScreen(
         }
 
         // OpenGL ES 3.0 Stage & Live Telemetry
-        PowerampHardwarePanel(contentPadding = 12.dp) {
+        PowerampHardwarePanel(
+            contentPadding = 12.dp,
+            highlighted = uiState.playback.isPlaying && vis.enabled
+        ) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(1.33f)
                     .clip(RoundedCornerShape(stageCorner))
-                    .background(Color(0xFF050608))
+                    .background(Color(0xFF040507))
                     .border(
-                        width = 1.dp,
-                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.55f),
+                        width = if (uiState.playback.isPlaying && vis.enabled) 1.3.dp else 1.dp,
+                        color = if (uiState.playback.isPlaying && vis.enabled) {
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                        } else {
+                            MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
+                        },
                         shape = RoundedCornerShape(stageCorner)
                     )
             ) {
@@ -493,8 +509,9 @@ fun VisualizerScreen(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(8.dp)
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(RoundedCornerShape(AuralisCornerRadius.sm))
                         .background(Color.Black.copy(alpha = 0.65f))
+                        .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(AuralisCornerRadius.sm))
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Fullscreen,
@@ -507,8 +524,12 @@ fun VisualizerScreen(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .fillMaxWidth()
-                        .background(Color.Black.copy(alpha = 0.66f))
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.82f))
+                            )
+                        )
+                        .padding(start = 12.dp, end = 12.dp, top = 16.dp, bottom = 8.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -518,6 +539,7 @@ fun VisualizerScreen(
                             else -> activeEngineMode.displayName
                         },
                         style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
                         color = Color.White,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -537,7 +559,10 @@ fun VisualizerScreen(
                             VisualizationEngineMode.STEREO_XY_OSCILLOSCOPE ->
                                 "${String.format("%.1f", vis.oscilloscopeSettings.xyGain)}x · ${vis.measuredFps} FPS"
                         },
-                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontFamily = FontFamily.Monospace,
+                            fontFeatureSettings = "tnum"
+                        ),
                         color = MaterialTheme.colorScheme.primary,
                         maxLines = 1
                     )
@@ -646,13 +671,11 @@ fun VisualizerScreen(
             }
         } else {
             PowerampHardwarePanel(contentPadding = 12.dp) {
-                Text(
-                    text = "Engine Gain & Render Performance",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
+                AuralisSectionHeader(
+                    title = "Engine Gain & Performance",
+                    badgeText = "${vis.quality.displayName}"
                 )
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(10.dp))
                 SliderControlRow(
                     label = "Brightness",
                     valueText = "${String.format("%.0f", vis.brightness * 100)}%",
@@ -701,7 +724,7 @@ fun VisualizerScreen(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(10.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -714,22 +737,25 @@ fun VisualizerScreen(
                     )
                     Text(
                         text = "Scale ${(vis.adaptiveWorkloadScale * 100f).roundToInt()}%",
-                        style = MaterialTheme.typography.labelMedium,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontFamily = FontFamily.Monospace,
+                            fontFeatureSettings = "tnum"
+                        ),
                         color = MaterialTheme.colorScheme.primary
                     )
                 }
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(8.dp))
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     VisualizationPerformanceMode.entries.forEach { pMode ->
-                        FilterChip(
+                        AuralisFilterPill(
+                            label = pMode.displayName,
                             selected = vis.performanceMode == pMode,
-                            onClick = { onUpdatePerformanceMode(pMode) },
-                            label = { Text(pMode.displayName, maxLines = 1) }
+                            onClick = { onUpdatePerformanceMode(pMode) }
                         )
                     }
                 }
@@ -761,7 +787,7 @@ fun VisualizerScreen(
                                 if (activePl != null) append(" · ${activePl.name}")
                                 if (vis.visualizationQueue.isNotEmpty()) append(" · ${vis.visualizationQueue.size} queued")
                             },
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -773,38 +799,38 @@ fun VisualizerScreen(
                         Text("Manage", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                     }
                 }
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(10.dp))
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     VisualizationAutoSwitchInterval.entries.forEach { interval ->
-                        FilterChip(
+                        AuralisFilterPill(
+                            label = interval.label,
                             selected = vis.autoSwitchConfig.interval == interval,
                             onClick = {
                                 onUpdateAutoSwitchConfig(vis.autoSwitchConfig.copy(interval = interval))
-                            },
-                            label = { Text(interval.label, maxLines = 1, softWrap = false) }
+                            }
                         )
                     }
-                    FilterChip(
+                    AuralisFilterPill(
+                        label = "Shuffle",
                         selected = vis.autoSwitchConfig.shuffle,
+                        leadingIcon = Icons.Outlined.Shuffle,
                         onClick = {
                             onUpdateAutoSwitchConfig(vis.autoSwitchConfig.copy(shuffle = !vis.autoSwitchConfig.shuffle))
-                        },
-                        leadingIcon = { Icon(Icons.Outlined.Shuffle, contentDescription = null, modifier = Modifier.size(15.dp)) },
-                        label = { Text("Shuffle", maxLines = 1, softWrap = false) }
+                        }
                     )
-                    FilterChip(
+                    AuralisFilterPill(
+                        label = "Pause w/ Audio",
                         selected = vis.autoSwitchConfig.pauseWhenAudioPaused,
                         onClick = {
                             onUpdateAutoSwitchConfig(
                                 vis.autoSwitchConfig.copy(pauseWhenAudioPaused = !vis.autoSwitchConfig.pauseWhenAudioPaused)
                             )
-                        },
-                        label = { Text("Pause w/ Audio", maxLines = 1, softWrap = false) }
+                        }
                     )
                 }
             }
@@ -916,8 +942,12 @@ private fun FullScreenVisualizerOverlay(
                         modifier = Modifier
                             .align(Alignment.TopCenter)
                             .fillMaxWidth()
-                            .background(Color(0xFF050608).copy(alpha = 0.72f))
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(Color(0xFF040507).copy(alpha = 0.88f), Color.Transparent)
+                                )
+                            )
+                            .padding(horizontal = 16.dp, vertical = 16.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -929,6 +959,7 @@ private fun FullScreenVisualizerOverlay(
                                     VisualizationEngineMode.STEREO_XY_OSCILLOSCOPE -> "Stereo XY (Lissajous)"
                                 },
                                 style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
                                 color = Color.White,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -946,7 +977,7 @@ private fun FullScreenVisualizerOverlay(
                                     VisualizationEngineMode.STEREO_XY_OSCILLOSCOPE ->
                                         "${vis.measuredFps} FPS · Phase ${String.format("%+.2f", oscTelemetry.stereoCorrelation)} · ${uiState.playback.currentTrack?.title ?: "No Track"}"
                                 },
-                                style = MaterialTheme.typography.bodySmall,
+                                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                                 color = Color(0xFFB3C2D6),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -988,8 +1019,12 @@ private fun FullScreenVisualizerOverlay(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
-                            .background(Color(0xFF050608).copy(alpha = 0.78f))
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(Color.Transparent, Color(0xFF040507).copy(alpha = 0.90f))
+                                )
+                            )
+                            .padding(start = 16.dp, end = 16.dp, top = 22.dp, bottom = 14.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         if (showQuickSettings && showEngineControls) {
@@ -1006,13 +1041,13 @@ private fun FullScreenVisualizerOverlay(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     AuralisColorPalette.entries.forEach { pal ->
-                                        FilterChip(
+                                        AuralisFilterPill(
+                                            label = pal.displayName,
                                             selected = vis.activeConfig.palette == pal,
-                                            onClick = { onUpdateVisualizationConfig(vis.activeConfig.copy(palette = pal)) },
-                                            label = { Text(pal.displayName, maxLines = 1) }
+                                            onClick = { onUpdateVisualizationConfig(vis.activeConfig.copy(palette = pal)) }
                                         )
                                     }
                                 }
@@ -1141,8 +1176,10 @@ private fun FullScreenVisualizerOverlay(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                FilterChip(
+                                AuralisFilterPill(
+                                    label = if (vis.autoSwitchConfig.isEnabled) "Auto ${vis.autoSwitchConfig.interval.label}" else "Auto Off",
                                     selected = vis.autoSwitchConfig.isEnabled,
+                                    leadingIcon = Icons.Outlined.Timer,
                                     onClick = {
                                         val nextInt = if (vis.autoSwitchConfig.isEnabled) {
                                             VisualizationAutoSwitchInterval.OFF
@@ -1150,17 +1187,15 @@ private fun FullScreenVisualizerOverlay(
                                             VisualizationAutoSwitchInterval.SEC_30
                                         }
                                         onUpdateAutoSwitchConfig(vis.autoSwitchConfig.copy(interval = nextInt))
-                                    },
-                                    leadingIcon = { Icon(Icons.Outlined.Timer, contentDescription = null, modifier = Modifier.size(14.dp)) },
-                                    label = { Text(if (vis.autoSwitchConfig.isEnabled) "Auto ${vis.autoSwitchConfig.interval.label}" else "Auto Off") }
+                                    }
                                 )
-                                FilterChip(
+                                AuralisFilterPill(
+                                    label = "Shuffle",
                                     selected = vis.autoSwitchConfig.shuffle,
+                                    leadingIcon = Icons.Outlined.Shuffle,
                                     onClick = {
                                         onUpdateAutoSwitchConfig(vis.autoSwitchConfig.copy(shuffle = !vis.autoSwitchConfig.shuffle))
-                                    },
-                                    leadingIcon = { Icon(Icons.Outlined.Shuffle, contentDescription = null, modifier = Modifier.size(14.dp)) },
-                                    label = { Text("Shuffle") }
+                                    }
                                 )
                             }
                         }
@@ -1312,7 +1347,10 @@ private fun SliderControlRow(
             Text(label, style = MaterialTheme.typography.bodyMedium, color = labelColor)
             Text(
                 text = valueText,
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontFamily = FontFamily.Monospace,
+                    fontFeatureSettings = "tnum"
+                ),
                 color = MaterialTheme.colorScheme.primary
             )
         }
@@ -1431,10 +1469,11 @@ private fun VisualQueueAndPlaylistDialog(
                     }
                 }
 
-                FilterChip(
+                AuralisFilterPill(
+                    label = "All Catalog",
+                    countBadge = "${vis.availableVisualizations.size}",
                     selected = vis.activePlaylistId == null,
-                    onClick = { onSelectPlaylist(null) },
-                    label = { Text("All Catalog (${vis.availableVisualizations.size})") }
+                    onClick = { onSelectPlaylist(null) }
                 )
 
                 vis.playlists.forEach { pl ->

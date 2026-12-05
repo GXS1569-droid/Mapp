@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -35,14 +36,12 @@ import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.Upload
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -56,9 +55,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -85,12 +84,14 @@ import com.auralis.audio.ui.components.PowerampSegmentedTabs
 import com.auralis.audio.ui.components.PowerampVerticalEqSlider
 import com.auralis.audio.ui.components.ResponsiveRotaryKnobRow
 import com.auralis.audio.ui.components.RotaryKnob
+import com.auralis.audio.ui.design.AuralisFilterPill
 import com.auralis.audio.ui.design.AuralisSectionSlotWrapper
 import com.auralis.audio.ui.design.LocalAuralisUiConfig
 import com.auralis.audio.ui.navigation.EqualizerWorkspaceTab
 import com.auralis.audio.ui.viewmodel.AuralisMainViewModel
 import com.auralis.audio.ui.viewmodel.AuralisUiState
 import kotlinx.coroutines.delay
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
@@ -157,6 +158,12 @@ fun EqualizerScreen(
     val activeEffectPreset = uiState.effectPresets.firstOrNull { it.id == fx.activeEffectPresetId }
     val clipboardManager = LocalClipboardManager.current
     val eqPresetsRequester = remember { BringIntoViewRequester() }
+
+    var isDraggingLocalControl by remember { mutableStateOf(false) }
+    val reportDrag: (Boolean) -> Unit = { dragging ->
+        isDraggingLocalControl = dragging
+        onInteractiveDragChanged(dragging)
+    }
 
     LaunchedEffect(focusTarget, activeWorkspaceTab) {
         if (focusTarget == AudioStudioFocusTarget.EQ_PRESETS &&
@@ -285,7 +292,7 @@ fun EqualizerScreen(
     }
 
     val headerCard: @Composable () -> Unit = {
-        PowerampHardwarePanel(contentPadding = 12.dp) {
+        PowerampHardwarePanel(contentPadding = 14.dp) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -334,7 +341,7 @@ fun EqualizerScreen(
                         } else {
                             "Preset: ${activePreset?.name ?: "Custom"} · ±${eq.gainRangeDb.roundToInt()} dB"
                         },
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -403,7 +410,7 @@ fun EqualizerScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(rememberScrollState(), enabled = !isDraggingLocalControl)
             .padding(horizontal = 14.dp, vertical = 10.dp)
     ) {
         when (activeWorkspaceTab) {
@@ -422,7 +429,7 @@ fun EqualizerScreen(
                             UiComponentId.EQ_HEADER_AND_TABS -> headerCard()
 
                             UiComponentId.EQ_CURVE_PREVIEW -> {
-                                PowerampHardwarePanel(contentPadding = 12.dp) {
+                                PowerampHardwarePanel(contentPadding = 14.dp) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -446,7 +453,7 @@ fun EqualizerScreen(
                                         equalizerState = eq,
                                         onSelectParametricBand = onSelectParametricBand,
                                         onMoveParametricBand = { _, _, _ -> },
-                                        onInteractiveDragChanged = onInteractiveDragChanged
+                                        onInteractiveDragChanged = reportDrag
                                     )
                                 }
                             }
@@ -488,138 +495,154 @@ fun EqualizerScreen(
                                             equalizerState = eq,
                                             onSelectParametricBand = onSelectParametricBand,
                                             onMoveParametricBand = { _, _, _ -> },
-                                            onInteractiveDragChanged = onInteractiveDragChanged
+                                            onInteractiveDragChanged = reportDrag
                                         )
                                     }
 
                                     if (preampPlacement == PreampPlacement.TOP) {
                                         Spacer(modifier = Modifier.height(10.dp))
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            PowerampMetricBadge(
-                                                text = "PREAMP",
-                                                highlighted = eq.enabled && kotlin.math.abs(eq.preampDb) > 0.1f,
-                                                accentColor = MaterialTheme.colorScheme.secondary
-                                            )
-                                            Text(
-                                                text = "${formatDbShort(eq.preampDb)} dB",
-                                                style = MaterialTheme.typography.labelMedium,
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.secondary
-                                            )
-                                        }
-                                        Slider(
-                                            value = eq.preampDb.coerceIn(-12f, 12f),
-                                            onValueChange = onChangePreamp,
-                                            valueRange = -12f..12f,
-                                            enabled = eq.enabled
-                                        )
-                                    } else {
-                                        Spacer(modifier = Modifier.height(12.dp))
-                                    }
-
-                                    val renderPreampFader: @Composable () -> Unit = {
-                                        Column(
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            PowerampVerticalEqSlider(
-                                                topLabel = formatDbShort(eq.preampDb),
-                                                bottomLabel = "Preamp",
+                                        ResponsiveRotaryKnobRow(
+                                            dialCount = 3,
+                                            preferredSize = 62.dp,
+                                            narrowWrapThresholdDp = 260.dp
+                                        ) { itemModifier, knobSize ->
+                                            RotaryKnob(
+                                                label = "Preamp",
                                                 value = eq.preampDb,
                                                 valueRange = -12f..12f,
                                                 defaultValue = 0f,
-                                                enabled = eq.enabled,
+                                                size = knobSize,
                                                 accentColor = MaterialTheme.colorScheme.secondary,
+                                                formattedValue = "${formatDb(eq.preampDb)} dB",
                                                 onValueChange = onChangePreamp,
-                                                onInteractiveDragChanged = onInteractiveDragChanged
+                                                onInteractiveDragChanged = reportDrag,
+                                                modifier = itemModifier
                                             )
-                                            PowerampMetricBadge(
-                                                text = "PRE",
-                                                highlighted = eq.enabled && kotlin.math.abs(eq.preampDb) > 0.1f,
-                                                accentColor = MaterialTheme.colorScheme.secondary
+                                            RotaryKnob(
+                                                label = "Bass",
+                                                value = eq.bassDb,
+                                                valueRange = -12f..12f,
+                                                defaultValue = 0f,
+                                                size = knobSize,
+                                                formattedValue = "${formatDb(eq.bassDb)} dB",
+                                                onValueChange = onChangeBass,
+                                                onInteractiveDragChanged = reportDrag,
+                                                modifier = itemModifier
+                                            )
+                                            RotaryKnob(
+                                                label = "Treble",
+                                                value = eq.trebleDb,
+                                                valueRange = -12f..12f,
+                                                defaultValue = 0f,
+                                                size = knobSize,
+                                                formattedValue = "${formatDb(eq.trebleDb)} dB",
+                                                onValueChange = onChangeTreble,
+                                                onInteractiveDragChanged = reportDrag,
+                                                modifier = itemModifier
                                             )
                                         }
                                     }
 
-                                    val renderVerticalDivider: @Composable () -> Unit = {
-                                        Box(
-                                            modifier = Modifier
-                                                .padding(horizontal = 4.dp, vertical = 14.dp)
-                                                .width(1.dp)
-                                                .height(206.dp)
-                                                .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
-                                        )
-                                    }
+                                    Spacer(modifier = Modifier.height(12.dp))
 
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .horizontalScroll(rememberScrollState()),
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalAlignment = Alignment.Top
-                                    ) {
-                                        if (preampPlacement == PreampPlacement.LEFT) {
-                                            renderPreampFader()
-                                            renderVerticalDivider()
+                                    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                                        val hasSidePreamp = preampPlacement == PreampPlacement.LEFT || preampPlacement == PreampPlacement.RIGHT
+                                        val columnCount = (visibleBands.size + if (hasSidePreamp) 1 else 0).coerceAtLeast(1)
+                                        val gapDp = if (columnCount >= 10) 2.dp else 6.dp
+                                        val dividerReserve = if (hasSidePreamp) 9.dp else 0.dp
+                                        val rawWidth = (maxWidth - dividerReserve - gapDp * (columnCount - 1)) / columnCount
+                                        val needsHorizontalScroll = rawWidth < 28.dp
+                                        val columnWidth = if (needsHorizontalScroll) 38.dp else rawWidth.coerceAtMost(48.dp)
+
+                                        val renderPreampFader: @Composable () -> Unit = {
+                                            GraphicFaderColumn(
+                                                widthConstraintModifier = Modifier.width(columnWidth),
+                                                topContent = {
+                                                    PowerampVerticalEqSlider(
+                                                        topLabel = formatDbShort(eq.preampDb),
+                                                        bottomLabel = "Pre",
+                                                        value = eq.preampDb,
+                                                        valueRange = -12f..12f,
+                                                        defaultValue = 0f,
+                                                        enabled = eq.enabled,
+                                                        accentColor = MaterialTheme.colorScheme.secondary,
+                                                        onValueChange = onChangePreamp,
+                                                        onInteractiveDragChanged = reportDrag,
+                                                        columnWidth = columnWidth
+                                                    )
+                                                },
+                                                badgeText = "PRE",
+                                                badgeActive = eq.enabled && abs(eq.preampDb) > 0.1f,
+                                                onToggleBadge = null
+                                            )
                                         }
 
-                                        visibleBands.forEach { band ->
-                                            Column(
-                                                horizontalAlignment = Alignment.CenterHorizontally,
-                                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                                            ) {
-                                                PowerampVerticalEqSlider(
-                                                    topLabel = formatDbShort(band.gainDb),
-                                                    bottomLabel = formatFreqCompact(band.centerFrequencyHz),
-                                                    value = band.gainDb,
-                                                    valueRange = -eq.gainRangeDb..eq.gainRangeDb,
-                                                    defaultValue = 0f,
-                                                    enabled = eq.enabled && band.enabled,
-                                                    onValueChange = { nextGain ->
-                                                        onChangeGraphicBand(band.index, nextGain)
+                                        val renderVerticalDivider: @Composable () -> Unit = {
+                                            Box(
+                                                modifier = Modifier
+                                                    .padding(horizontal = 3.dp, vertical = 14.dp)
+                                                    .width(1.dp)
+                                                    .height(206.dp)
+                                                    .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+                                            )
+                                        }
+
+                                        val rowModifier = if (needsHorizontalScroll) {
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .horizontalScroll(rememberScrollState(), enabled = !isDraggingLocalControl)
+                                        } else {
+                                            Modifier.fillMaxWidth()
+                                        }
+
+                                        Row(
+                                            modifier = rowModifier,
+                                            horizontalArrangement = if (needsHorizontalScroll) {
+                                                Arrangement.spacedBy(6.dp)
+                                            } else {
+                                                Arrangement.spacedBy(gapDp, Alignment.CenterHorizontally)
+                                            },
+                                            verticalAlignment = Alignment.Top
+                                        ) {
+                                            if (preampPlacement == PreampPlacement.LEFT) {
+                                                renderPreampFader()
+                                                renderVerticalDivider()
+                                            }
+
+                                            visibleBands.forEach { band ->
+                                                GraphicFaderColumn(
+                                                    widthConstraintModifier = Modifier.width(columnWidth),
+                                                    topContent = {
+                                                        PowerampVerticalEqSlider(
+                                                            topLabel = formatDbShort(band.gainDb),
+                                                            bottomLabel = formatFreqCompact(band.centerFrequencyHz),
+                                                            value = band.gainDb,
+                                                            valueRange = -eq.gainRangeDb..eq.gainRangeDb,
+                                                            defaultValue = 0f,
+                                                            enabled = eq.enabled && band.enabled,
+                                                            onValueChange = { nextGain ->
+                                                                onChangeGraphicBand(band.index, nextGain)
+                                                            },
+                                                            onInteractiveDragChanged = reportDrag,
+                                                            columnWidth = columnWidth
+                                                        )
                                                     },
-                                                    onInteractiveDragChanged = onInteractiveDragChanged
+                                                    badgeText = if (band.enabled) "ON" else "OFF",
+                                                    badgeActive = band.enabled,
+                                                    onToggleBadge = { onToggleGraphicBand(band.index, !band.enabled) }
                                                 )
-                                                Surface(
-                                                    modifier = Modifier
-                                                        .clip(RoundedCornerShape(6.dp))
-                                                        .clickable { onToggleGraphicBand(band.index, !band.enabled) },
-                                                    shape = RoundedCornerShape(6.dp),
-                                                    color = if (band.enabled) {
-                                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
-                                                    } else {
-                                                        MaterialTheme.colorScheme.surfaceVariant
-                                                    },
-                                                    contentColor = MaterialTheme.colorScheme.onSurface,
-                                                    border = BorderStroke(
-                                                        1.dp,
-                                                        if (band.enabled) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
-                                                        else MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
-                                                    )
-                                                ) {
-                                                    Text(
-                                                        text = if (band.enabled) "ON" else "OFF",
-                                                        style = MaterialTheme.typography.labelMedium,
-                                                        color = if (band.enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                                                    )
-                                                }
+                                            }
+
+                                            if (preampPlacement == PreampPlacement.RIGHT) {
+                                                renderVerticalDivider()
+                                                renderPreampFader()
                                             }
                                         }
-
-                                        if (preampPlacement == PreampPlacement.RIGHT) {
-                                            renderVerticalDivider()
-                                            renderPreampFader()
-                                        }
                                     }
 
-                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Spacer(modifier = Modifier.height(8.dp))
                                     Text(
-                                        text = "Double-tap any vertical fader to zero",
+                                        text = "Touch & drag any vertical slider · Double-tap fader to zero",
                                         style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -735,7 +758,7 @@ fun EqualizerScreen(
                             UiComponentId.PEQ_HEADER_AND_TABS -> headerCard()
 
                             UiComponentId.PEQ_FREQUENCY_GRAPH -> {
-                                PowerampHardwarePanel(contentPadding = 12.dp) {
+                                PowerampHardwarePanel(contentPadding = 14.dp) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -754,7 +777,7 @@ fun EqualizerScreen(
                                         )
                                         Text(
                                             text = "±${eq.gainRangeDb.roundToInt()} dB · Drag nodes",
-                                            style = MaterialTheme.typography.labelMedium,
+                                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1,
                                             softWrap = false
@@ -767,7 +790,7 @@ fun EqualizerScreen(
                                         onMoveParametricBand = { bandId, freq, gain ->
                                             onUpdateParametricBand(bandId, null, freq, gain, null, null, null)
                                         },
-                                        onInteractiveDragChanged = onInteractiveDragChanged
+                                        onInteractiveDragChanged = reportDrag
                                     )
                                     Spacer(modifier = Modifier.height(8.dp))
                                     Row(
@@ -807,7 +830,7 @@ fun EqualizerScreen(
                                     ) {
                                         Text(
                                             text = "Bands (${eq.parametricBands.size}/${EqualizerState.MAX_PARAMETRIC_BANDS})",
-                                            style = MaterialTheme.typography.titleSmall,
+                                            style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
                                             fontWeight = FontWeight.Bold,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
@@ -839,17 +862,17 @@ fun EqualizerScreen(
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .horizontalScroll(rememberScrollState()),
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            .horizontalScroll(rememberScrollState(), enabled = !isDraggingLocalControl),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
                                         eq.parametricBands.forEachIndexed { index, band ->
-                                            val tint = ParametricBandColorPalette.colorForIndex(index)
                                             val isSelected = band.id == selectedBand?.id
+                                            val tint = ParametricBandColorPalette.colorForIndex(index)
                                             Surface(
                                                 modifier = Modifier
-                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .clip(RoundedCornerShape(10.dp))
                                                     .clickable { onSelectParametricBand(band.id) },
-                                                shape = RoundedCornerShape(8.dp),
+                                                shape = RoundedCornerShape(10.dp),
                                                 color = if (isSelected) tint.copy(alpha = 0.18f) else MaterialTheme.colorScheme.background,
                                                 contentColor = MaterialTheme.colorScheme.onSurface,
                                                 border = BorderStroke(
@@ -858,7 +881,7 @@ fun EqualizerScreen(
                                                 )
                                             ) {
                                                 Row(
-                                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
                                                     verticalAlignment = Alignment.CenterVertically,
                                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                                 ) {
@@ -876,7 +899,10 @@ fun EqualizerScreen(
                                                     )
                                                     Text(
                                                         text = formatFreqCompact(band.frequencyHz),
-                                                        style = MaterialTheme.typography.labelMedium,
+                                                        style = MaterialTheme.typography.labelMedium.copy(
+                                                            fontFamily = FontFamily.Monospace,
+                                                            fontFeatureSettings = "tnum"
+                                                        ),
                                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                                     )
                                                 }
@@ -889,7 +915,7 @@ fun EqualizerScreen(
                             UiComponentId.PEQ_BAND_KNOBS -> {
                                 if (selectedBand != null) {
                                     PowerampHardwarePanel(
-                                        contentPadding = 12.dp,
+                                        contentPadding = 14.dp,
                                         borderColor = selectedColor.copy(alpha = 0.55f)
                                     ) {
                                         Row(
@@ -912,7 +938,10 @@ fun EqualizerScreen(
                                                 )
                                                 Text(
                                                     text = "${formatFrequency(selectedBand.frequencyHz)} · ${formatDb(selectedBand.gainDb)} dB · Q ${String.format("%.2f", selectedBand.qFactor)}",
-                                                    style = MaterialTheme.typography.bodySmall,
+                                                    style = MaterialTheme.typography.bodySmall.copy(
+                                                        fontFamily = FontFamily.Monospace,
+                                                        fontFeatureSettings = "tnum"
+                                                    ),
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis
@@ -950,7 +979,7 @@ fun EqualizerScreen(
                                                 onValueChange = { freq ->
                                                     onUpdateParametricBand(selectedBand.id, null, freq, null, null, null, null)
                                                 },
-                                                onInteractiveDragChanged = onInteractiveDragChanged,
+                                                onInteractiveDragChanged = reportDrag,
                                                 modifier = itemModifier
                                             )
                                             RotaryKnob(
@@ -964,7 +993,7 @@ fun EqualizerScreen(
                                                 onValueChange = { gain ->
                                                     onUpdateParametricBand(selectedBand.id, null, null, gain, null, null, null)
                                                 },
-                                                onInteractiveDragChanged = onInteractiveDragChanged,
+                                                onInteractiveDragChanged = reportDrag,
                                                 modifier = itemModifier
                                             )
                                             RotaryKnob(
@@ -978,7 +1007,7 @@ fun EqualizerScreen(
                                                 onValueChange = { q ->
                                                     onUpdateParametricBand(selectedBand.id, null, null, null, q, null, null)
                                                 },
-                                                onInteractiveDragChanged = onInteractiveDragChanged,
+                                                onInteractiveDragChanged = reportDrag,
                                                 modifier = itemModifier
                                             )
                                         }
@@ -990,18 +1019,18 @@ fun EqualizerScreen(
                                 if (selectedBand != null) {
                                     PowerampHardwarePanel(contentPadding = 12.dp) {
                                         Text("Filter Shape", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                                        Spacer(modifier = Modifier.height(6.dp))
+                                        Spacer(modifier = Modifier.height(8.dp))
                                         FlowRow(
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
                                             ParametricFilterType.entries.forEach { type ->
-                                                FilterChip(
+                                                AuralisFilterPill(
+                                                    label = type.label,
                                                     selected = selectedBand.filterType == type,
                                                     onClick = {
                                                         onUpdateParametricBand(selectedBand.id, null, null, null, null, type, null)
-                                                    },
-                                                    label = { Text(type.label, maxLines = 1, softWrap = false) }
+                                                    }
                                                 )
                                             }
                                         }
@@ -1137,7 +1166,7 @@ fun EqualizerScreen(
                                             size = knobSize,
                                             formattedValue = "${formatDb(eq.bassDb)} dB",
                                             onValueChange = onChangeBass,
-                                            onInteractiveDragChanged = onInteractiveDragChanged,
+                                            onInteractiveDragChanged = reportDrag,
                                             modifier = itemModifier
                                         )
                                         RotaryKnob(
@@ -1148,7 +1177,7 @@ fun EqualizerScreen(
                                             size = knobSize,
                                             formattedValue = "${formatDb(eq.trebleDb)} dB",
                                             onValueChange = onChangeTreble,
-                                            onInteractiveDragChanged = onInteractiveDragChanged,
+                                            onInteractiveDragChanged = reportDrag,
                                             modifier = itemModifier
                                         )
                                         if (mode != ControlMode.BASIC) {
@@ -1161,7 +1190,7 @@ fun EqualizerScreen(
                                                 accentColor = MaterialTheme.colorScheme.secondary,
                                                 formattedValue = "${formatDb(eq.preampDb)} dB",
                                                 onValueChange = onChangePreamp,
-                                                onInteractiveDragChanged = onInteractiveDragChanged,
+                                                onInteractiveDragChanged = reportDrag,
                                                 modifier = itemModifier
                                             )
                                         }
@@ -1225,43 +1254,34 @@ fun EqualizerScreen(
                                                 }
                                             )
                                         }
-                                        if (mode == ControlMode.BASIC) {
-                                            Slider(
+                                        Spacer(modifier = Modifier.height(6.dp))
+                                        ResponsiveRotaryKnobRow(
+                                            dialCount = if (mode == ControlMode.EXPERT) 2 else 1,
+                                            preferredSize = 68.dp
+                                        ) { itemModifier, knobSize ->
+                                            RotaryKnob(
+                                                label = "Bass Depth",
                                                 value = fx.bassBoostStrength,
-                                                onValueChange = { v -> onUpdateEffects { it.copy(bassBoostStrength = v) } },
                                                 valueRange = 0f..1f,
-                                                enabled = fx.bassBoostEnabled
+                                                defaultValue = 0f,
+                                                size = knobSize,
+                                                formattedValue = "${(fx.bassBoostStrength * 100).roundToInt()}%",
+                                                onValueChange = { v -> onUpdateEffects { it.copy(bassBoostStrength = v) } },
+                                                onInteractiveDragChanged = reportDrag,
+                                                modifier = itemModifier
                                             )
-                                        } else {
-                                            Spacer(modifier = Modifier.height(6.dp))
-                                            ResponsiveRotaryKnobRow(
-                                                dialCount = if (mode == ControlMode.EXPERT) 2 else 1,
-                                                preferredSize = 68.dp
-                                            ) { itemModifier, knobSize ->
+                                            if (mode == ControlMode.EXPERT) {
                                                 RotaryKnob(
-                                                    label = "Bass Depth",
-                                                    value = fx.bassBoostStrength,
-                                                    valueRange = 0f..1f,
-                                                    defaultValue = 0f,
+                                                    label = "Corner Freq",
+                                                    value = fx.bassCenterFreqHz,
+                                                    valueRange = 40f..160f,
+                                                    defaultValue = 85f,
                                                     size = knobSize,
-                                                    formattedValue = "${(fx.bassBoostStrength * 100).roundToInt()}%",
-                                                    onValueChange = { v -> onUpdateEffects { it.copy(bassBoostStrength = v) } },
-                                                    onInteractiveDragChanged = onInteractiveDragChanged,
+                                                    formattedValue = "${fx.bassCenterFreqHz.roundToInt()} Hz",
+                                                    onValueChange = { v -> onUpdateEffects { it.copy(bassCenterFreqHz = v.roundToInt().toFloat()) } },
+                                                    onInteractiveDragChanged = reportDrag,
                                                     modifier = itemModifier
                                                 )
-                                                if (mode == ControlMode.EXPERT) {
-                                                    RotaryKnob(
-                                                        label = "Corner Freq",
-                                                        value = fx.bassCenterFreqHz,
-                                                        valueRange = 40f..160f,
-                                                        defaultValue = 85f,
-                                                        size = knobSize,
-                                                        formattedValue = "${fx.bassCenterFreqHz.roundToInt()} Hz",
-                                                        onValueChange = { v -> onUpdateEffects { it.copy(bassCenterFreqHz = v.roundToInt().toFloat()) } },
-                                                        onInteractiveDragChanged = onInteractiveDragChanged,
-                                                        modifier = itemModifier
-                                                    )
-                                                }
                                             }
                                         }
 
@@ -1287,44 +1307,35 @@ fun EqualizerScreen(
                                                 }
                                             )
                                         }
-                                        if (mode == ControlMode.BASIC) {
-                                            Slider(
+                                        Spacer(modifier = Modifier.height(6.dp))
+                                        ResponsiveRotaryKnobRow(
+                                            dialCount = if (mode == ControlMode.EXPERT) 2 else 1,
+                                            preferredSize = 68.dp
+                                        ) { itemModifier, knobSize ->
+                                            RotaryKnob(
+                                                label = "Air Depth",
                                                 value = fx.trebleBoostStrength,
-                                                onValueChange = { v -> onUpdateEffects { it.copy(trebleBoostStrength = v) } },
                                                 valueRange = 0f..1f,
-                                                enabled = fx.trebleBoostEnabled
+                                                defaultValue = 0f,
+                                                size = knobSize,
+                                                formattedValue = "${(fx.trebleBoostStrength * 100).roundToInt()}%",
+                                                onValueChange = { v -> onUpdateEffects { it.copy(trebleBoostStrength = v) } },
+                                                onInteractiveDragChanged = reportDrag,
+                                                modifier = itemModifier
                                             )
-                                        } else {
-                                            Spacer(modifier = Modifier.height(6.dp))
-                                            ResponsiveRotaryKnobRow(
-                                                dialCount = if (mode == ControlMode.EXPERT) 2 else 1,
-                                                preferredSize = 68.dp
-                                            ) { itemModifier, knobSize ->
+                                            if (mode == ControlMode.EXPERT) {
                                                 RotaryKnob(
-                                                    label = "Air Depth",
-                                                    value = fx.trebleBoostStrength,
-                                                    valueRange = 0f..1f,
-                                                    defaultValue = 0f,
+                                                    label = "Corner Freq",
+                                                    value = fx.trebleCenterFreqHz,
+                                                    valueRange = 4000f..16000f,
+                                                    defaultValue = 9500f,
                                                     size = knobSize,
-                                                    formattedValue = "${(fx.trebleBoostStrength * 100).roundToInt()}%",
-                                                    onValueChange = { v -> onUpdateEffects { it.copy(trebleBoostStrength = v) } },
-                                                    onInteractiveDragChanged = onInteractiveDragChanged,
+                                                    logarithmic = true,
+                                                    formattedValue = "${String.format("%.1f", fx.trebleCenterFreqHz / 1000f)} kHz",
+                                                    onValueChange = { v -> onUpdateEffects { it.copy(trebleCenterFreqHz = v.roundToInt().toFloat()) } },
+                                                    onInteractiveDragChanged = reportDrag,
                                                     modifier = itemModifier
                                                 )
-                                                if (mode == ControlMode.EXPERT) {
-                                                    RotaryKnob(
-                                                        label = "Corner Freq",
-                                                        value = fx.trebleCenterFreqHz,
-                                                        valueRange = 4000f..16000f,
-                                                        defaultValue = 9500f,
-                                                        size = knobSize,
-                                                        logarithmic = true,
-                                                        formattedValue = "${String.format("%.1f", fx.trebleCenterFreqHz / 1000f)} kHz",
-                                                        onValueChange = { v -> onUpdateEffects { it.copy(trebleCenterFreqHz = v.roundToInt().toFloat()) } },
-                                                        onInteractiveDragChanged = onInteractiveDragChanged,
-                                                        modifier = itemModifier
-                                                    )
-                                                }
                                             }
                                         }
                                     }
@@ -1338,7 +1349,10 @@ fun EqualizerScreen(
                                                 text = "Format: ${diag.sampleRateHz} Hz · ${diag.channelCount}ch · ${diag.encodingLabel}\n" +
                                                     "Active Biquads: L=${diag.activeLeftFilterCount} / R=${diag.activeRightFilterCount} · " +
                                                     "Preamp ${formatDb(diag.eqPreampDb)} dB · ReplayGain ${formatDb(diag.replayGainDb)} dB",
-                                                style = MaterialTheme.typography.bodySmall,
+                                                style = MaterialTheme.typography.bodySmall.copy(
+                                                    fontFamily = FontFamily.Monospace,
+                                                    fontFeatureSettings = "tnum"
+                                                ),
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
@@ -1368,9 +1382,62 @@ fun EqualizerScreen(
                     onClearTransferStatus = onClearTransferStatus,
                     onDeleteEffectPreset = onDeleteEffectPreset,
                     headerContent = headerCard,
-                    onInteractiveDragChanged = onInteractiveDragChanged
+                    onInteractiveDragChanged = reportDrag
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun GraphicFaderColumn(
+    widthConstraintModifier: Modifier,
+    topContent: @Composable () -> Unit,
+    badgeText: String,
+    badgeActive: Boolean,
+    onToggleBadge: (() -> Unit)?
+) {
+    Column(
+        modifier = widthConstraintModifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        topContent()
+        Surface(
+            modifier = Modifier
+                .clip(RoundedCornerShape(6.dp))
+                .then(
+                    if (onToggleBadge != null) {
+                        Modifier.clickable(onClick = onToggleBadge)
+                    } else {
+                        Modifier
+                    }
+                ),
+            shape = RoundedCornerShape(6.dp),
+            color = if (badgeActive) {
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+            } else {
+                MaterialTheme.colorScheme.surfaceVariant
+            },
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            border = BorderStroke(
+                1.dp,
+                if (badgeActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+            )
+        ) {
+            Text(
+                text = badgeText,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = FontFamily.Monospace,
+                    fontFeatureSettings = "tnum"
+                ),
+                fontWeight = FontWeight.Bold,
+                color = if (badgeActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+            )
         }
     }
 }
@@ -1391,7 +1458,7 @@ private fun EqualizerPresetManagerPanel(
     onRequestRename: (AudioPreset) -> Unit,
     onRequestDelete: (AudioPreset) -> Unit
 ) {
-    PowerampHardwarePanel(contentPadding = 12.dp) {
+    PowerampHardwarePanel(contentPadding = 14.dp) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1399,7 +1466,7 @@ private fun EqualizerPresetManagerPanel(
         ) {
             Text(
                 text = "EQ Preset Bank (${uiState.presets.size})",
-                style = MaterialTheme.typography.titleSmall,
+                style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -1464,7 +1531,7 @@ private fun EqualizerPresetManagerPanel(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(vertical = 3.dp),
-                shape = RoundedCornerShape(8.dp),
+                shape = RoundedCornerShape(10.dp),
                 color = if (isActive) {
                     MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
                 } else {
@@ -1480,7 +1547,7 @@ private fun EqualizerPresetManagerPanel(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -1556,10 +1623,10 @@ private fun formatFreqCompact(hz: Float): String =
     when {
         hz >= 1000f -> {
             val khz = hz / 1000f
-            if (khz >= 10f || kotlin.math.abs(khz - khz.roundToInt()) < 0.05f) "${khz.roundToInt()}k"
+            if (khz >= 10f || abs(khz - khz.roundToInt()) < 0.05f) "${khz.roundToInt()}k"
             else "${((khz * 10f).roundToInt() / 10f)}k"
         }
-        hz < 100f && kotlin.math.abs(hz - hz.roundToInt()) > 0.1f -> String.format("%.0f", hz)
+        hz < 100f && abs(hz - hz.roundToInt()) > 0.1f -> String.format("%.0f", hz)
         else -> "${hz.roundToInt()}"
     }
 
@@ -1571,7 +1638,7 @@ private fun formatDb(db: Float): String {
 private fun formatDbShort(db: Float): String {
     val rounded = (db * 10f).roundToInt() / 10f
     return when {
-        kotlin.math.abs(rounded) < 0.05f -> "0.0"
+        abs(rounded) < 0.05f -> "0.0"
         rounded > 0f -> "+$rounded"
         else -> "$rounded"
     }

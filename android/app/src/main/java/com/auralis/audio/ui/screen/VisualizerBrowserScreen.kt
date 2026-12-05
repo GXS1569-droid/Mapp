@@ -43,7 +43,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -69,6 +68,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -79,7 +79,10 @@ import com.auralis.audio.domain.model.VisualizationDescriptor
 import com.auralis.audio.domain.model.VisualizationMainCategory
 import com.auralis.audio.domain.model.VisualizationPlaylist
 import com.auralis.audio.domain.model.VisualizationThumbnailMotif
+import com.auralis.audio.ui.design.AuralisCornerRadius
 import com.auralis.audio.ui.design.AuralisEmptyStateCard
+import com.auralis.audio.ui.design.AuralisFilterPill
+import com.auralis.audio.ui.design.AuralisSectionHeader
 import com.auralis.audio.ui.design.LocalAuralisUiConfig
 import com.auralis.audio.ui.viewmodel.AuralisUiState
 import com.auralis.audio.visualization.engine.VisualizationRegistry
@@ -206,6 +209,7 @@ fun VisualizerBrowserScreen(
                             }
                         },
                         singleLine = true,
+                        shape = RoundedCornerShape(AuralisCornerRadius.md),
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp, vertical = 8.dp)
@@ -218,54 +222,59 @@ fun VisualizerBrowserScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         item(key = "filter_all") {
-                            FilterChip(
+                            AuralisFilterPill(
+                                label = "All",
+                                countBadge = "${allVisuals.size}",
                                 selected = filterScope == BrowserFilterScope.ALL,
                                 onClick = {
                                     filterScope = BrowserFilterScope.ALL
                                     selectedMainCategory = null
-                                },
-                                label = { Text("All (${allVisuals.size})") }
+                                }
                             )
                         }
                         item(key = "filter_favorites") {
-                            FilterChip(
+                            AuralisFilterPill(
+                                label = "Favorites",
+                                countBadge = "${favorites.size}",
                                 selected = filterScope == BrowserFilterScope.FAVORITES,
                                 onClick = {
                                     filterScope = BrowserFilterScope.FAVORITES
                                     selectedMainCategory = null
-                                },
-                                label = { Text("Favorites (${favorites.size})") }
+                                }
                             )
                         }
                         item(key = "filter_recent") {
-                            FilterChip(
+                            AuralisFilterPill(
+                                label = "Recent",
+                                countBadge = "${recentIds.size}",
                                 selected = filterScope == BrowserFilterScope.RECENT,
                                 onClick = {
                                     filterScope = BrowserFilterScope.RECENT
                                     selectedMainCategory = null
-                                },
-                                label = { Text("Recent (${recentIds.size})") }
+                                }
                             )
                         }
                         item(key = "filter_playlists") {
-                            FilterChip(
+                            AuralisFilterPill(
+                                label = "Playlists",
+                                countBadge = "${vis.playlists.size}",
                                 selected = filterScope == BrowserFilterScope.PLAYLISTS,
                                 onClick = {
                                     filterScope = BrowserFilterScope.PLAYLISTS
                                     selectedMainCategory = null
-                                },
-                                label = { Text("Playlists (${vis.playlists.size})") }
+                                }
                             )
                         }
                         items(orderedMainCategories, key = { it.name }) { category ->
                             val count = mainCategoryCounts[category] ?: 0
-                            FilterChip(
+                            AuralisFilterPill(
+                                label = category.shortName,
+                                countBadge = "$count",
                                 selected = filterScope == BrowserFilterScope.CATEGORY && selectedMainCategory == category,
                                 onClick = {
                                     filterScope = BrowserFilterScope.CATEGORY
                                     selectedMainCategory = category
-                                },
-                                label = { Text("${category.shortName} ($count)") }
+                                }
                             )
                         }
                     }
@@ -278,7 +287,7 @@ fun VisualizerBrowserScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -290,13 +299,17 @@ fun VisualizerBrowserScreen(
                         BrowserFilterScope.CATEGORY -> "${selectedMainCategory?.displayName ?: "Category"} (${filteredVisuals.size})"
                         BrowserFilterScope.PLAYLISTS -> ""
                     },
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(end = 8.dp)
                 )
 
                 Box {
                     OutlinedButton(
                         onClick = { showSortMenu = true },
+                        shape = RoundedCornerShape(AuralisCornerRadius.sm),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                     ) {
                         Icon(Icons.AutoMirrored.Outlined.Sort, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -350,26 +363,24 @@ fun VisualizerBrowserScreen(
             } else {
                 if (showPresets && presetsFirst && searchQuery.isBlank() && filterScope == BrowserFilterScope.ALL && uiState.visualPresets.isNotEmpty()) {
                     item(span = { GridItemSpan(maxLineSpan) }, key = "featured_presets_header") {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(
-                                text = "Curated Visual Presets",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onBackground
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            AuralisSectionHeader(
+                                title = "Curated Visual Presets",
+                                badgeText = "${uiState.visualPresets.size}"
                             )
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 items(uiState.visualPresets, key = { "browser_preset_${it.id}" }) { preset ->
                                     val palette = preset.config.palette
                                     Surface(
                                         modifier = Modifier
-                                            .width(168.dp)
+                                            .width(172.dp)
                                             .clip(RoundedCornerShape(cardRadius))
                                             .clickable { onApplyPreset(preset) },
                                         shape = RoundedCornerShape(cardRadius),
                                         color = MaterialTheme.colorScheme.surface.copy(alpha = uiConfig.colors.surfaceAlpha),
                                         contentColor = MaterialTheme.colorScheme.onSurface,
                                         border = BorderStroke(
-                                            cardBorderWidth,
+                                            if (vis.activePresetId == preset.id) cardBorderWidth + 0.6.dp else cardBorderWidth,
                                             if (vis.activePresetId == preset.id) {
                                                 MaterialTheme.colorScheme.primary
                                             } else {
@@ -384,7 +395,7 @@ fun VisualizerBrowserScreen(
                                         ) {
                                             Box(
                                                 modifier = Modifier
-                                                    .size(22.dp)
+                                                    .size(24.dp)
                                                     .clip(RoundedCornerShape(6.dp))
                                                     .background(
                                                         Brush.linearGradient(
@@ -414,11 +425,9 @@ fun VisualizerBrowserScreen(
                                 }
                             }
                             Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "All Visualizations (${filteredVisuals.size})",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onBackground
+                            AuralisSectionHeader(
+                                title = "All Visualizations",
+                                badgeText = "${filteredVisuals.size}"
                             )
                         }
                     }
@@ -693,12 +702,22 @@ private fun VisualizationGridCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(92.dp)
+                    .height(96.dp)
                     .background(Color(descriptor.defaultConfig.effectiveBackgroundArgb()))
             ) {
                 VisualizationCardThumbnail(
                     descriptor = descriptor,
                     modifier = Modifier.fillMaxSize()
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(Color.Black.copy(alpha = 0.56f), Color.Transparent)
+                            )
+                        )
                 )
 
                 Surface(
@@ -715,7 +734,10 @@ private fun VisualizationGridCard(
                 ) {
                     Text(
                         text = if (isSelected) "${descriptor.category.code} · ACTIVE" else "CAT ${descriptor.category.code}",
-                        style = MaterialTheme.typography.labelMedium,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = FontFamily.Monospace,
+                            fontFeatureSettings = "tnum"
+                        ),
                         fontWeight = FontWeight.SemiBold,
                         color = if (isSelected) MaterialTheme.colorScheme.primary else Color.White,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -734,7 +756,7 @@ private fun VisualizationGridCard(
                         Icon(
                             imageVector = Icons.Outlined.Info,
                             contentDescription = "Details & Queue",
-                            tint = Color.White.copy(alpha = 0.88f),
+                            tint = Color.White.copy(alpha = 0.90f),
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -745,7 +767,7 @@ private fun VisualizationGridCard(
                         Icon(
                             imageVector = if (isFavorite) Icons.Filled.Star else Icons.Outlined.StarOutline,
                             contentDescription = if (isFavorite) "Remove favorite" else "Favorite",
-                            tint = if (isFavorite) Color(0xFFFFD166) else Color.White.copy(alpha = 0.85f),
+                            tint = if (isFavorite) Color(0xFFFFD166) else Color.White.copy(alpha = 0.88f),
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -778,7 +800,7 @@ private fun VisualizationGridCard(
                     } else {
                         "${descriptor.primaryCategory.shortName} · ${descriptor.supportedParameters.size} controls"
                     },
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                     color = MaterialTheme.colorScheme.primary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis

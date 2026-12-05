@@ -3,34 +3,31 @@ package com.auralis.audio.ui.components
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.VolumeOff
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,17 +38,23 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -63,13 +66,14 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
 enum class VolumeKnobVariant {
     /**
      * Compact 48dp touch-target rotary dial designed for [MiniPlayerBar].
-     * Drag vertically or around the arc to adjust gain; tap to toggle mute.
+     * Rotate clockwise/counterclockwise around center to adjust gain; tap to toggle mute.
      */
     COMPACT,
 
@@ -82,8 +86,7 @@ enum class VolumeKnobVariant {
 
 /**
  * Custom Canvas rotary volume knob that drives Auralis's single Media3 output volume path
- * (`0f..1f` + remembered mute state) without introducing any secondary DSP or modifying
- * system stream volume.
+ * (`0f..1f` + remembered mute state) via genuine circular angular tracking around center.
  */
 @Composable
 fun RotaryVolumeKnob(
@@ -93,7 +96,7 @@ fun RotaryVolumeKnob(
     onToggleMute: () -> Unit,
     modifier: Modifier = Modifier,
     variant: VolumeKnobVariant = VolumeKnobVariant.EXPANDED,
-    knobSize: Dp = if (variant == VolumeKnobVariant.COMPACT) 48.dp else 88.dp,
+    knobSize: Dp = if (variant == VolumeKnobVariant.COMPACT) 48.dp else 94.dp,
     onInteractiveDragChanged: (Boolean) -> Unit = {}
 ) {
     val uiConfig = LocalAuralisUiConfig.current
@@ -130,19 +133,19 @@ fun RotaryVolumeKnob(
 
     val trackColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.42f)
     val dialSurfaceColor = when (knobStyle) {
-        UiKnobStyle.GLASS -> MaterialTheme.colorScheme.surface.copy(alpha = 0.72f)
+        UiKnobStyle.GLASS -> MaterialTheme.colorScheme.surface.copy(alpha = 0.78f)
         UiKnobStyle.MINIMAL -> MaterialTheme.colorScheme.background
         UiKnobStyle.LIQUID -> MaterialTheme.colorScheme.surfaceContainerHigh
         else -> MaterialTheme.colorScheme.surfaceVariant
     }
     val pointerColor = when {
         isMuted -> MaterialTheme.colorScheme.error.copy(alpha = 0.85f)
-        knobStyle == UiKnobStyle.NEON_GLOW -> semanticColors.primaryAccent
+        knobStyle == UiKnobStyle.NEON_GLOW || isDragging -> semanticColors.primaryAccent
         else -> MaterialTheme.colorScheme.onSurface
     }
 
     val stateLabel = if (isMuted) "Muted ($volumePct% saved)" else "$volumePct%"
-    val dragSensitivityPx = if (variant == VolumeKnobVariant.COMPACT) 150f else 210f
+    val sweepRad = 270.0 * PI / 180.0
 
     val dialCanvas: @Composable (Modifier) -> Unit = { canvasMod ->
         Box(
@@ -151,6 +154,7 @@ fun RotaryVolumeKnob(
                 .semantics(mergeDescendants = true) {
                     contentDescription = "Output volume control"
                     stateDescription = stateLabel
+                    progressBarRangeInfo = ProgressBarRangeInfo(clampedVolume, 0f..1f)
                     setProgress { target ->
                         val next = target.coerceIn(0f, 1f)
                         latestOnVolumeChange(next)
@@ -172,60 +176,96 @@ fun RotaryVolumeKnob(
                     )
                 }
                 .pointerInput(variant) {
-                    var startAngleRad = 0.0
-                    var dragStartVal = 0f
-                    var usedRadial = false
-                    detectDragGestures(
-                        onDragStart = { startOffset ->
-                            isDragging = true
-                            latestOnDragChanged(true)
-                            dragStartVal = latestVolume
-                            val cx = size.width / 2f
-                            val cy = size.height / 2f
-                            val dist = kotlin.math.hypot(startOffset.x - cx, startOffset.y - cy)
-                            val minDimensionPx = minOf(size.width, size.height).toFloat()
-                            usedRadial = variant == VolumeKnobVariant.EXPANDED && dist > minDimensionPx * 0.24f
-                            startAngleRad = atan2((startOffset.y - cy).toDouble(), (startOffset.x - cx).toDouble())
-                            lastHapticBucket = (dragStartVal * 10f).roundToInt()
-                        },
-                        onDragEnd = {
-                            isDragging = false
-                            latestOnDragChanged(false)
-                        },
-                        onDragCancel = {
-                            isDragging = false
-                            latestOnDragChanged(false)
-                        },
-                        onDrag = { change, dragAmount ->
-                            change.consume()
-                            val nextValue = if (usedRadial) {
-                                val cx = size.width / 2f
-                                val cy = size.height / 2f
-                                val dx = change.position.x - cx
-                                val dy = change.position.y - cy
-                                val deg = ((atan2(dy.toDouble(), dx.toDouble()) * 180.0 / PI) + 360.0) % 360.0
-                                // Map 135 deg -> 0.0, sweeping 270 deg clockwise through top (270 deg) to 45 deg -> 1.0
-                                val rel = ((deg - 135.0) + 360.0) % 360.0
-                                when {
-                                    rel <= 270.0 -> (rel / 270.0).toFloat()
-                                    rel <= 315.0 -> 1.0f
-                                    else -> 0.0f
-                                }
-                            } else {
-                                val delta = (-dragAmount.y + dragAmount.x * 0.35f) / dragSensitivityPx
-                                (latestVolume + delta).coerceIn(0f, 1f)
-                            }
-                            val bucket = (nextValue * 10f).roundToInt()
-                            if (bucket != lastHapticBucket && (bucket == 0 || bucket == 5 || bucket == 10)) {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            }
-                            lastHapticBucket = bucket
-                            if (latestMuted && nextValue > 0.01f) {
-                                latestOnToggleMute()
-                            }
-                            latestOnVolumeChange(nextValue)
+                    val dragStartThresholdPx = (viewConfiguration.touchSlop * 0.45f).coerceAtLeast(3.dp.toPx())
+                    val minDimPx = minOf(size.width, size.height).toFloat().coerceAtLeast(1f)
+                    val deadZonePx = minOf(7.dp.toPx(), minDimPx * 0.14f)
+                    val centerX = size.width / 2f
+                    val centerY = size.height / 2f
+
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val pointerId = down.id
+                        val downPos = down.position
+                        var hasStartedDrag = false
+                        var workingFraction = latestVolume
+                        var unmutedDuringGesture = !latestMuted
+                        var hasAngleAnchor = false
+                        var prevAngleRad = 0.0
+
+                        val downDx = downPos.x - centerX
+                        val downDy = downPos.y - centerY
+                        if (hypot(downDx, downDy) >= deadZonePx) {
+                            prevAngleRad = atan2(downDy.toDouble(), downDx.toDouble())
+                            hasAngleAnchor = true
                         }
-                    )
+                        lastHapticBucket = (workingFraction * 10f).roundToInt()
+
+                        isDragging = true
+                        latestOnDragChanged(true)
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Main)
+                                val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                                if (!change.pressed || change.changedToUpIgnoreConsumed()) {
+                                    break
+                                }
+
+                                val pos = change.position
+                                if (!hasStartedDrag) {
+                                    if (hypot(pos.x - downPos.x, pos.y - downPos.y) < dragStartThresholdPx) {
+                                        continue
+                                    }
+                                    hasStartedDrag = true
+                                }
+
+                                change.consume()
+
+                                val dx = pos.x - centerX
+                                val dy = pos.y - centerY
+                                val distFromCenter = hypot(dx, dy)
+                                if (distFromCenter < deadZonePx) {
+                                    hasAngleAnchor = false
+                                    continue
+                                }
+
+                                val currentAngleRad = atan2(dy.toDouble(), dx.toDouble())
+                                if (!hasAngleAnchor) {
+                                    prevAngleRad = currentAngleRad
+                                    hasAngleAnchor = true
+                                    continue
+                                }
+
+                                var deltaRad = currentAngleRad - prevAngleRad
+                                while (deltaRad > PI) deltaRad -= 2.0 * PI
+                                while (deltaRad < -PI) deltaRad += 2.0 * PI
+                                prevAngleRad = currentAngleRad
+
+                                // Guard against instantaneous flips across dead center
+                                if (abs(deltaRad) > PI * 0.65) {
+                                    continue
+                                }
+
+                                val deltaFraction = (deltaRad / sweepRad).toFloat()
+                                val nextValue = (workingFraction + deltaFraction).coerceIn(0f, 1f)
+                                workingFraction = nextValue
+
+                                val bucket = (nextValue * 10f).roundToInt()
+                                if (bucket != lastHapticBucket && (bucket == 0 || bucket == 5 || bucket == 10)) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                                lastHapticBucket = bucket
+
+                                if (!unmutedDuringGesture && nextValue > 0.01f) {
+                                    unmutedDuringGesture = true
+                                    latestOnToggleMute()
+                                }
+                                latestOnVolumeChange(nextValue)
+                            }
+                        } finally {
+                            isDragging = false
+                            latestOnDragChanged(false)
+                        }
+                    }
                 },
             contentAlignment = Alignment.Center
         ) {
@@ -235,9 +275,9 @@ fun RotaryVolumeKnob(
                     isCompact -> 3.dp.toPx()
                     knobStyle == UiKnobStyle.MINIMAL -> 2.4.dp.toPx()
                     knobStyle == UiKnobStyle.LIQUID -> 5.5.dp.toPx()
-                    else -> 4.2.dp.toPx()
+                    else -> 4.4.dp.toPx()
                 }
-                val outerPad = if (isCompact) 5.dp.toPx() else 6.dp.toPx()
+                val outerPad = if (isCompact) 4.5.dp.toPx() else 6.dp.toPx()
                 val arcSpan = size.minDimension - (outerPad + strokePx) * 2f
                 val arcOffset = outerPad + strokePx / 2f
                 val arcSize = Size(
@@ -251,13 +291,19 @@ fun RotaryVolumeKnob(
 
                 if (!isCompact && knobStyle != UiKnobStyle.MINIMAL) {
                     val outerR = size.minDimension / 2f
-                    val tickInnerR = outerR - 3.5.dp.toPx()
-                    for (t in 0..10) {
-                        val deg = startAngle + totalSweep * (t / 10f)
+                    val tickInnerR = outerR - 4.dp.toPx()
+                    for (t in 0..12) {
+                        val frac = t / 12f
+                        val deg = startAngle + totalSweep * frac
                         val rad = deg * PI / 180.0
-                        val isMajor = t == 0 || t == 5 || t == 10
+                        val isMajor = t == 0 || t == 6 || t == 12
+                        val tickColor = if (frac <= displayedFraction + 0.01f && !isMuted) {
+                            activeArcColor.copy(alpha = if (isMajor) 0.92f else 0.55f)
+                        } else {
+                            trackColor.copy(alpha = if (isMajor) 0.9f else 0.4f)
+                        }
                         drawLine(
-                            color = if (isMajor) trackColor.copy(alpha = 0.9f) else trackColor.copy(alpha = 0.45f),
+                            color = tickColor,
                             start = Offset(
                                 center.x + (tickInnerR * cos(rad)).toFloat(),
                                 center.y + (tickInnerR * sin(rad)).toFloat()
@@ -266,7 +312,7 @@ fun RotaryVolumeKnob(
                                 center.x + (outerR * cos(rad)).toFloat(),
                                 center.y + (outerR * sin(rad)).toFloat()
                             ),
-                            strokeWidth = if (isMajor) 1.5.dp.toPx() else 1.dp.toPx(),
+                            strokeWidth = if (isMajor) 1.7.dp.toPx() else 1.dp.toPx(),
                             cap = StrokeCap.Round
                         )
                     }
@@ -288,13 +334,13 @@ fun RotaryVolumeKnob(
                 if (activeSweep > 0.5f) {
                     if (knobStyle == UiKnobStyle.NEON_GLOW || isDragging) {
                         drawArc(
-                            color = activeArcColor.copy(alpha = 0.28f),
+                            color = activeArcColor.copy(alpha = if (isDragging) 0.34f else 0.24f),
                             startAngle = startAngle,
                             sweepAngle = activeSweep,
                             useCenter = false,
                             topLeft = topLeft,
                             size = arcSize,
-                            style = Stroke(width = strokePx * 2.1f, cap = StrokeCap.Round)
+                            style = Stroke(width = strokePx * 2.2f, cap = StrokeCap.Round)
                         )
                     }
                     drawArc(
@@ -309,29 +355,43 @@ fun RotaryVolumeKnob(
                 }
 
                 // Inner anodized dial body
-                val innerRadius = (arcSpan / 2f) - strokePx * if (isCompact) 1.35f else 1.55f
+                val innerRadius = (arcSpan / 2f) - strokePx * if (isCompact) 1.3f else 1.55f
                 if (innerRadius > 4f) {
+                    if (isDragging) {
+                        drawCircle(
+                            color = activeArcColor.copy(alpha = 0.14f),
+                            radius = innerRadius + 3.5.dp.toPx(),
+                            center = center
+                        )
+                    }
                     drawCircle(
-                        color = dialSurfaceColor,
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                dialSurfaceColor.copy(alpha = 0.96f),
+                                MaterialTheme.colorScheme.background.copy(alpha = 0.88f)
+                            ),
+                            center = Offset(center.x - innerRadius * 0.22f, center.y - innerRadius * 0.22f),
+                            radius = innerRadius * 1.45f
+                        ),
                         radius = innerRadius,
                         center = center
                     )
                     drawCircle(
                         color = when {
-                            isDragging -> activeArcColor.copy(alpha = 0.85f)
-                            knobStyle == UiKnobStyle.GLASS -> Color.White.copy(alpha = 0.22f)
-                            knobStyle == UiKnobStyle.NEON_GLOW -> activeArcColor.copy(alpha = 0.45f)
-                            else -> trackColor.copy(alpha = 0.7f)
+                            isDragging -> activeArcColor.copy(alpha = 0.92f)
+                            knobStyle == UiKnobStyle.GLASS -> Color.White.copy(alpha = 0.24f)
+                            knobStyle == UiKnobStyle.NEON_GLOW -> activeArcColor.copy(alpha = 0.52f)
+                            else -> trackColor.copy(alpha = 0.72f)
                         },
                         radius = innerRadius,
                         center = center,
-                        style = Stroke(width = if (isDragging) 1.5.dp.toPx() else 1.dp.toPx())
+                        style = Stroke(width = if (isDragging) 1.6.dp.toPx() else 1.dp.toPx())
                     )
 
                     // Pointer needle
                     val angleRad = (startAngle + totalSweep * displayedFraction.coerceIn(0f, 1f)) * PI / 180.0
-                    val startRatio = if (isCompact) 0.42f else 0.56f
-                    val endRatio = if (isCompact) 0.86f else 0.88f
+                    val startRatio = if (isCompact) 0.44f else 0.56f
+                    val endRatio = if (isCompact) 0.88f else 0.88f
                     drawLine(
                         color = pointerColor,
                         start = Offset(
@@ -342,7 +402,7 @@ fun RotaryVolumeKnob(
                             center.x + (innerRadius * endRatio * cos(angleRad)).toFloat(),
                             center.y + (innerRadius * endRatio * sin(angleRad)).toFloat()
                         ),
-                        strokeWidth = if (isCompact) 2.dp.toPx() else 2.5.dp.toPx(),
+                        strokeWidth = if (isCompact) 2.1.dp.toPx() else 2.6.dp.toPx(),
                         cap = StrokeCap.Round
                     )
                 }
@@ -362,7 +422,10 @@ fun RotaryVolumeKnob(
             } else {
                 Text(
                     text = if (isMuted) "MUTE" else "$volumePct%",
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontFamily = FontFamily.Monospace,
+                        fontFeatureSettings = "tnum"
+                    ),
                     fontWeight = FontWeight.Bold,
                     color = if (isMuted) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
                     textAlign = TextAlign.Center,
@@ -378,47 +441,57 @@ fun RotaryVolumeKnob(
         Row(
             modifier = modifier,
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             dialCanvas(Modifier)
             Column(
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
                     text = "OUTPUT VOLUME",
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = semanticColors.mutedLabel
                 )
                 Text(
-                    text = if (isMuted) "Muted · Saved $volumePct%" else "$volumePct% Gain",
-                    style = MaterialTheme.typography.titleSmall,
+                    text = if (isMuted) "Muted · Saved $volumePct%" else "$volumePct% Output",
+                    style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
                     fontWeight = FontWeight.SemiBold,
                     color = if (isMuted) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
                 )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Surface(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
+                            .heightIn(min = 36.dp)
+                            .clip(RoundedCornerShape(10.dp))
                             .clickable(role = Role.Button) {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                 onToggleMute()
                             },
-                        shape = RoundedCornerShape(8.dp),
+                        shape = RoundedCornerShape(10.dp),
                         color = if (isMuted) {
                             MaterialTheme.colorScheme.error.copy(alpha = 0.16f)
                         } else {
-                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f)
+                            semanticColors.primaryAccent.copy(alpha = 0.12f)
                         },
-                        contentColor = if (isMuted) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+                        contentColor = if (isMuted) MaterialTheme.colorScheme.error else semanticColors.primaryAccent,
+                        border = BorderStroke(
+                            1.dp,
+                            if (isMuted) {
+                                MaterialTheme.colorScheme.error.copy(alpha = 0.45f)
+                            } else {
+                                semanticColors.primaryAccent.copy(alpha = 0.35f)
+                            }
+                        )
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Icon(
                                 imageVector = if (isMuted) Icons.AutoMirrored.Outlined.VolumeOff else Icons.AutoMirrored.Outlined.VolumeUp,
@@ -433,9 +506,9 @@ fun RotaryVolumeKnob(
                         }
                     }
                     Text(
-                        text = "Drag dial · 2x tap mute",
+                        text = "Rotate dial",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = semanticColors.mutedLabel
                     )
                 }
             }

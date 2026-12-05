@@ -1,7 +1,9 @@
 package com.auralis.audio.ui.screen
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,6 +12,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -20,7 +23,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.RestartAlt
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -28,6 +30,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -35,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.auralis.audio.domain.model.ControlMode
@@ -45,7 +49,12 @@ import com.auralis.audio.domain.model.OscilloscopeSettings
 import com.auralis.audio.domain.model.OscilloscopeTelemetry
 import com.auralis.audio.domain.model.OscilloscopeTriggerSlope
 import com.auralis.audio.domain.model.OscilloscopeTriggerSource
+import com.auralis.audio.domain.model.UiDesignSystem
 import com.auralis.audio.domain.model.VisualizationEngineMode
+import com.auralis.audio.ui.design.AuralisFilterPill
+import com.auralis.audio.ui.design.AuralisTouchTarget
+import com.auralis.audio.ui.design.LocalAuralisSemanticColors
+import com.auralis.audio.ui.design.LocalAuralisUiConfig
 import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -173,7 +182,10 @@ fun ClassicOscilloscopeControlsCard(
             Text("Timebase", style = MaterialTheme.typography.bodyMedium)
             Text(
                 text = "${formatMs(settings.timebaseMsPerDiv)} / div",
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontFamily = FontFamily.Monospace,
+                    fontFeatureSettings = "tnum"
+                ),
                 color = MaterialTheme.colorScheme.primary
             )
         }
@@ -181,14 +193,14 @@ fun ClassicOscilloscopeControlsCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             OscilloscopeSettings.PRESET_TIMEBASES_MS.forEach { tb ->
                 val selected = kotlin.math.abs(settings.timebaseMsPerDiv - tb) < 0.05f
-                FilterChip(
+                AuralisFilterPill(
+                    label = formatMs(tb),
                     selected = selected,
-                    onClick = { onUpdateSettings(settings.copy(timebaseMsPerDiv = tb)) },
-                    label = { Text(formatMs(tb)) }
+                    onClick = { onUpdateSettings(settings.copy(timebaseMsPerDiv = tb)) }
                 )
             }
         }
@@ -214,13 +226,13 @@ fun ClassicOscilloscopeControlsCard(
         Text("Channel Trace", style = MaterialTheme.typography.labelLarge)
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             OscilloscopeChannelDisplay.entries.forEach { ch ->
-                FilterChip(
+                AuralisFilterPill(
+                    label = ch.displayName,
                     selected = settings.channelDisplay == ch,
-                    onClick = { onUpdateSettings(settings.copy(channelDisplay = ch)) },
-                    label = { Text(ch.displayName) }
+                    onClick = { onUpdateSettings(settings.copy(channelDisplay = ch)) }
                 )
             }
         }
@@ -237,13 +249,16 @@ fun ClassicOscilloscopeControlsCard(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     text = String.format("%+.2f", settings.triggerLevel),
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontFamily = FontFamily.Monospace,
+                        fontFeatureSettings = "tnum"
+                    ),
                     color = MaterialTheme.colorScheme.primary
                 )
-                FilterChip(
+                AuralisFilterPill(
+                    label = "Zero",
                     selected = kotlin.math.abs(settings.triggerLevel) < 0.01f,
-                    onClick = { onUpdateSettings(settings.copy(triggerLevel = 0f)) },
-                    label = { Text("Zero") }
+                    onClick = { onUpdateSettings(settings.copy(triggerLevel = 0f)) }
                 )
             }
         }
@@ -259,12 +274,12 @@ fun ClassicOscilloscopeControlsCard(
         ) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Trigger Slope", style = MaterialTheme.typography.labelLarge)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OscilloscopeTriggerSlope.entries.forEach { slope ->
-                        FilterChip(
+                        AuralisFilterPill(
+                            label = slope.displayName,
                             selected = settings.triggerSlope == slope,
-                            onClick = { onUpdateSettings(settings.copy(triggerSlope = slope)) },
-                            label = { Text(slope.displayName) }
+                            onClick = { onUpdateSettings(settings.copy(triggerSlope = slope)) }
                         )
                     }
                 }
@@ -275,13 +290,13 @@ fun ClassicOscilloscopeControlsCard(
             Text("Trigger Source", style = MaterialTheme.typography.labelLarge)
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 OscilloscopeTriggerSource.entries.forEach { src ->
-                    FilterChip(
+                    AuralisFilterPill(
+                        label = src.displayName,
                         selected = settings.triggerSource == src,
-                        onClick = { onUpdateSettings(settings.copy(triggerSource = src)) },
-                        label = { Text(src.displayName) }
+                        onClick = { onUpdateSettings(settings.copy(triggerSource = src)) }
                     )
                 }
             }
@@ -325,19 +340,22 @@ fun StereoXyOscilloscopeControlsCard(
             Text("Phase Rotation", style = MaterialTheme.typography.bodyMedium)
             Text(
                 text = "${settings.xyRotationDeg.roundToInt()}°",
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontFamily = FontFamily.Monospace,
+                    fontFeatureSettings = "tnum"
+                ),
                 color = MaterialTheme.colorScheme.primary
             )
         }
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             listOf(0f to "0° (L/R)", -45f to "-45° M/S", 45f to "+45°", 90f to "90°").forEach { (deg, label) ->
-                FilterChip(
+                AuralisFilterPill(
+                    label = label,
                     selected = kotlin.math.abs(settings.xyRotationDeg - deg) < 1f,
-                    onClick = { onUpdateSettings(settings.copy(xyRotationDeg = deg)) },
-                    label = { Text(label) }
+                    onClick = { onUpdateSettings(settings.copy(xyRotationDeg = deg)) }
                 )
             }
         }
@@ -383,28 +401,60 @@ fun OscilloscopeAppearanceCard(
         Text("Phosphor & Graticule Display", style = MaterialTheme.typography.titleMedium)
 
         Text("Trace Color Preset", style = MaterialTheme.typography.labelLarge)
+        val uiConfig = LocalAuralisUiConfig.current
+        val semanticColors = LocalAuralisSemanticColors.current
+        val pillRadius = when (uiConfig.designSystem) {
+            UiDesignSystem.MINIMAL_FUSION -> 4.dp
+            UiDesignSystem.LIQUID_UI -> 22.dp
+            else -> (uiConfig.componentStyle.cornerRadiusDp * 0.65f).coerceIn(8f, 18f).dp
+        }
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             OscilloscopeColorPreset.entries.forEach { preset ->
                 val swatchColor = Color(
                     if (preset == OscilloscopeColorPreset.CUSTOM) settings.customColorArgb else preset.primaryArgb
                 )
-                FilterChip(
-                    selected = settings.colorPreset == preset,
-                    onClick = { onUpdateSettings(settings.copy(colorPreset = preset)) },
-                    leadingIcon = {
+                val selected = settings.colorPreset == preset
+                Surface(
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = AuralisTouchTarget.compactChip)
+                        .clip(RoundedCornerShape(pillRadius))
+                        .clickable { onUpdateSettings(settings.copy(colorPreset = preset)) },
+                    shape = RoundedCornerShape(pillRadius),
+                    color = if (selected) {
+                        semanticColors.selectedState.copy(alpha = 0.18f)
+                    } else {
+                        MaterialTheme.colorScheme.surface.copy(alpha = uiConfig.colors.surfaceAlpha)
+                    },
+                    border = BorderStroke(
+                        width = if (selected) 1.2.dp else uiConfig.componentStyle.borderWidthDp.coerceIn(0.6f, 1.2f).dp,
+                        color = if (selected) semanticColors.selectedState.copy(alpha = 0.75f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.42f)
+                    )
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         Box(
                             modifier = Modifier
-                                .size(12.dp)
+                                .size(11.dp)
                                 .clip(CircleShape)
                                 .background(swatchColor)
                                 .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), CircleShape)
                         )
-                    },
-                    label = { Text(preset.displayName) }
-                )
+                        Text(
+                            text = preset.displayName,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (selected) semanticColors.selectedState else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
             }
         }
 
@@ -492,13 +542,13 @@ fun OscilloscopeAppearanceCard(
             Text("Screen Theme", style = MaterialTheme.typography.labelLarge)
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 OscilloscopeBackgroundTheme.entries.forEach { bg ->
-                    FilterChip(
+                    AuralisFilterPill(
+                        label = bg.displayName,
                         selected = settings.backgroundTheme == bg,
-                        onClick = { onUpdateSettings(settings.copy(backgroundTheme = bg)) },
-                        label = { Text(bg.displayName) }
+                        onClick = { onUpdateSettings(settings.copy(backgroundTheme = bg)) }
                     )
                 }
             }
@@ -588,7 +638,10 @@ private fun TelemetryReadoutBox(
         )
         Text(
             text = value,
-            style = MaterialTheme.typography.labelLarge,
+            style = MaterialTheme.typography.labelLarge.copy(
+                fontFamily = FontFamily.Monospace,
+                fontFeatureSettings = "tnum"
+            ),
             fontWeight = FontWeight.SemiBold,
             color = if (accentHighlight) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
             maxLines = 1
@@ -612,7 +665,10 @@ private fun OscSliderRow(
             Text(label, style = MaterialTheme.typography.bodyMedium)
             Text(
                 text = valueText,
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontFamily = FontFamily.Monospace,
+                    fontFeatureSettings = "tnum"
+                ),
                 color = MaterialTheme.colorScheme.primary
             )
         }
@@ -638,7 +694,10 @@ private fun RgbChannelSlider(
     ) {
         Text(
             text = "$channel: $value",
-            style = MaterialTheme.typography.labelSmall,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontFamily = FontFamily.Monospace,
+                fontFeatureSettings = "tnum"
+            ),
             modifier = Modifier.width(64.dp)
         )
         Slider(

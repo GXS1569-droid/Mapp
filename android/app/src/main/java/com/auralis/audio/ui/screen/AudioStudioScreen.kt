@@ -35,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -55,6 +56,8 @@ import com.auralis.audio.ui.components.PowerampHardwarePanel
 import com.auralis.audio.ui.components.PowerampMetricBadge
 import com.auralis.audio.ui.design.AuralisCornerRadius
 import com.auralis.audio.ui.design.AuralisSpacing
+import com.auralis.audio.ui.design.AuralisStyledSurface
+import com.auralis.audio.ui.design.LocalAuralisSemanticColors
 import com.auralis.audio.ui.features.FeatureTileRegistry
 import com.auralis.audio.ui.features.FeatureTileShortcutStrip
 import com.auralis.audio.ui.navigation.EqualizerWorkspaceTab
@@ -189,6 +192,7 @@ fun AudioStudioScreen(
 
     val eq = uiState.equalizer
     val fx = uiState.effects
+    val semanticColors = LocalAuralisSemanticColors.current
     val activeEffectPreset = uiState.effectPresets.firstOrNull { it.id == fx.activeEffectPresetId }
     val studioShortcutTiles = remember(uiState.featureCustomization) {
         FeatureTileRegistry.activeDefinitionsFor(
@@ -199,21 +203,13 @@ fun AudioStudioScreen(
 
     Column(modifier = modifier.fillMaxSize()) {
         // Unified Audio Studio top page switcher & status indicator
-        Surface(
+        AuralisStyledSurface(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = AuralisSpacing.md, vertical = AuralisSpacing.xs),
-            shape = RoundedCornerShape(AuralisCornerRadius.lg),
-            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+            contentPadding = 12.dp
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -250,11 +246,14 @@ fun AudioStudioScreen(
                 ) {
                     Text(
                         text = if (pagerState.currentPage == 0) {
-                            "Swipe right for Effects · −0.15 dBFS guard"
+                            "Page 1/2 · Swipe for Effects · −0.15 dBFS safety guard"
                         } else {
-                            "Swipe left for Equalizer · 64-bit DSP"
+                            "Page 2/2 · Swipe for Equalizer · 64-bit DSP chain"
                         },
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = FontFamily.Monospace,
+                            fontFeatureSettings = "tnum"
+                        ),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -266,11 +265,11 @@ fun AudioStudioScreen(
                         repeat(2) { index ->
                             Box(
                                 modifier = Modifier
-                                    .size(width = if (pagerState.currentPage == index) 18.dp else 6.dp, height = 6.dp)
+                                    .size(width = if (pagerState.currentPage == index) 20.dp else 6.dp, height = 6.dp)
                                     .clip(CircleShape)
                                     .background(
                                         if (pagerState.currentPage == index) {
-                                            MaterialTheme.colorScheme.primary
+                                            semanticColors.primaryAccent
                                         } else {
                                             MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
                                         }
@@ -356,7 +355,7 @@ fun AudioStudioScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .verticalScroll(rememberScrollState())
+                            .verticalScroll(rememberScrollState(), enabled = !isDraggingControl)
                             .padding(horizontal = 14.dp, vertical = 10.dp)
                     ) {
                         EffectsRackContent(
@@ -445,6 +444,7 @@ private fun AudioStudioPageTab(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val semanticColors = LocalAuralisSemanticColors.current
     Surface(
         modifier = modifier
             .minimumInteractiveComponentSize()
@@ -452,14 +452,14 @@ private fun AudioStudioPageTab(
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(AuralisCornerRadius.md),
         color = if (selected) {
-            MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+            semanticColors.primaryAccent.copy(alpha = 0.16f)
         } else {
             MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
         },
         border = BorderStroke(
             width = if (selected) 1.4.dp else 1.dp,
             color = if (selected) {
-                MaterialTheme.colorScheme.primary.copy(alpha = 0.72f)
+                semanticColors.primaryAccent.copy(alpha = 0.72f)
             } else {
                 MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
             }
@@ -476,7 +476,7 @@ private fun AudioStudioPageTab(
                 text = title,
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
-                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                color = if (selected) semanticColors.primaryAccent else MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis

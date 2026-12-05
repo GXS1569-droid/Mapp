@@ -24,14 +24,12 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -46,6 +44,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -62,8 +61,10 @@ import com.auralis.audio.domain.model.ParametricFilterType
 import com.auralis.audio.domain.model.ReverbPreset
 import com.auralis.audio.domain.model.UiComponentId
 import com.auralis.audio.ui.components.PowerampHardwarePanel
+import com.auralis.audio.ui.components.PowerampMetricBadge
 import com.auralis.audio.ui.components.ResponsiveRotaryKnobRow
 import com.auralis.audio.ui.components.RotaryKnob
+import com.auralis.audio.ui.design.AuralisFilterPill
 import com.auralis.audio.ui.design.AuralisSectionSlotWrapper
 import com.auralis.audio.ui.design.LocalAuralisUiConfig
 import com.auralis.audio.ui.navigation.EqualizerWorkspaceTab
@@ -73,7 +74,7 @@ import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 /**
- * Effects destination delegates to the unified Poweramp Equalizer & Effects Workspace on the Effects tab.
+ * Effects destination delegates to the unified Equalizer & Effects Workspace on the Effects tab.
  */
 @Composable
 fun EffectsScreen(
@@ -244,27 +245,37 @@ fun EffectsRackContent(
 
                     UiComponentId.FX_GAIN_STAGE -> {
                         if (mode != ControlMode.BASIC) {
-                            PowerampHardwarePanel(contentPadding = 12.dp) {
+                            PowerampHardwarePanel(contentPadding = 14.dp) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(
-                                        text = "Gain Stage",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
+                                    Row(
                                         modifier = Modifier
                                             .weight(1f)
-                                            .padding(end = 8.dp)
-                                    )
+                                            .padding(end = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text(
+                                            text = "Gain Stage",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        PowerampMetricBadge(
+                                            text = "${formatSignedDb(fx.preampDb)} / ${formatSignedDb(fx.outputGainDb)}",
+                                            highlighted = fx.preampDb != 0f || fx.outputGainDb != 0f
+                                        )
+                                    }
                                     TextButton(onClick = { onUpdateEffects { it.copy(preampDb = 0f, outputGainDb = 0f) } }) {
                                         Text("Reset", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                                     }
                                 }
-                                ResponsiveRotaryKnobRow(dialCount = 2, preferredSize = 68.dp) { itemModifier, knobSize ->
+                                Spacer(modifier = Modifier.height(6.dp))
+                                ResponsiveRotaryKnobRow(dialCount = 2, preferredSize = 72.dp) { itemModifier, knobSize ->
                                     RotaryKnob(
                                         label = "Preamp",
                                         value = fx.preampDb,
@@ -294,569 +305,590 @@ fun EffectsRackContent(
 
                     UiComponentId.FX_STEREO_MATRIX -> {
                         Box(modifier = Modifier.bringIntoViewRequester(stereoRequester)) {
-                            PowerampHardwarePanel(contentPadding = 12.dp) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                            PowerampHardwarePanel(
+                                contentPadding = 14.dp,
+                                highlighted = fx.stereoWidenerEnabled || fx.crossfeedEnabled || fx.monoSum
                             ) {
-                                Text(
-                                    text = "Stereo Field & Matrix",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .padding(end = 8.dp)
-                                )
-                                TextButton(
-                                    onClick = {
-                                        onUpdateEffects {
-                                            it.copy(
-                                                stereoWidenerEnabled = false,
-                                                stereoWidth = 1.0f,
-                                                stereoBalance = 0f,
-                                                leftChannelGainDb = 0f,
-                                                rightChannelGainDb = 0f,
-                                                swapChannels = false,
-                                                invertLeftPhase = false,
-                                                invertRightPhase = false,
-                                                monoSum = false,
-                                                crossfeedEnabled = false,
-                                                crossfeedAmount = 0.35f
-                                            )
-                                        }
-                                    }
-                                ) { Text("Reset", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
-                            }
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "Stereo Widening (${String.format("%.2f", fx.stereoWidth)}x)",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .padding(end = 8.dp)
-                                )
-                                Switch(
-                                    checked = fx.stereoWidenerEnabled,
-                                    onCheckedChange = { enabled -> onUpdateEffects { it.copy(stereoWidenerEnabled = enabled) } }
-                                )
-                            }
-
-                            if (mode == ControlMode.BASIC) {
-                                Slider(
-                                    value = fx.stereoWidth,
-                                    onValueChange = { v -> onUpdateEffects { it.copy(stereoWidth = v) } },
-                                    valueRange = 0f..2f,
-                                    enabled = fx.stereoWidenerEnabled
-                                )
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text("Stereo Balance", style = MaterialTheme.typography.bodyMedium)
-                                    Text(formatBalance(fx.stereoBalance), style = MaterialTheme.typography.labelMedium)
-                                }
-                                Slider(
-                                    value = fx.stereoBalance,
-                                    onValueChange = { v -> onUpdateEffects { it.copy(stereoBalance = v) } },
-                                    valueRange = -1f..1f
-                                )
-                            } else {
-                                Spacer(modifier = Modifier.height(6.dp))
-                                ResponsiveRotaryKnobRow(dialCount = 3, preferredSize = 68.dp) { itemModifier, knobSize ->
-                                    RotaryKnob(
-                                        label = "Width",
-                                        value = fx.stereoWidth,
-                                        valueRange = 0f..2f,
-                                        defaultValue = 1.0f,
-                                        size = knobSize,
-                                        formattedValue = "${String.format("%.2f", fx.stereoWidth)}x",
-                                        onValueChange = { v -> onUpdateEffects { it.copy(stereoWidth = v) } },
-                                        onInteractiveDragChanged = onInteractiveDragChanged,
-                                        modifier = itemModifier
-                                    )
-                                    RotaryKnob(
-                                        label = "Balance",
-                                        value = fx.stereoBalance,
-                                        valueRange = -1f..1f,
-                                        defaultValue = 0f,
-                                        size = knobSize,
-                                        formattedValue = formatBalance(fx.stereoBalance),
-                                        onValueChange = { v -> onUpdateEffects { it.copy(stereoBalance = v) } },
-                                        onInteractiveDragChanged = onInteractiveDragChanged,
-                                        modifier = itemModifier
-                                    )
-                                    RotaryKnob(
-                                        label = "Crossfeed",
-                                        value = fx.crossfeedAmount,
-                                        valueRange = 0f..1f,
-                                        defaultValue = 0.35f,
-                                        size = knobSize,
-                                        formattedValue = if (fx.crossfeedEnabled) "${(fx.crossfeedAmount * 100).roundToInt()}%" else "Off",
-                                        onValueChange = { v -> onUpdateEffects { it.copy(crossfeedAmount = v) } },
-                                        onInteractiveDragChanged = onInteractiveDragChanged,
-                                        modifier = itemModifier
-                                    )
-                                }
-
-                                Spacer(modifier = Modifier.height(8.dp))
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = "Headphone Crossfeed",
-                                        style = MaterialTheme.typography.bodyMedium,
+                                        text = "Stereo Field & Matrix",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .padding(end = 8.dp)
+                                    )
+                                    TextButton(
+                                        onClick = {
+                                            onUpdateEffects {
+                                                it.copy(
+                                                    stereoWidenerEnabled = false,
+                                                    stereoWidth = 1.0f,
+                                                    stereoBalance = 0f,
+                                                    leftChannelGainDb = 0f,
+                                                    rightChannelGainDb = 0f,
+                                                    swapChannels = false,
+                                                    invertLeftPhase = false,
+                                                    invertRightPhase = false,
+                                                    monoSum = false,
+                                                    crossfeedEnabled = false,
+                                                    crossfeedAmount = 0.35f
+                                                )
+                                            }
+                                        }
+                                    ) { Text("Reset", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Stereo Widening (${String.format("%.2f", fx.stereoWidth)}x)",
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
                                         modifier = Modifier
                                             .weight(1f)
                                             .padding(end = 8.dp)
                                     )
                                     Switch(
-                                        checked = fx.crossfeedEnabled,
-                                        onCheckedChange = { enabled -> onUpdateEffects { it.copy(crossfeedEnabled = enabled) } }
+                                        checked = fx.stereoWidenerEnabled,
+                                        onCheckedChange = { enabled -> onUpdateEffects { it.copy(stereoWidenerEnabled = enabled) } }
                                     )
                                 }
-                            }
 
-                            if (mode == ControlMode.EXPERT) {
-                                HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp), color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
-                                Text("Per-Channel Calibration (Expert)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
                                 Spacer(modifier = Modifier.height(8.dp))
-                                ResponsiveRotaryKnobRow(dialCount = 2, preferredSize = 68.dp) { itemModifier, knobSize ->
-                                    RotaryKnob(
-                                        label = "Left Trim",
-                                        value = fx.leftChannelGainDb,
-                                        valueRange = -12f..12f,
-                                        defaultValue = 0f,
-                                        size = knobSize,
-                                        formattedValue = formatSignedDb(fx.leftChannelGainDb),
-                                        onValueChange = { v -> onUpdateEffects { it.copy(leftChannelGainDb = roundOne(v)) } },
-                                        onInteractiveDragChanged = onInteractiveDragChanged,
-                                        modifier = itemModifier
-                                    )
-                                    RotaryKnob(
-                                        label = "Right Trim",
-                                        value = fx.rightChannelGainDb,
-                                        valueRange = -12f..12f,
-                                        defaultValue = 0f,
-                                        size = knobSize,
-                                        formattedValue = formatSignedDb(fx.rightChannelGainDb),
-                                        onValueChange = { v -> onUpdateEffects { it.copy(rightChannelGainDb = roundOne(v)) } },
-                                        onInteractiveDragChanged = onInteractiveDragChanged,
-                                        modifier = itemModifier
-                                    )
+                                if (mode == ControlMode.BASIC) {
+                                    ResponsiveRotaryKnobRow(dialCount = 2, preferredSize = 68.dp) { itemModifier, knobSize ->
+                                        RotaryKnob(
+                                            label = "Width",
+                                            value = fx.stereoWidth,
+                                            valueRange = 0f..2f,
+                                            defaultValue = 1.0f,
+                                            size = knobSize,
+                                            formattedValue = "${String.format("%.2f", fx.stereoWidth)}x",
+                                            onValueChange = { v -> onUpdateEffects { it.copy(stereoWidth = v) } },
+                                            onInteractiveDragChanged = onInteractiveDragChanged,
+                                            modifier = itemModifier
+                                        )
+                                        RotaryKnob(
+                                            label = "Balance",
+                                            value = fx.stereoBalance,
+                                            valueRange = -1f..1f,
+                                            defaultValue = 0f,
+                                            size = knobSize,
+                                            formattedValue = formatBalance(fx.stereoBalance),
+                                            onValueChange = { v -> onUpdateEffects { it.copy(stereoBalance = v) } },
+                                            onInteractiveDragChanged = onInteractiveDragChanged,
+                                            modifier = itemModifier
+                                        )
+                                    }
+                                } else {
+                                    ResponsiveRotaryKnobRow(dialCount = 3, preferredSize = 68.dp) { itemModifier, knobSize ->
+                                        RotaryKnob(
+                                            label = "Width",
+                                            value = fx.stereoWidth,
+                                            valueRange = 0f..2f,
+                                            defaultValue = 1.0f,
+                                            size = knobSize,
+                                            formattedValue = "${String.format("%.2f", fx.stereoWidth)}x",
+                                            onValueChange = { v -> onUpdateEffects { it.copy(stereoWidth = v) } },
+                                            onInteractiveDragChanged = onInteractiveDragChanged,
+                                            modifier = itemModifier
+                                        )
+                                        RotaryKnob(
+                                            label = "Balance",
+                                            value = fx.stereoBalance,
+                                            valueRange = -1f..1f,
+                                            defaultValue = 0f,
+                                            size = knobSize,
+                                            formattedValue = formatBalance(fx.stereoBalance),
+                                            onValueChange = { v -> onUpdateEffects { it.copy(stereoBalance = v) } },
+                                            onInteractiveDragChanged = onInteractiveDragChanged,
+                                            modifier = itemModifier
+                                        )
+                                        RotaryKnob(
+                                            label = "Crossfeed",
+                                            value = fx.crossfeedAmount,
+                                            valueRange = 0f..1f,
+                                            defaultValue = 0.35f,
+                                            size = knobSize,
+                                            formattedValue = if (fx.crossfeedEnabled) "${(fx.crossfeedAmount * 100).roundToInt()}%" else "Off",
+                                            onValueChange = { v -> onUpdateEffects { it.copy(crossfeedAmount = v) } },
+                                            onInteractiveDragChanged = onInteractiveDragChanged,
+                                            modifier = itemModifier
+                                        )
+                                    }
+
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "Headphone Crossfeed",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .padding(end = 8.dp)
+                                        )
+                                        Switch(
+                                            checked = fx.crossfeedEnabled,
+                                            onCheckedChange = { enabled -> onUpdateEffects { it.copy(crossfeedEnabled = enabled) } }
+                                        )
+                                    }
                                 }
-                                Spacer(modifier = Modifier.height(8.dp))
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    FilterChip(
-                                        selected = fx.swapChannels,
-                                        onClick = { onUpdateEffects { it.copy(swapChannels = !it.swapChannels) } },
-                                        label = { Text("Swap L/R") }
-                                    )
-                                    FilterChip(
-                                        selected = fx.invertLeftPhase,
-                                        onClick = { onUpdateEffects { it.copy(invertLeftPhase = !it.invertLeftPhase) } },
-                                        label = { Text("Invert L Ø") }
-                                    )
-                                    FilterChip(
-                                        selected = fx.invertRightPhase,
-                                        onClick = { onUpdateEffects { it.copy(invertRightPhase = !it.invertRightPhase) } },
-                                        label = { Text("Invert R Ø") }
-                                    )
-                                    FilterChip(
-                                        selected = fx.monoSum,
-                                        onClick = { onUpdateEffects { it.copy(monoSum = !it.monoSum) } },
-                                        label = { Text("Mono Sum") }
-                                    )
+
+                                if (mode == ControlMode.EXPERT) {
+                                    HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp), color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+                                    Text("Per-Channel Calibration (Expert)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    ResponsiveRotaryKnobRow(dialCount = 2, preferredSize = 68.dp) { itemModifier, knobSize ->
+                                        RotaryKnob(
+                                            label = "Left Trim",
+                                            value = fx.leftChannelGainDb,
+                                            valueRange = -12f..12f,
+                                            defaultValue = 0f,
+                                            size = knobSize,
+                                            formattedValue = formatSignedDb(fx.leftChannelGainDb),
+                                            onValueChange = { v -> onUpdateEffects { it.copy(leftChannelGainDb = roundOne(v)) } },
+                                            onInteractiveDragChanged = onInteractiveDragChanged,
+                                            modifier = itemModifier
+                                        )
+                                        RotaryKnob(
+                                            label = "Right Trim",
+                                            value = fx.rightChannelGainDb,
+                                            valueRange = -12f..12f,
+                                            defaultValue = 0f,
+                                            size = knobSize,
+                                            formattedValue = formatSignedDb(fx.rightChannelGainDb),
+                                            onValueChange = { v -> onUpdateEffects { it.copy(rightChannelGainDb = roundOne(v)) } },
+                                            onInteractiveDragChanged = onInteractiveDragChanged,
+                                            modifier = itemModifier
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        AuralisFilterPill(
+                                            label = "Swap L/R",
+                                            selected = fx.swapChannels,
+                                            onClick = { onUpdateEffects { it.copy(swapChannels = !it.swapChannels) } }
+                                        )
+                                        AuralisFilterPill(
+                                            label = "Invert L Ø",
+                                            selected = fx.invertLeftPhase,
+                                            onClick = { onUpdateEffects { it.copy(invertLeftPhase = !it.invertLeftPhase) } }
+                                        )
+                                        AuralisFilterPill(
+                                            label = "Invert R Ø",
+                                            selected = fx.invertRightPhase,
+                                            onClick = { onUpdateEffects { it.copy(invertRightPhase = !it.invertRightPhase) } }
+                                        )
+                                        AuralisFilterPill(
+                                            label = "Mono Sum",
+                                            selected = fx.monoSum,
+                                            onClick = { onUpdateEffects { it.copy(monoSum = !it.monoSum) } }
+                                        )
+                                    }
                                 }
-                            }
                             }
                         }
                     }
 
                     UiComponentId.FX_COMPRESSOR -> {
                         Box(modifier = Modifier.bringIntoViewRequester(compressorRequester)) {
-                            PowerampHardwarePanel(contentPadding = 12.dp) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                            PowerampHardwarePanel(
+                                contentPadding = 14.dp,
+                                highlighted = fx.compressorEnabled
                             ) {
-                                Column(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .padding(end = 8.dp)
-                                ) {
-                                    Text(
-                                        text = "Dynamics Compressor",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = "${fx.compressorThresholdDb.roundToInt()} dB · ${String.format("%.1f", fx.compressorRatio)}:1 · ${fx.compressorDetectorMode.displayName}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    TextButton(
-                                        onClick = {
-                                            onUpdateEffects {
-                                                it.copy(
-                                                    compressorEnabled = false,
-                                                    compressorThresholdDb = -18f,
-                                                    compressorRatio = 3.0f,
-                                                    compressorAttackMs = 10f,
-                                                    compressorReleaseMs = 150f,
-                                                    compressorKneeDb = 6f,
-                                                    compressorMakeupGainDb = 0f,
-                                                    compressorStereoLinked = true,
-                                                    compressorDetectorMode = CompressorDetectorMode.RMS
-                                                )
-                                            }
-                                        }
-                                    ) { Text("Reset", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
-                                    Switch(
-                                        checked = fx.compressorEnabled,
-                                        onCheckedChange = { enabled -> onUpdateEffects { it.copy(compressorEnabled = enabled) } }
-                                    )
-                                }
-                            }
-
-                            if (mode != ControlMode.BASIC) {
-                                Spacer(modifier = Modifier.height(10.dp))
-                                ResponsiveRotaryKnobRow(dialCount = 3, preferredSize = 68.dp) { itemModifier, knobSize ->
-                                    RotaryKnob(
-                                        label = "Threshold",
-                                        value = fx.compressorThresholdDb,
-                                        valueRange = -48f..0f,
-                                        defaultValue = -18f,
-                                        size = knobSize,
-                                        formattedValue = "${fx.compressorThresholdDb.roundToInt()} dB",
-                                        onValueChange = { v -> onUpdateEffects { it.copy(compressorThresholdDb = roundOne(v)) } },
-                                        onInteractiveDragChanged = onInteractiveDragChanged,
-                                        modifier = itemModifier
-                                    )
-                                    RotaryKnob(
-                                        label = "Ratio",
-                                        value = fx.compressorRatio,
-                                        valueRange = 1f..20f,
-                                        defaultValue = 3.0f,
-                                        size = knobSize,
-                                        formattedValue = "${String.format("%.1f", fx.compressorRatio)}:1",
-                                        onValueChange = { v -> onUpdateEffects { it.copy(compressorRatio = roundOne(v)) } },
-                                        onInteractiveDragChanged = onInteractiveDragChanged,
-                                        modifier = itemModifier
-                                    )
-                                    RotaryKnob(
-                                        label = "Makeup",
-                                        value = fx.compressorMakeupGainDb,
-                                        valueRange = -6f..24f,
-                                        defaultValue = 0f,
-                                        size = knobSize,
-                                        formattedValue = formatSignedDb(fx.compressorMakeupGainDb),
-                                        onValueChange = { v -> onUpdateEffects { it.copy(compressorMakeupGainDb = roundOne(v)) } },
-                                        onInteractiveDragChanged = onInteractiveDragChanged,
-                                        modifier = itemModifier
-                                    )
-                                }
-                            }
-
-                            if (mode == ControlMode.EXPERT) {
-                                Spacer(modifier = Modifier.height(12.dp))
-                                ResponsiveRotaryKnobRow(dialCount = 3, preferredSize = 68.dp) { itemModifier, knobSize ->
-                                    RotaryKnob(
-                                        label = "Attack",
-                                        value = fx.compressorAttackMs,
-                                        valueRange = 0.5f..100f,
-                                        defaultValue = 10f,
-                                        size = knobSize,
-                                        logarithmic = true,
-                                        formattedValue = "${String.format("%.1f", fx.compressorAttackMs)} ms",
-                                        onValueChange = { v -> onUpdateEffects { it.copy(compressorAttackMs = roundOne(v)) } },
-                                        onInteractiveDragChanged = onInteractiveDragChanged,
-                                        modifier = itemModifier
-                                    )
-                                    RotaryKnob(
-                                        label = "Release",
-                                        value = fx.compressorReleaseMs,
-                                        valueRange = 20f..1000f,
-                                        defaultValue = 150f,
-                                        size = knobSize,
-                                        logarithmic = true,
-                                        formattedValue = "${fx.compressorReleaseMs.roundToInt()} ms",
-                                        onValueChange = { v -> onUpdateEffects { it.copy(compressorReleaseMs = v.roundToInt().toFloat()) } },
-                                        onInteractiveDragChanged = onInteractiveDragChanged,
-                                        modifier = itemModifier
-                                    )
-                                    RotaryKnob(
-                                        label = "Knee",
-                                        value = fx.compressorKneeDb,
-                                        valueRange = 0f..18f,
-                                        defaultValue = 6f,
-                                        size = knobSize,
-                                        formattedValue = "${fx.compressorKneeDb.roundToInt()} dB",
-                                        onValueChange = { v -> onUpdateEffects { it.copy(compressorKneeDb = roundOne(v)) } },
-                                        onInteractiveDragChanged = onInteractiveDragChanged,
-                                        modifier = itemModifier
-                                    )
-                                }
-
-                                Spacer(modifier = Modifier.height(10.dp))
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(
-                                        text = "Stereo Link (Sidechain)",
-                                        style = MaterialTheme.typography.bodyMedium,
+                                    Column(
                                         modifier = Modifier
                                             .weight(1f)
                                             .padding(end = 8.dp)
-                                    )
-                                    Switch(
-                                        checked = fx.compressorStereoLinked,
-                                        onCheckedChange = { linked -> onUpdateEffects { it.copy(compressorStereoLinked = linked) } }
-                                    )
-                                }
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    CompressorDetectorMode.entries.forEach { det ->
-                                        FilterChip(
-                                            selected = fx.compressorDetectorMode == det,
-                                            onClick = { onUpdateEffects { it.copy(compressorDetectorMode = det) } },
-                                            label = { Text("${det.displayName} Detector", maxLines = 1, softWrap = false) }
+                                    ) {
+                                        Text(
+                                            text = "Dynamics Compressor",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "${fx.compressorThresholdDb.roundToInt()} dB · ${String.format("%.1f", fx.compressorRatio)}:1 · ${fx.compressorDetectorMode.displayName}",
+                                            style = MaterialTheme.typography.bodySmall.copy(
+                                                fontFamily = FontFamily.Monospace,
+                                                fontFeatureSettings = "tnum"
+                                            ),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        TextButton(
+                                            onClick = {
+                                                onUpdateEffects {
+                                                    it.copy(
+                                                        compressorEnabled = false,
+                                                        compressorThresholdDb = -18f,
+                                                        compressorRatio = 3.0f,
+                                                        compressorAttackMs = 10f,
+                                                        compressorReleaseMs = 150f,
+                                                        compressorKneeDb = 6f,
+                                                        compressorMakeupGainDb = 0f,
+                                                        compressorStereoLinked = true,
+                                                        compressorDetectorMode = CompressorDetectorMode.RMS
+                                                    )
+                                                }
+                                            }
+                                        ) { Text("Reset", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
+                                        Switch(
+                                            checked = fx.compressorEnabled,
+                                            onCheckedChange = { enabled -> onUpdateEffects { it.copy(compressorEnabled = enabled) } }
                                         )
                                     }
                                 }
-                            }
+
+                                if (mode != ControlMode.BASIC) {
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    ResponsiveRotaryKnobRow(dialCount = 3, preferredSize = 68.dp) { itemModifier, knobSize ->
+                                        RotaryKnob(
+                                            label = "Threshold",
+                                            value = fx.compressorThresholdDb,
+                                            valueRange = -48f..0f,
+                                            defaultValue = -18f,
+                                            size = knobSize,
+                                            formattedValue = "${fx.compressorThresholdDb.roundToInt()} dB",
+                                            onValueChange = { v -> onUpdateEffects { it.copy(compressorThresholdDb = roundOne(v)) } },
+                                            onInteractiveDragChanged = onInteractiveDragChanged,
+                                            modifier = itemModifier
+                                        )
+                                        RotaryKnob(
+                                            label = "Ratio",
+                                            value = fx.compressorRatio,
+                                            valueRange = 1f..20f,
+                                            defaultValue = 3.0f,
+                                            size = knobSize,
+                                            formattedValue = "${String.format("%.1f", fx.compressorRatio)}:1",
+                                            onValueChange = { v -> onUpdateEffects { it.copy(compressorRatio = roundOne(v)) } },
+                                            onInteractiveDragChanged = onInteractiveDragChanged,
+                                            modifier = itemModifier
+                                        )
+                                        RotaryKnob(
+                                            label = "Makeup",
+                                            value = fx.compressorMakeupGainDb,
+                                            valueRange = -6f..24f,
+                                            defaultValue = 0f,
+                                            size = knobSize,
+                                            formattedValue = formatSignedDb(fx.compressorMakeupGainDb),
+                                            onValueChange = { v -> onUpdateEffects { it.copy(compressorMakeupGainDb = roundOne(v)) } },
+                                            onInteractiveDragChanged = onInteractiveDragChanged,
+                                            modifier = itemModifier
+                                        )
+                                    }
+                                }
+
+                                if (mode == ControlMode.EXPERT) {
+                                    Spacer(modifier = Modifier.height(12.dp))
+                                    ResponsiveRotaryKnobRow(dialCount = 3, preferredSize = 68.dp) { itemModifier, knobSize ->
+                                        RotaryKnob(
+                                            label = "Attack",
+                                            value = fx.compressorAttackMs,
+                                            valueRange = 0.5f..100f,
+                                            defaultValue = 10f,
+                                            size = knobSize,
+                                            logarithmic = true,
+                                            formattedValue = "${String.format("%.1f", fx.compressorAttackMs)} ms",
+                                            onValueChange = { v -> onUpdateEffects { it.copy(compressorAttackMs = roundOne(v)) } },
+                                            onInteractiveDragChanged = onInteractiveDragChanged,
+                                            modifier = itemModifier
+                                        )
+                                        RotaryKnob(
+                                            label = "Release",
+                                            value = fx.compressorReleaseMs,
+                                            valueRange = 20f..1000f,
+                                            defaultValue = 150f,
+                                            size = knobSize,
+                                            logarithmic = true,
+                                            formattedValue = "${fx.compressorReleaseMs.roundToInt()} ms",
+                                            onValueChange = { v -> onUpdateEffects { it.copy(compressorReleaseMs = v.roundToInt().toFloat()) } },
+                                            onInteractiveDragChanged = onInteractiveDragChanged,
+                                            modifier = itemModifier
+                                        )
+                                        RotaryKnob(
+                                            label = "Knee",
+                                            value = fx.compressorKneeDb,
+                                            valueRange = 0f..18f,
+                                            defaultValue = 6f,
+                                            size = knobSize,
+                                            formattedValue = "${fx.compressorKneeDb.roundToInt()} dB",
+                                            onValueChange = { v -> onUpdateEffects { it.copy(compressorKneeDb = roundOne(v)) } },
+                                            onInteractiveDragChanged = onInteractiveDragChanged,
+                                            modifier = itemModifier
+                                        )
+                                    }
+
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "Stereo Link (Sidechain)",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .padding(end = 8.dp)
+                                        )
+                                        Switch(
+                                            checked = fx.compressorStereoLinked,
+                                            onCheckedChange = { linked -> onUpdateEffects { it.copy(compressorStereoLinked = linked) } }
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        CompressorDetectorMode.entries.forEach { det ->
+                                            AuralisFilterPill(
+                                                label = "${det.displayName} Detector",
+                                                selected = fx.compressorDetectorMode == det,
+                                                onClick = { onUpdateEffects { it.copy(compressorDetectorMode = det) } }
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
 
                     UiComponentId.FX_REVERB -> {
                         Box(modifier = Modifier.bringIntoViewRequester(reverbRequester)) {
-                            PowerampHardwarePanel(contentPadding = 12.dp) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                            PowerampHardwarePanel(
+                                contentPadding = 14.dp,
+                                highlighted = fx.reverbEnabled
                             ) {
-                                Text(
-                                    text = "Algorithmic Reverb",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .padding(end = 8.dp)
-                                )
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    TextButton(
-                                        onClick = {
-                                            onUpdateEffects {
-                                                it.copy(
-                                                    reverbEnabled = false,
-                                                    reverbPreset = ReverbPreset.NONE,
-                                                    reverbRoomSize = 0.45f,
-                                                    reverbDecaySeconds = 1.4f,
-                                                    reverbDamping = 0.4f,
-                                                    reverbWetMix = 0.25f,
-                                                    reverbDryLevel = 0.9f,
-                                                    reverbPreDelayMs = 14f
-                                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Algorithmic Reverb",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .padding(end = 8.dp)
+                                    )
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        TextButton(
+                                            onClick = {
+                                                onUpdateEffects {
+                                                    it.copy(
+                                                        reverbEnabled = false,
+                                                        reverbPreset = ReverbPreset.NONE,
+                                                        reverbRoomSize = 0.45f,
+                                                        reverbDecaySeconds = 1.4f,
+                                                        reverbDamping = 0.4f,
+                                                        reverbWetMix = 0.25f,
+                                                        reverbDryLevel = 0.9f,
+                                                        reverbPreDelayMs = 14f
+                                                    )
+                                                }
                                             }
-                                        }
-                                    ) { Text("Reset", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
-                                    Switch(
-                                        checked = fx.reverbEnabled,
-                                        onCheckedChange = { enabled ->
-                                            onUpdateEffects {
-                                                it.copy(
-                                                    reverbEnabled = enabled,
-                                                    reverbPreset = if (!enabled) ReverbPreset.NONE
-                                                    else if (it.reverbPreset == ReverbPreset.NONE) ReverbPreset.STUDIO
-                                                    else it.reverbPreset
-                                                )
+                                        ) { Text("Reset", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
+                                        Switch(
+                                            checked = fx.reverbEnabled,
+                                            onCheckedChange = { enabled ->
+                                                onUpdateEffects {
+                                                    it.copy(
+                                                        reverbEnabled = enabled,
+                                                        reverbPreset = if (!enabled) ReverbPreset.NONE
+                                                        else if (it.reverbPreset == ReverbPreset.NONE) ReverbPreset.STUDIO
+                                                        else it.reverbPreset
+                                                    )
+                                                }
                                             }
-                                        }
-                                    )
+                                        )
+                                    }
                                 }
-                            }
-                            Spacer(modifier = Modifier.height(6.dp))
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                ReverbPreset.entries.forEach { preset ->
-                                    FilterChip(
-                                        selected = fx.reverbPreset == preset,
-                                        onClick = { onSelectReverbPreset(preset) },
-                                        label = { Text(preset.displayName, maxLines = 1, softWrap = false) }
-                                    )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    ReverbPreset.entries.forEach { preset ->
+                                        AuralisFilterPill(
+                                            label = preset.displayName,
+                                            selected = fx.reverbPreset == preset,
+                                            onClick = { onSelectReverbPreset(preset) }
+                                        )
+                                    }
                                 }
-                            }
 
-                            if (mode != ControlMode.BASIC) {
-                                Spacer(modifier = Modifier.height(10.dp))
-                                ResponsiveRotaryKnobRow(dialCount = 3, preferredSize = 68.dp) { itemModifier, knobSize ->
-                                    RotaryKnob(
-                                        label = "Wet",
-                                        value = fx.reverbWetMix,
-                                        valueRange = 0f..1f,
-                                        defaultValue = 0.25f,
-                                        size = knobSize,
-                                        formattedValue = "${(fx.reverbWetMix * 100).roundToInt()}%",
-                                        onValueChange = { v -> onUpdateEffects { it.copy(reverbWetMix = v, reverbPreset = ReverbPreset.CUSTOM) } },
-                                        onInteractiveDragChanged = onInteractiveDragChanged,
-                                        modifier = itemModifier
-                                    )
-                                    RotaryKnob(
-                                        label = "Dry",
-                                        value = fx.reverbDryLevel,
-                                        valueRange = 0f..1f,
-                                        defaultValue = 0.9f,
-                                        size = knobSize,
-                                        formattedValue = "${(fx.reverbDryLevel * 100).roundToInt()}%",
-                                        onValueChange = { v -> onUpdateEffects { it.copy(reverbDryLevel = v, reverbPreset = ReverbPreset.CUSTOM) } },
-                                        onInteractiveDragChanged = onInteractiveDragChanged,
-                                        modifier = itemModifier
-                                    )
-                                    RotaryKnob(
-                                        label = "Room",
-                                        value = fx.reverbRoomSize,
-                                        valueRange = 0f..1f,
-                                        defaultValue = 0.45f,
-                                        size = knobSize,
-                                        formattedValue = "${(fx.reverbRoomSize * 100).roundToInt()}%",
-                                        onValueChange = { v -> onUpdateEffects { it.copy(reverbRoomSize = v, reverbPreset = ReverbPreset.CUSTOM) } },
-                                        onInteractiveDragChanged = onInteractiveDragChanged,
-                                        modifier = itemModifier
-                                    )
+                                if (mode != ControlMode.BASIC) {
+                                    Spacer(modifier = Modifier.height(12.dp))
+                                    ResponsiveRotaryKnobRow(dialCount = 3, preferredSize = 68.dp) { itemModifier, knobSize ->
+                                        RotaryKnob(
+                                            label = "Wet",
+                                            value = fx.reverbWetMix,
+                                            valueRange = 0f..1f,
+                                            defaultValue = 0.25f,
+                                            size = knobSize,
+                                            formattedValue = "${(fx.reverbWetMix * 100).roundToInt()}%",
+                                            onValueChange = { v -> onUpdateEffects { it.copy(reverbWetMix = v, reverbPreset = ReverbPreset.CUSTOM) } },
+                                            onInteractiveDragChanged = onInteractiveDragChanged,
+                                            modifier = itemModifier
+                                        )
+                                        RotaryKnob(
+                                            label = "Dry",
+                                            value = fx.reverbDryLevel,
+                                            valueRange = 0f..1f,
+                                            defaultValue = 0.9f,
+                                            size = knobSize,
+                                            formattedValue = "${(fx.reverbDryLevel * 100).roundToInt()}%",
+                                            onValueChange = { v -> onUpdateEffects { it.copy(reverbDryLevel = v, reverbPreset = ReverbPreset.CUSTOM) } },
+                                            onInteractiveDragChanged = onInteractiveDragChanged,
+                                            modifier = itemModifier
+                                        )
+                                        RotaryKnob(
+                                            label = "Room",
+                                            value = fx.reverbRoomSize,
+                                            valueRange = 0f..1f,
+                                            defaultValue = 0.45f,
+                                            size = knobSize,
+                                            formattedValue = "${(fx.reverbRoomSize * 100).roundToInt()}%",
+                                            onValueChange = { v -> onUpdateEffects { it.copy(reverbRoomSize = v, reverbPreset = ReverbPreset.CUSTOM) } },
+                                            onInteractiveDragChanged = onInteractiveDragChanged,
+                                            modifier = itemModifier
+                                        )
+                                    }
                                 }
-                            }
 
-                            if (mode == ControlMode.EXPERT) {
-                                Spacer(modifier = Modifier.height(12.dp))
-                                ResponsiveRotaryKnobRow(dialCount = 3, preferredSize = 68.dp) { itemModifier, knobSize ->
-                                    RotaryKnob(
-                                        label = "Decay",
-                                        value = fx.reverbDecaySeconds,
-                                        valueRange = 0.2f..6.0f,
-                                        defaultValue = 1.4f,
-                                        size = knobSize,
-                                        formattedValue = "${String.format("%.1f", fx.reverbDecaySeconds)} s",
-                                        onValueChange = { v -> onUpdateEffects { it.copy(reverbDecaySeconds = roundOne(v), reverbPreset = ReverbPreset.CUSTOM) } },
-                                        onInteractiveDragChanged = onInteractiveDragChanged,
-                                        modifier = itemModifier
-                                    )
-                                    RotaryKnob(
-                                        label = "Damping",
-                                        value = fx.reverbDamping,
-                                        valueRange = 0f..1f,
-                                        defaultValue = 0.4f,
-                                        size = knobSize,
-                                        formattedValue = "${(fx.reverbDamping * 100).roundToInt()}%",
-                                        onValueChange = { v -> onUpdateEffects { it.copy(reverbDamping = v, reverbPreset = ReverbPreset.CUSTOM) } },
-                                        onInteractiveDragChanged = onInteractiveDragChanged,
-                                        modifier = itemModifier
-                                    )
-                                    RotaryKnob(
-                                        label = "Pre-Delay",
-                                        value = fx.reverbPreDelayMs,
-                                        valueRange = 0f..120f,
-                                        defaultValue = 14f,
-                                        size = knobSize,
-                                        formattedValue = "${fx.reverbPreDelayMs.roundToInt()} ms",
-                                        onValueChange = { v -> onUpdateEffects { it.copy(reverbPreDelayMs = v.roundToInt().toFloat(), reverbPreset = ReverbPreset.CUSTOM) } },
-                                        onInteractiveDragChanged = onInteractiveDragChanged,
-                                        modifier = itemModifier
-                                    )
+                                if (mode == ControlMode.EXPERT) {
+                                    Spacer(modifier = Modifier.height(12.dp))
+                                    ResponsiveRotaryKnobRow(dialCount = 3, preferredSize = 68.dp) { itemModifier, knobSize ->
+                                        RotaryKnob(
+                                            label = "Decay",
+                                            value = fx.reverbDecaySeconds,
+                                            valueRange = 0.2f..6.0f,
+                                            defaultValue = 1.4f,
+                                            size = knobSize,
+                                            formattedValue = "${String.format("%.1f", fx.reverbDecaySeconds)} s",
+                                            onValueChange = { v -> onUpdateEffects { it.copy(reverbDecaySeconds = roundOne(v), reverbPreset = ReverbPreset.CUSTOM) } },
+                                            onInteractiveDragChanged = onInteractiveDragChanged,
+                                            modifier = itemModifier
+                                        )
+                                        RotaryKnob(
+                                            label = "Damping",
+                                            value = fx.reverbDamping,
+                                            valueRange = 0f..1f,
+                                            defaultValue = 0.4f,
+                                            size = knobSize,
+                                            formattedValue = "${(fx.reverbDamping * 100).roundToInt()}%",
+                                            onValueChange = { v -> onUpdateEffects { it.copy(reverbDamping = v, reverbPreset = ReverbPreset.CUSTOM) } },
+                                            onInteractiveDragChanged = onInteractiveDragChanged,
+                                            modifier = itemModifier
+                                        )
+                                        RotaryKnob(
+                                            label = "Pre-Delay",
+                                            value = fx.reverbPreDelayMs,
+                                            valueRange = 0f..120f,
+                                            defaultValue = 14f,
+                                            size = knobSize,
+                                            formattedValue = "${fx.reverbPreDelayMs.roundToInt()} ms",
+                                            onValueChange = { v -> onUpdateEffects { it.copy(reverbPreDelayMs = v.roundToInt().toFloat(), reverbPreset = ReverbPreset.CUSTOM) } },
+                                            onInteractiveDragChanged = onInteractiveDragChanged,
+                                            modifier = itemModifier
+                                        )
+                                    }
                                 }
-                            }
                             }
                         }
                     }
 
                     UiComponentId.FX_LIMITER -> {
                         Box(modifier = Modifier.bringIntoViewRequester(limiterRequester)) {
-                            PowerampHardwarePanel(contentPadding = 12.dp) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                            PowerampHardwarePanel(
+                                contentPadding = 14.dp,
+                                highlighted = fx.limiterEnabled
                             ) {
-                                Text(
-                                    text = "Brickwall Limiter (${String.format("%.1f", fx.limiterCeilingDb)} dBFS)",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .padding(end = 8.dp)
-                                )
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    TextButton(
-                                        onClick = {
-                                            onUpdateEffects {
-                                                it.copy(limiterEnabled = true, limiterCeilingDb = -0.3f, limiterReleaseMs = 50f)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Brickwall Limiter (${String.format("%.1f", fx.limiterCeilingDb)} dBFS)",
+                                        style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .padding(end = 8.dp)
+                                    )
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        TextButton(
+                                            onClick = {
+                                                onUpdateEffects {
+                                                    it.copy(limiterEnabled = true, limiterCeilingDb = -0.3f, limiterReleaseMs = 50f)
+                                                }
                                             }
-                                        }
-                                    ) { Text("Reset", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
-                                    Switch(
-                                        checked = fx.limiterEnabled,
-                                        onCheckedChange = { enabled -> onUpdateEffects { it.copy(limiterEnabled = enabled) } }
-                                    )
+                                        ) { Text("Reset", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
+                                        Switch(
+                                            checked = fx.limiterEnabled,
+                                            onCheckedChange = { enabled -> onUpdateEffects { it.copy(limiterEnabled = enabled) } }
+                                        )
+                                    }
                                 }
-                            }
-                            if (mode == ControlMode.EXPERT) {
-                                Spacer(modifier = Modifier.height(10.dp))
-                                ResponsiveRotaryKnobRow(dialCount = 2, preferredSize = 68.dp) { itemModifier, knobSize ->
-                                    RotaryKnob(
-                                        label = "Ceiling",
-                                        value = fx.limiterCeilingDb,
-                                        valueRange = -6.0f..-0.1f,
-                                        defaultValue = -0.3f,
-                                        size = knobSize,
-                                        formattedValue = "${String.format("%.1f", fx.limiterCeilingDb)} dB",
-                                        onValueChange = { v -> onUpdateEffects { it.copy(limiterCeilingDb = roundOne(v)) } },
-                                        onInteractiveDragChanged = onInteractiveDragChanged,
-                                        modifier = itemModifier
-                                    )
-                                    RotaryKnob(
-                                        label = "Release",
-                                        value = fx.limiterReleaseMs,
-                                        valueRange = 10f..300f,
-                                        defaultValue = 50f,
-                                        size = knobSize,
-                                        formattedValue = "${fx.limiterReleaseMs.roundToInt()} ms",
-                                        onValueChange = { v -> onUpdateEffects { it.copy(limiterReleaseMs = v.roundToInt().toFloat()) } },
-                                        onInteractiveDragChanged = onInteractiveDragChanged,
-                                        modifier = itemModifier
-                                    )
+                                if (mode == ControlMode.EXPERT) {
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    ResponsiveRotaryKnobRow(dialCount = 2, preferredSize = 68.dp) { itemModifier, knobSize ->
+                                        RotaryKnob(
+                                            label = "Ceiling",
+                                            value = fx.limiterCeilingDb,
+                                            valueRange = -6.0f..-0.1f,
+                                            defaultValue = -0.3f,
+                                            size = knobSize,
+                                            formattedValue = "${String.format("%.1f", fx.limiterCeilingDb)} dB",
+                                            onValueChange = { v -> onUpdateEffects { it.copy(limiterCeilingDb = roundOne(v)) } },
+                                            onInteractiveDragChanged = onInteractiveDragChanged,
+                                            modifier = itemModifier
+                                        )
+                                        RotaryKnob(
+                                            label = "Release",
+                                            value = fx.limiterReleaseMs,
+                                            valueRange = 10f..300f,
+                                            defaultValue = 50f,
+                                            size = knobSize,
+                                            formattedValue = "${fx.limiterReleaseMs.roundToInt()} ms",
+                                            onValueChange = { v -> onUpdateEffects { it.copy(limiterReleaseMs = v.roundToInt().toFloat()) } },
+                                            onInteractiveDragChanged = onInteractiveDragChanged,
+                                            modifier = itemModifier
+                                        )
+                                    }
                                 }
-                            }
                             }
                         }
                     }
@@ -865,14 +897,17 @@ fun EffectsRackContent(
                         if (mode == ControlMode.EXPERT || forceDiagnosticsVisible) {
                             val diag = uiState.effectsDiagnostics
                             Box(modifier = Modifier.bringIntoViewRequester(diagnosticsRequester)) {
-                                PowerampHardwarePanel(contentPadding = 12.dp) {
+                                PowerampHardwarePanel(contentPadding = 14.dp) {
                                     Text("Live Effects DSP Diagnostics", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                                     Spacer(modifier = Modifier.height(6.dp))
                                     Text(
                                         text = "Format: ${diag.sampleRateHz} Hz · ${diag.channelCount}ch · ${diag.encodingLabel}\n" +
                                             "Peak Output: ${String.format("%.1f", diag.peakOutputDb)} dBFS · Limiter GR: ${String.format("%.2f", diag.limiterGainReductionDb)} dB\n" +
                                             "Safety Guard: -0.15 dBFS active · Stages: ${if (diag.activeStages.isEmpty()) "Bypassed" else diag.activeStages.joinToString(" -> ")}",
-                                        style = MaterialTheme.typography.bodySmall,
+                                        style = MaterialTheme.typography.bodySmall.copy(
+                                            fontFamily = FontFamily.Monospace,
+                                            fontFeatureSettings = "tnum"
+                                        ),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
@@ -885,7 +920,7 @@ fun EffectsRackContent(
                             modifier = Modifier.bringIntoViewRequester(effectPresetsRequester),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            PowerampHardwarePanel(contentPadding = 12.dp) {
+                            PowerampHardwarePanel(contentPadding = 14.dp) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -938,7 +973,7 @@ fun EffectsRackContent(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .padding(vertical = 3.dp),
-                                        shape = RoundedCornerShape(8.dp),
+                                        shape = RoundedCornerShape(10.dp),
                                         color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
                                         else MaterialTheme.colorScheme.background,
                                         contentColor = MaterialTheme.colorScheme.onSurface,
@@ -951,7 +986,7 @@ fun EffectsRackContent(
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                                                .padding(horizontal = 10.dp, vertical = 7.dp),
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {

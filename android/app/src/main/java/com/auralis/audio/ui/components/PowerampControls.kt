@@ -3,8 +3,10 @@ package com.auralis.audio.ui.components
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,7 +25,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -36,7 +38,18 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -49,6 +62,7 @@ import com.auralis.audio.domain.model.UiEqSliderStyle
 import com.auralis.audio.ui.design.AuralisStyledSurface
 import com.auralis.audio.ui.design.LocalAuralisUiConfig
 import com.auralis.audio.ui.viewmodel.AuralisMainViewModel
+import kotlin.math.abs
 
 object ParametricBandColorPalette {
     val palette = listOf(
@@ -148,7 +162,7 @@ fun PowerampMetricBadge(
         Text(
             text = text,
             style = MaterialTheme.typography.labelMedium.copy(
-                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                fontFamily = FontFamily.Monospace,
                 fontFeatureSettings = "tnum"
             ),
             fontWeight = FontWeight.SemiBold,
@@ -231,8 +245,8 @@ fun <T> PowerampSegmentedTabs(
 }
 
 /**
- * Precision vertical hardware fader modelled after Poweramp's graphic EQ & Preamp sliders.
- * Drag vertically to adjust, double-tap to snap back to [defaultValue].
+ * Precision vertical hardware fader for graphic EQ & Preamp sliders with strict initial-touch
+ * pointer locking, continuous zero-lag finger tracking, active-band highlight, and double-tap reset.
  */
 @Composable
 fun PowerampVerticalEqSlider(
@@ -246,16 +260,20 @@ fun PowerampVerticalEqSlider(
     defaultValue: Float = 0f,
     trackHeight: Dp = 196.dp,
     accentColor: Color = MaterialTheme.colorScheme.primary,
-    onInteractiveDragChanged: (Boolean) -> Unit = {}
+    onInteractiveDragChanged: (Boolean) -> Unit = {},
+    columnWidth: Dp = 42.dp
 ) {
     val uiConfig = LocalAuralisUiConfig.current
     val sliderStyle = uiConfig.componentStyle.eqSliderStyle
     val showNumeric = uiConfig.componentStyle.showNumericEqValues
+    val haptic = LocalHapticFeedback.current
 
     val currentValue by rememberUpdatedState(value)
     val currentOnChange by rememberUpdatedState(onValueChange)
     val currentEnabled by rememberUpdatedState(enabled)
     val currentOnDragChanged by rememberUpdatedState(onInteractiveDragChanged)
+
+    var isLockedTouch by remember { mutableStateOf(false) }
 
     val trackBg = MaterialTheme.colorScheme.background
     val railOutline = MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)
@@ -268,51 +286,131 @@ fun PowerampVerticalEqSlider(
     val normalized = ((value - valueRange.start) / span).coerceIn(0f, 1f)
     val zeroNorm = ((0f - valueRange.start) / span).coerceIn(0f, 1f)
 
+    val columnBg = if (isLockedTouch && enabled) {
+        accentColor.copy(alpha = 0.11f)
+    } else {
+        Color.Transparent
+    }
+    val columnBorder = if (isLockedTouch && enabled) {
+        accentColor.copy(alpha = 0.42f)
+    } else {
+        Color.Transparent
+    }
+
     Column(
-        modifier = modifier.width(42.dp),
+        modifier = modifier
+            .width(columnWidth)
+            .clip(RoundedCornerShape(10.dp))
+            .background(columnBg)
+            .border(1.dp, columnBorder, RoundedCornerShape(10.dp))
+            .padding(vertical = 4.dp)
+            .semantics(mergeDescendants = true) {
+                contentDescription = "$bottomLabel band fader"
+                stateDescription = topLabel
+                progressBarRangeInfo = ProgressBarRangeInfo(
+                    current = value.coerceIn(valueRange.start, valueRange.endInclusive),
+                    range = valueRange
+                )
+                setProgress { target ->
+                    if (!currentEnabled) return@setProgress false
+                    currentOnChange(target.coerceIn(valueRange.start, valueRange.endInclusive))
+                    true
+                }
+            },
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         if (showNumeric) {
             Text(
                 text = topLabel,
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = FontFamily.Monospace,
                     fontFeatureSettings = "tnum"
                 ),
-                fontWeight = FontWeight.SemiBold,
-                color = if (enabled && kotlin.math.abs(value) > 0.1f) accentColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                fontWeight = if (isLockedTouch) FontWeight.Bold else FontWeight.SemiBold,
+                color = when {
+                    isLockedTouch && enabled -> accentColor
+                    enabled && abs(value) > 0.1f -> accentColor
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                },
                 maxLines = 1,
+                softWrap = false,
                 textAlign = TextAlign.Center
             )
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(4.dp))
         }
         Canvas(
             modifier = Modifier
-                .width(36.dp)
+                .fillMaxWidth()
                 .height(trackHeight)
                 .pointerInput(valueRange, enabled) {
                     detectTapGestures(
                         onDoubleTap = {
-                            if (currentEnabled) currentOnChange(defaultValue.coerceIn(valueRange.start, valueRange.endInclusive))
+                            if (currentEnabled) {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                currentOnChange(defaultValue.coerceIn(valueRange.start, valueRange.endInclusive))
+                            }
                         }
                     )
                 }
                 .pointerInput(valueRange, enabled) {
-                    detectDragGestures(
-                        onDragStart = {
-                            if (currentEnabled) currentOnDragChanged(true)
-                        },
-                        onDragEnd = { currentOnDragChanged(false) },
-                        onDragCancel = { currentOnDragChanged(false) },
-                        onDrag = { change, dragAmount ->
-                            if (!currentEnabled) return@detectDragGestures
-                            change.consume()
-                            val usableH = (size.height - 20.dp.toPx()).coerceAtLeast(1f)
-                            val deltaValue = (-dragAmount.y / usableH) * (valueRange.endInclusive - valueRange.start)
-                            val next = (currentValue + deltaValue).coerceIn(valueRange.start, valueRange.endInclusive)
-                            currentOnChange(next)
+                    val padYPx = 10.dp.toPx()
+                    val usableHPx = (size.height - padYPx * 2f).coerceAtLeast(1f)
+                    val dragStartThresholdPx = 2.5.dp.toPx()
+                    val clampedDefault = defaultValue.coerceIn(valueRange.start, valueRange.endInclusive)
+
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        if (!currentEnabled) return@awaitEachGesture
+
+                        val lockedPointerId = down.id
+                        val downY = down.position.y
+                        var prevY = downY
+                        var workingValue = currentValue.coerceIn(valueRange.start, valueRange.endInclusive)
+                        var prevEmittedValue = workingValue
+                        var hasStartedDrag = false
+
+                        isLockedTouch = true
+                        currentOnDragChanged(true)
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Main)
+                                val change = event.changes.firstOrNull { it.id == lockedPointerId } ?: break
+                                if (!change.pressed || change.changedToUpIgnoreConsumed()) {
+                                    break
+                                }
+                                val currentY = change.position.y
+                                if (!hasStartedDrag) {
+                                    if (abs(currentY - downY) < dragStartThresholdPx) {
+                                        continue
+                                    }
+                                    hasStartedDrag = true
+                                }
+
+                                // Lock full pointer stream (x & y) to prevent pager/scroll/neighbor bleed
+                                change.consume()
+
+                                val dy = currentY - prevY
+                                prevY = currentY
+                                val deltaValue = (-dy / usableHPx) * (valueRange.endInclusive - valueRange.start)
+                                val nextValue = (workingValue + deltaValue).coerceIn(
+                                    valueRange.start,
+                                    valueRange.endInclusive
+                                )
+                                workingValue = nextValue
+
+                                if ((prevEmittedValue < clampedDefault && nextValue >= clampedDefault) ||
+                                    (prevEmittedValue > clampedDefault && nextValue <= clampedDefault)
+                                ) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                                prevEmittedValue = nextValue
+                                currentOnChange(nextValue)
+                            }
+                        } finally {
+                            isLockedTouch = false
+                            currentOnDragChanged(false)
                         }
-                    )
+                    }
                 }
         ) {
             val padY = 10.dp.toPx()
@@ -353,18 +451,18 @@ fun PowerampVerticalEqSlider(
             val thumbY = padY + (1f - normalized) * usableH
             val zeroY = padY + (1f - zeroNorm) * usableH
             val topFillY = minOf(thumbY, zeroY)
-            val fillH = kotlin.math.abs(thumbY - zeroY)
+            val fillH = abs(thumbY - zeroY)
             if (fillH > 0.5f) {
-                if (sliderStyle == UiEqSliderStyle.NEON_BAR) {
+                if (sliderStyle == UiEqSliderStyle.NEON_BAR || isLockedTouch) {
                     drawRoundRect(
-                        color = activeFill.copy(alpha = 0.25f),
+                        color = activeFill.copy(alpha = if (isLockedTouch) 0.3f else 0.25f),
                         topLeft = Offset(centerX - slotW, topFillY),
                         size = Size(slotW * 2f, fillH),
                         cornerRadius = CornerRadius(slotW, slotW)
                     )
                 }
                 drawRoundRect(
-                    color = activeFill.copy(alpha = if (sliderStyle == UiEqSliderStyle.NEON_BAR) 0.98f else 0.85f),
+                    color = activeFill.copy(alpha = if (sliderStyle == UiEqSliderStyle.NEON_BAR || isLockedTouch) 0.98f else 0.85f),
                     topLeft = Offset(centerX - slotW / 2f, topFillY),
                     size = Size(slotW, fillH),
                     cornerRadius = CornerRadius(slotW / 2f, slotW / 2f)
@@ -374,19 +472,26 @@ fun PowerampVerticalEqSlider(
             // Thumb cap style
             when (sliderStyle) {
                 UiEqSliderStyle.MINIMAL_LINE -> {
+                    if (isLockedTouch) {
+                        drawCircle(
+                            color = activeFill.copy(alpha = 0.22f),
+                            radius = 11.dp.toPx(),
+                            center = Offset(centerX, thumbY)
+                        )
+                    }
                     drawLine(
                         color = activeFill,
                         start = Offset(centerX - 8.dp.toPx(), thumbY),
                         end = Offset(centerX + 8.dp.toPx(), thumbY),
-                        strokeWidth = 2.4.dp.toPx(),
+                        strokeWidth = if (isLockedTouch) 3.dp.toPx() else 2.4.dp.toPx(),
                         cap = StrokeCap.Round
                     )
                 }
                 UiEqSliderStyle.LIQUID_CAPSULE -> {
-                    val pillW = 18.dp.toPx()
-                    val pillH = 12.dp.toPx()
+                    val pillW = if (isLockedTouch) 20.dp.toPx() else 18.dp.toPx()
+                    val pillH = if (isLockedTouch) 13.dp.toPx() else 12.dp.toPx()
                     drawRoundRect(
-                        color = activeFill.copy(alpha = 0.26f),
+                        color = activeFill.copy(alpha = if (isLockedTouch) 0.36f else 0.26f),
                         topLeft = Offset(centerX - pillW / 2f - 2.dp.toPx(), thumbY - pillH / 2f - 2.dp.toPx()),
                         size = Size(pillW + 4.dp.toPx(), pillH + 4.dp.toPx()),
                         cornerRadius = CornerRadius(pillH, pillH)
@@ -402,14 +507,20 @@ fun PowerampVerticalEqSlider(
                         topLeft = Offset(centerX - pillW / 2f, thumbY - pillH / 2f),
                         size = Size(pillW, pillH),
                         cornerRadius = CornerRadius(pillH / 2f, pillH / 2f),
-                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.6.dp.toPx())
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = if (isLockedTouch) 2.dp.toPx() else 1.6.dp.toPx())
                     )
                 }
                 UiEqSliderStyle.NEON_BAR, UiEqSliderStyle.HARDWARE_RAIL -> {
-                    val thumbRadius = 8.5.dp.toPx()
+                    val thumbRadius = if (isLockedTouch) 9.5.dp.toPx() else 8.5.dp.toPx()
                     drawCircle(
-                        color = activeFill.copy(alpha = if (sliderStyle == UiEqSliderStyle.NEON_BAR) 0.34f else 0.22f),
-                        radius = thumbRadius + 3.dp.toPx(),
+                        color = activeFill.copy(
+                            alpha = when {
+                                isLockedTouch -> 0.42f
+                                sliderStyle == UiEqSliderStyle.NEON_BAR -> 0.34f
+                                else -> 0.22f
+                            }
+                        ),
+                        radius = thumbRadius + if (isLockedTouch) 4.5.dp.toPx() else 3.dp.toPx(),
                         center = Offset(centerX, thumbY)
                     )
                     drawCircle(
@@ -421,7 +532,7 @@ fun PowerampVerticalEqSlider(
                         color = knobRim,
                         radius = thumbRadius,
                         center = Offset(centerX, thumbY),
-                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.8.dp.toPx())
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = if (isLockedTouch) 2.2.dp.toPx() else 1.8.dp.toPx())
                     )
                     drawLine(
                         color = activeFill,
@@ -433,12 +544,14 @@ fun PowerampVerticalEqSlider(
                 }
             }
         }
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(4.dp))
         Text(
             text = bottomLabel,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = if (isLockedTouch) FontWeight.Bold else FontWeight.Medium,
+            color = if (isLockedTouch && enabled) accentColor else MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
+            softWrap = false,
             textAlign = TextAlign.Center
         )
     }

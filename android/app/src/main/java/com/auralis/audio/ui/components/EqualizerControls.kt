@@ -1,7 +1,8 @@
 package com.auralis.audio.ui.components
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -18,8 +19,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -29,7 +32,18 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -43,13 +57,16 @@ import com.auralis.audio.dsp.EqResponseAnalyzer
 import com.auralis.audio.ui.design.LocalAuralisUiConfig
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.exp
+import kotlin.math.hypot
 import kotlin.math.ln
 import kotlin.math.sin
 
 /**
- * Precision rotary control knob with vertical drag adjustment and double-tap reset.
+ * Precision rotary control knob driven by genuine circular angular rotation around the dial center
+ * (clockwise increases, counterclockwise decreases) and double-tap reset to [defaultValue].
  */
 @Composable
 fun RotaryKnob(
@@ -67,23 +84,43 @@ fun RotaryKnob(
 ) {
     val uiConfig = LocalAuralisUiConfig.current
     val knobStyle = uiConfig.componentStyle.knobStyle
+    val haptic = LocalHapticFeedback.current
     val currentValue by rememberUpdatedState(value)
     val currentOnChange by rememberUpdatedState(onValueChange)
     val currentOnDragChanged by rememberUpdatedState(onInteractiveDragChanged)
 
+    var isDragging by remember { mutableStateOf(false) }
+
     val trackColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
     val dialSurfaceColor = when (knobStyle) {
-        UiKnobStyle.GLASS -> MaterialTheme.colorScheme.surface.copy(alpha = 0.65f)
+        UiKnobStyle.GLASS -> MaterialTheme.colorScheme.surface.copy(alpha = 0.72f)
         UiKnobStyle.MINIMAL -> MaterialTheme.colorScheme.background
-        UiKnobStyle.LIQUID -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.88f)
+        UiKnobStyle.LIQUID -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f)
         else -> MaterialTheme.colorScheme.surfaceVariant
     }
-    val centerMarkerColor = if (knobStyle == UiKnobStyle.NEON_GLOW) accentColor else MaterialTheme.colorScheme.onSurface
+    val centerMarkerColor = when {
+        isDragging -> accentColor
+        knobStyle == UiKnobStyle.NEON_GLOW -> accentColor
+        else -> MaterialTheme.colorScheme.onSurface
+    }
 
     val normalized = valueToNormalized(value, valueRange, logarithmic)
+    val defaultNormalized = valueToNormalized(defaultValue, valueRange, logarithmic)
+    val sweepRad = 270.0 * PI / 180.0
 
     Column(
-        modifier = modifier,
+        modifier = modifier.semantics(mergeDescendants = true) {
+            contentDescription = label
+            stateDescription = formattedValue
+            progressBarRangeInfo = ProgressBarRangeInfo(
+                current = value.coerceIn(valueRange.start, valueRange.endInclusive),
+                range = valueRange
+            )
+            setProgress { target ->
+                currentOnChange(target.coerceIn(valueRange.start, valueRange.endInclusive))
+                true
+            }
+        },
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Canvas(
@@ -91,22 +128,96 @@ fun RotaryKnob(
                 .size(size)
                 .pointerInput(valueRange, logarithmic) {
                     detectTapGestures(
-                        onDoubleTap = { currentOnChange(defaultValue) }
+                        onDoubleTap = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            currentOnChange(defaultValue.coerceIn(valueRange.start, valueRange.endInclusive))
+                        }
                     )
                 }
                 .pointerInput(valueRange, logarithmic) {
-                    detectDragGestures(
-                        onDragStart = { currentOnDragChanged(true) },
-                        onDragEnd = { currentOnDragChanged(false) },
-                        onDragCancel = { currentOnDragChanged(false) },
-                        onDrag = { change, dragAmount ->
-                            change.consume()
-                            val deltaNorm = -dragAmount.y / 220f
-                            val startNorm = valueToNormalized(currentValue, valueRange, logarithmic)
-                            val nextNorm = (startNorm + deltaNorm).coerceIn(0f, 1f)
-                            currentOnChange(normalizedToValue(nextNorm, valueRange, logarithmic))
+                    val dragStartThresholdPx = (viewConfiguration.touchSlop * 0.45f).coerceAtLeast(3.dp.toPx())
+                    val minDimPx = minOf(this.size.width, this.size.height).toFloat().coerceAtLeast(1f)
+                    val deadZonePx = minOf(6.dp.toPx(), minDimPx * 0.14f)
+                    val centerX = this.size.width / 2f
+                    val centerY = this.size.height / 2f
+
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val pointerId = down.id
+                        val downPos = down.position
+                        var hasStartedDrag = false
+                        var workingNorm = valueToNormalized(currentValue, valueRange, logarithmic)
+                        var prevEmittedNorm = workingNorm
+                        var hasAngleAnchor = false
+                        var prevAngleRad = 0.0
+
+                        val downDx = downPos.x - centerX
+                        val downDy = downPos.y - centerY
+                        if (hypot(downDx, downDy) >= deadZonePx) {
+                            prevAngleRad = atan2(downDy.toDouble(), downDx.toDouble())
+                            hasAngleAnchor = true
                         }
-                    )
+
+                        isDragging = true
+                        currentOnDragChanged(true)
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Main)
+                                val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                                if (!change.pressed || change.changedToUpIgnoreConsumed()) {
+                                    break
+                                }
+
+                                val pos = change.position
+                                if (!hasStartedDrag) {
+                                    if (hypot(pos.x - downPos.x, pos.y - downPos.y) < dragStartThresholdPx) {
+                                        continue
+                                    }
+                                    hasStartedDrag = true
+                                }
+
+                                change.consume()
+
+                                val dx = pos.x - centerX
+                                val dy = pos.y - centerY
+                                val distFromCenter = hypot(dx, dy)
+                                if (distFromCenter < deadZonePx) {
+                                    hasAngleAnchor = false
+                                    continue
+                                }
+
+                                val currentAngleRad = atan2(dy.toDouble(), dx.toDouble())
+                                if (!hasAngleAnchor) {
+                                    prevAngleRad = currentAngleRad
+                                    hasAngleAnchor = true
+                                    continue
+                                }
+
+                                var deltaRad = currentAngleRad - prevAngleRad
+                                while (deltaRad > PI) deltaRad -= 2.0 * PI
+                                while (deltaRad < -PI) deltaRad += 2.0 * PI
+                                prevAngleRad = currentAngleRad
+
+                                // Reject impossible cross-center flips
+                                if (abs(deltaRad) > PI * 0.65) {
+                                    continue
+                                }
+
+                                val nextNorm = (workingNorm + (deltaRad / sweepRad).toFloat()).coerceIn(0f, 1f)
+                                if ((prevEmittedNorm < defaultNormalized && nextNorm >= defaultNormalized) ||
+                                    (prevEmittedNorm > defaultNormalized && nextNorm <= defaultNormalized)
+                                ) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                                workingNorm = nextNorm
+                                prevEmittedNorm = nextNorm
+                                currentOnChange(normalizedToValue(nextNorm, valueRange, logarithmic))
+                            }
+                        } finally {
+                            isDragging = false
+                            currentOnDragChanged(false)
+                        }
+                    }
                 }
         ) {
             val strokePx = when (knobStyle) {
@@ -114,10 +225,10 @@ fun RotaryKnob(
                 UiKnobStyle.LIQUID -> 5.5.dp.toPx()
                 else -> 4.dp.toPx()
             }
-            val tickMargin = if (knobStyle == UiKnobStyle.MINIMAL) 2.dp.toPx() else 4.dp.toPx()
+            val tickMargin = if (knobStyle == UiKnobStyle.MINIMAL) 2.5.dp.toPx() else 4.5.dp.toPx()
             val arcSize = Size(
-                this.size.width - (strokePx + tickMargin) * 2f,
-                this.size.height - (strokePx + tickMargin) * 2f
+                (this.size.width - (strokePx + tickMargin) * 2f).coerceAtLeast(4f),
+                (this.size.height - (strokePx + tickMargin) * 2f).coerceAtLeast(4f)
             )
             val topLeft = Offset(strokePx + tickMargin, strokePx + tickMargin)
             val startAngle = 135f
@@ -173,9 +284,9 @@ fun RotaryKnob(
                 totalSweep * normalized
             }
 
-            if (knobStyle == UiKnobStyle.NEON_GLOW) {
+            if (knobStyle == UiKnobStyle.NEON_GLOW || isDragging) {
                 drawArc(
-                    color = accentColor.copy(alpha = 0.28f),
+                    color = accentColor.copy(alpha = if (isDragging) 0.34f else 0.28f),
                     startAngle = arcStart,
                     sweepAngle = arcSweep,
                     useCenter = false,
@@ -195,21 +306,29 @@ fun RotaryKnob(
             )
 
             // Inner dial body
-            val innerRadius = (this.size.minDimension / 2f) - tickMargin - strokePx * 2.1f
+            val innerRadius = ((this.size.minDimension / 2f) - tickMargin - strokePx * 2.1f).coerceAtLeast(4f)
+            if (isDragging) {
+                drawCircle(
+                    color = accentColor.copy(alpha = 0.14f),
+                    radius = innerRadius + 3.dp.toPx(),
+                    center = center
+                )
+            }
             drawCircle(
                 color = dialSurfaceColor,
                 radius = innerRadius,
                 center = center
             )
             drawCircle(
-                color = when (knobStyle) {
-                    UiKnobStyle.GLASS -> Color.White.copy(alpha = 0.22f)
-                    UiKnobStyle.NEON_GLOW -> accentColor.copy(alpha = 0.45f)
-                    else -> trackColor.copy(alpha = 0.7f)
+                color = when {
+                    isDragging -> accentColor.copy(alpha = 0.92f)
+                    knobStyle == UiKnobStyle.GLASS -> Color.White.copy(alpha = 0.22f)
+                    knobStyle == UiKnobStyle.NEON_GLOW -> accentColor.copy(alpha = 0.48f)
+                    else -> trackColor.copy(alpha = 0.72f)
                 },
                 radius = innerRadius,
                 center = center,
-                style = Stroke(width = 1.dp.toPx())
+                style = Stroke(width = if (isDragging) 1.5.dp.toPx() else 1.dp.toPx())
             )
 
             // Pointer line
@@ -219,8 +338,8 @@ fun RotaryKnob(
                 center.y + (innerRadius * 0.28f * sin(angleRad)).toFloat()
             )
             val pointerEnd = Offset(
-                center.x + (innerRadius * 0.84f * cos(angleRad)).toFloat(),
-                center.y + (innerRadius * 0.84f * sin(angleRad)).toFloat()
+                center.x + (innerRadius * 0.85f * cos(angleRad)).toFloat(),
+                center.y + (innerRadius * 0.85f * sin(angleRad)).toFloat()
             )
             drawLine(
                 color = centerMarkerColor,
@@ -235,16 +354,19 @@ fun RotaryKnob(
             text = label,
             style = MaterialTheme.typography.bodySmall,
             fontWeight = FontWeight.Medium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = if (isDragging) accentColor else MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center
         )
         Text(
             text = formattedValue,
-            style = MaterialTheme.typography.labelMedium,
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontFamily = FontFamily.Monospace,
+                fontFeatureSettings = "tnum"
+            ),
             fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface,
+            color = if (isDragging) accentColor else MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center
@@ -374,36 +496,45 @@ fun InteractiveEqFrequencyGraph(
                     }
                 }
                 .pointerInput(equalizerState.topology, equalizerState.gainRangeDb) {
-                    var activeBandId: String? = null
-                    detectDragGestures(
-                        onDragStart = { offset ->
-                            if (latestState.topology == EqualizerTopology.PARAMETRIC) {
-                                latestDragChanged(true)
-                                activeBandId = findNearestBand(
-                                    offset = offset,
-                                    width = size.width.toFloat(),
-                                    height = size.height.toFloat(),
-                                    state = latestState
-                                )?.id ?: latestState.selectedParametricBandId
-                                activeBandId?.let(latestSelect)
+                    val dragThresholdPx = (viewConfiguration.touchSlop * 0.45f).coerceAtLeast(3.dp.toPx())
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        if (latestState.topology != EqualizerTopology.PARAMETRIC) return@awaitEachGesture
+                        val pointerId = down.id
+                        val downPos = down.position
+                        var hasStartedDrag = false
+                        val activeBandId = findNearestBand(
+                            offset = downPos,
+                            width = size.width.toFloat(),
+                            height = size.height.toFloat(),
+                            state = latestState
+                        )?.id ?: latestState.selectedParametricBandId
+
+                        latestDragChanged(true)
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Main)
+                                val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                                if (!change.pressed || change.changedToUpIgnoreConsumed()) {
+                                    break
+                                }
+                                if (!hasStartedDrag) {
+                                    if (hypot(change.position.x - downPos.x, change.position.y - downPos.y) < dragThresholdPx) {
+                                        continue
+                                    }
+                                    hasStartedDrag = true
+                                    activeBandId?.let(latestSelect)
+                                }
+                                val id = activeBandId ?: break
+                                change.consume()
+                                val freq = xToFreq(change.position.x, size.width.toFloat())
+                                val gain = yToGain(change.position.y, size.height.toFloat(), latestState.gainRangeDb)
+                                latestMove(id, freq, gain)
                             }
-                        },
-                        onDrag = { change, _ ->
-                            val id = activeBandId ?: return@detectDragGestures
-                            change.consume()
-                            val freq = xToFreq(change.position.x, size.width.toFloat())
-                            val gain = yToGain(change.position.y, size.height.toFloat(), latestState.gainRangeDb)
-                            latestMove(id, freq, gain)
-                        },
-                        onDragEnd = {
-                            activeBandId = null
-                            latestDragChanged(false)
-                        },
-                        onDragCancel = {
-                            activeBandId = null
+                        } finally {
                             latestDragChanged(false)
                         }
-                    )
+                    }
                 }
         ) {
             val w = size.width

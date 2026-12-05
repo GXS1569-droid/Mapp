@@ -6,6 +6,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -34,7 +36,6 @@ import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.Upload
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -59,15 +60,21 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.auralis.audio.domain.model.AuralisColorPalette
+import com.auralis.audio.domain.model.UiDesignSystem
 import com.auralis.audio.domain.model.VisualPreset
 import com.auralis.audio.domain.model.VisualizationConfig
 import com.auralis.audio.domain.model.VisualizationParameterId
 import com.auralis.audio.ui.components.PowerampHardwarePanel
 import com.auralis.audio.ui.components.PowerampMetricBadge
+import com.auralis.audio.ui.design.AuralisFilterPill
+import com.auralis.audio.ui.design.AuralisTouchTarget
+import com.auralis.audio.ui.design.LocalAuralisSemanticColors
+import com.auralis.audio.ui.design.LocalAuralisUiConfig
 import com.auralis.audio.ui.viewmodel.AuralisUiState
 import kotlin.math.roundToInt
 
@@ -287,9 +294,16 @@ fun VisualizationConfigAndPresetsSection(
                 PowerampMetricBadge(text = config.palette.displayName, highlighted = true)
             }
             Spacer(modifier = Modifier.height(8.dp))
+            val uiConfig = LocalAuralisUiConfig.current
+            val semanticColors = LocalAuralisSemanticColors.current
+            val pillRadius = when (uiConfig.designSystem) {
+                UiDesignSystem.MINIMAL_FUSION -> 4.dp
+                UiDesignSystem.LIQUID_UI -> 22.dp
+                else -> (uiConfig.componentStyle.cornerRadiusDp * 0.65f).coerceIn(8f, 18f).dp
+            }
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 AuralisColorPalette.entries.forEach { pal ->
                     val primarySwatch = Color(
@@ -298,10 +312,28 @@ fun VisualizationConfigAndPresetsSection(
                     val secondarySwatch = Color(
                         if (pal == AuralisColorPalette.CUSTOM) config.customSecondaryArgb else pal.secondaryArgb
                     )
-                    FilterChip(
-                        selected = config.palette == pal,
-                        onClick = { onUpdateConfig(config.copy(palette = pal)) },
-                        leadingIcon = {
+                    val selected = config.palette == pal
+                    Surface(
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = AuralisTouchTarget.compactChip)
+                            .clip(RoundedCornerShape(pillRadius))
+                            .clickable { onUpdateConfig(config.copy(palette = pal)) },
+                        shape = RoundedCornerShape(pillRadius),
+                        color = if (selected) {
+                            semanticColors.selectedState.copy(alpha = 0.18f)
+                        } else {
+                            MaterialTheme.colorScheme.surface.copy(alpha = uiConfig.colors.surfaceAlpha)
+                        },
+                        border = BorderStroke(
+                            width = if (selected) 1.2.dp else uiConfig.componentStyle.borderWidthDp.coerceIn(0.6f, 1.2f).dp,
+                            color = if (selected) semanticColors.selectedState.copy(alpha = 0.75f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.42f)
+                        )
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
                             Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Box(
                                     modifier = Modifier
@@ -318,9 +350,16 @@ fun VisualizationConfigAndPresetsSection(
                                         .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f), CircleShape)
                                 )
                             }
-                        },
-                        label = { Text(pal.displayName, maxLines = 1) }
-                    )
+                            Text(
+                                text = pal.displayName,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (selected) semanticColors.selectedState else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
                 }
             }
 
@@ -416,7 +455,10 @@ fun VisualizationConfigAndPresetsSection(
                             )
                             Text(
                                 text = formatParamValue(currentValue, param.unitSuffix),
-                                style = MaterialTheme.typography.labelMedium,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontFamily = FontFamily.Monospace,
+                                    fontFeatureSettings = "tnum"
+                                ),
                                 color = MaterialTheme.colorScheme.primary
                             )
                         }
@@ -443,7 +485,10 @@ fun VisualizationConfigAndPresetsSection(
                             )
                             Text(
                                 text = formatParamValue(currentValue, customDef.unitSuffix),
-                                style = MaterialTheme.typography.labelMedium,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontFamily = FontFamily.Monospace,
+                                    fontFeatureSettings = "tnum"
+                                ),
                                 color = MaterialTheme.colorScheme.primary
                             )
                         }
@@ -576,13 +621,11 @@ fun VisualizationConfigAndPresetsSection(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 shownPresets.forEach { preset ->
-                    FilterChip(
+                    AuralisFilterPill(
+                        label = preset.name,
+                        countBadge = if (preset.isBuiltIn) null else "CUSTOM",
                         selected = vis.activePresetId == preset.id,
-                        onClick = { onApplyVisualPreset(preset) },
-                        label = {
-                            val tag = if (preset.isBuiltIn) "" else " • Custom"
-                            Text("${preset.name}$tag", maxLines = 1)
-                        }
+                        onClick = { onApplyVisualPreset(preset) }
                     )
                 }
             }
@@ -689,8 +732,11 @@ private fun PaletteRgbRow(
     ) {
         Text(
             text = "$channel: $value",
-            style = MaterialTheme.typography.labelMedium,
-            modifier = Modifier.width(56.dp)
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontFamily = FontFamily.Monospace,
+                fontFeatureSettings = "tnum"
+            ),
+            modifier = Modifier.width(60.dp)
         )
         Slider(
             value = value.toFloat(),
