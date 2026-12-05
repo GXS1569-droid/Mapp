@@ -149,6 +149,28 @@ fun SettingsScreen(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 14.dp, vertical = 10.dp)
     ) {
+        Surface(
+            modifier = Modifier.fillMaxWidth().padding(bottom = 18.dp),
+            shape = RoundedCornerShape(26.dp),
+            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+            border = BorderStroke(1.dp, Brush.linearGradient(listOf(
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.72f),
+                MaterialTheme.colorScheme.secondary.copy(alpha = 0.30f),
+                MaterialTheme.colorScheme.outline.copy(alpha = 0.18f)
+            ))),
+            tonalElevation = 2.dp
+        ) {
+            Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 19.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                Text("PERSONALIZE YOUR EXPERIENCE", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.8.sp)
+                Text("Settings", style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
+                Text("Tune the look, sound, library and visual experience of Auralis.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    SettingsHeroChip(label = uiConfig.designSystem.displayName)
+                    SettingsHeroChip(label = "$totalPresets presets")
+                    SettingsHeroChip(label = "$totalActiveTiles shortcuts")
+                }
+            }
+        }
         settingsLayout.slots.forEach { slot ->
             AuralisSectionSlotWrapper(slot = slot) {
                 when (slot.componentId) {
