@@ -142,12 +142,16 @@ class AudioSessionRepository(
                     val queueChanged = state.queue !== lastSeenQueueRef
                     val currentTrackId = state.currentTrack?.id
                     val now = System.currentTimeMillis()
-                    val structureChanged = lastSavedStructure == null ||
+                    val savedStructure = lastSavedStructure
+                    val structureChanged = if (savedStructure != null) {
                         queueChanged ||
-                        currentTrackId != lastSavedStructure.currentTrackId ||
-                        state.repeatMode != lastSavedStructure.repeatMode ||
-                        state.shuffleEnabled != lastSavedStructure.shuffleEnabled ||
-                        state.isPlaying != lastSavedStructure.isPlaying
+                            currentTrackId != savedStructure.currentTrackId ||
+                            state.repeatMode != savedStructure.repeatMode ||
+                            state.shuffleEnabled != savedStructure.shuffleEnabled ||
+                            state.isPlaying != savedStructure.isPlaying
+                    } else {
+                        true
+                    }
                     val periodicPositionDue = state.isPlaying &&
                         state.queue.isNotEmpty() &&
                         (now - lastPositionSavedAtMs) >= POSITION_SAVE_INTERVAL_MS
