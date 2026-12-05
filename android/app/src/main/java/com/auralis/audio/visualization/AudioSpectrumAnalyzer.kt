@@ -108,6 +108,7 @@ class AudioSpectrumAnalyzer(
     private val uiFftImag = FloatArray(FFT_SIZE)
     private val uiBandSmoothed = FloatArray(64)
     private var lastUiResetGeneration = 0L
+    private var lastUiDiscontinuitySeq = 0L
 
     private var smoothedBass = 0f
     private var smoothedMid = 0f
@@ -241,6 +242,9 @@ class AudioSpectrumAnalyzer(
         discontinuitySeq.incrementAndGet()
         epochStartFrame = totalFramesWritten.get()
         streamEpoch.incrementAndGet()
+        // A seek or track change starts a new signal history; do not carry the previous
+        // track's smoothed bass/mid/treble energy into the new delayed stream.
+        clearFftSmoothingPending = true
     }
 
     /**
@@ -770,8 +774,13 @@ class AudioSpectrumAnalyzer(
         if (barCount <= 0) return@synchronized false
 
         val currentResetGen = resetGeneration.get()
+        val currentDiscontinuitySeq = discontinuitySeq.get()
         if (currentResetGen != lastUiResetGeneration) {
             lastUiResetGeneration = currentResetGen
+            uiBandSmoothed.fill(0f)
+        }
+        if (currentDiscontinuitySeq != lastUiDiscontinuitySeq) {
+            lastUiDiscontinuitySeq = currentDiscontinuitySeq
             uiBandSmoothed.fill(0f)
         }
 
