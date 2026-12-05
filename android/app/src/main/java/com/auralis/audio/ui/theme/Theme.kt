@@ -193,8 +193,21 @@ fun AuralisTheme(
         resolveTypography(sanitizedConfig.typography)
     }
 
-    val semanticColors = remember(resolvedSemantic) {
-        com.auralis.audio.ui.design.AuralisSemanticColors.fromResolved(resolvedSemantic)
+    // Keep semantic controls in lockstep with the animated Material palette.
+    // This prevents album-art accent changes from snapping on sliders, icons and custom controls.
+    val semanticButtonBackground by animateColorAsState(
+        targetValue = Color(resolvedSemantic.buttonBackgroundArgb),
+        animationSpec = animSpec,
+        label = "semantic_button_background"
+    )
+    val semanticColors = remember(resolvedSemantic, primary, secondary, semanticButtonBackground) {
+        com.auralis.audio.ui.design.AuralisSemanticColors.fromResolved(resolvedSemantic).copy(
+            primaryAccent = primary,
+            secondaryAccent = secondary,
+            buttonBackground = semanticButtonBackground,
+            selectedState = primary,
+            sliderProgress = primary
+        )
     }
 
     val view = LocalView.current
