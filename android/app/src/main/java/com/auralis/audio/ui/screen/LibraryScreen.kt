@@ -54,6 +54,7 @@ import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.ImageSearch
 import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.NewReleases
 import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.outlined.PlayArrow
@@ -63,6 +64,8 @@ import androidx.compose.material.icons.outlined.Shuffle
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -1000,40 +1003,49 @@ fun LibraryScreen(
                                                             overflow = TextOverflow.Ellipsis
                                                         )
                                                     }
-                                                    IconButton(
-                                                        onClick = { onMoveQueueItem(idx, idx - 1) },
-                                                        enabled = idx > 0,
-                                                        modifier = Modifier.minimumInteractiveComponentSize()
-                                                    ) {
-                                                        Icon(
-                                                            Icons.Outlined.ArrowUpward,
-                                                            contentDescription = "Move up",
-                                                            tint = if (idx > 0) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
-                                                            modifier = Modifier.size(18.dp)
-                                                        )
-                                                    }
-                                                    IconButton(
-                                                        onClick = { onMoveQueueItem(idx, idx + 1) },
-                                                        enabled = idx < playback.queue.lastIndex,
-                                                        modifier = Modifier.minimumInteractiveComponentSize()
-                                                    ) {
-                                                        Icon(
-                                                            Icons.Outlined.ArrowDownward,
-                                                            contentDescription = "Move down",
-                                                            tint = if (idx < playback.queue.lastIndex) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
-                                                            modifier = Modifier.size(18.dp)
-                                                        )
-                                                    }
-                                                    IconButton(
-                                                        onClick = { onRemoveFromQueue(idx) },
-                                                        modifier = Modifier.minimumInteractiveComponentSize()
-                                                    ) {
-                                                        Icon(
-                                                            Icons.Outlined.Close,
-                                                            contentDescription = "Remove from queue",
-                                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                            modifier = Modifier.size(18.dp)
-                                                        )
+                                                    var queueActionsExpanded by remember(item.id) { mutableStateOf(false) }
+                                                    Box {
+                                                        IconButton(
+                                                            onClick = { queueActionsExpanded = true },
+                                                            modifier = Modifier.minimumInteractiveComponentSize()
+                                                        ) {
+                                                            Icon(
+                                                                Icons.Outlined.MoreVert,
+                                                                contentDescription = "Queue item actions",
+                                                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                                            )
+                                                        }
+                                                        DropdownMenu(
+                                                            expanded = queueActionsExpanded,
+                                                            onDismissRequest = { queueActionsExpanded = false }
+                                                        ) {
+                                                            DropdownMenuItem(
+                                                                text = { Text("Move up") },
+                                                                leadingIcon = { Icon(Icons.Outlined.ArrowUpward, contentDescription = null) },
+                                                                enabled = idx > 0,
+                                                                onClick = {
+                                                                    queueActionsExpanded = false
+                                                                    onMoveQueueItem(idx, idx - 1)
+                                                                }
+                                                            )
+                                                            DropdownMenuItem(
+                                                                text = { Text("Move down") },
+                                                                leadingIcon = { Icon(Icons.Outlined.ArrowDownward, contentDescription = null) },
+                                                                enabled = idx < playback.queue.lastIndex,
+                                                                onClick = {
+                                                                    queueActionsExpanded = false
+                                                                    onMoveQueueItem(idx, idx + 1)
+                                                                }
+                                                            )
+                                                            DropdownMenuItem(
+                                                                text = { Text("Remove from queue") },
+                                                                leadingIcon = { Icon(Icons.Outlined.Close, contentDescription = null) },
+                                                                onClick = {
+                                                                    queueActionsExpanded = false
+                                                                    onRemoveFromQueue(idx)
+                                                                }
+                                                            )
+                                                        }
                                                     }
                                                 }
                                             }
