@@ -74,10 +74,14 @@ internal fun AuralisDashboardExperience(
     val library = uiState.library
     val activeTrack = playback.currentTrack
     val semantic = LocalAuralisSemanticColors.current
-    val recentTracks = remember(library.tracks, library.recentlyPlayedIds) {
+    val (recentTracks, hasRecentPlaybackHistory) = remember(library.tracks, library.recentlyPlayedIds) {
         val byId = library.tracks.associateBy { it.id }
-        library.recentlyPlayedIds.mapNotNull(byId::get).take(8)
-            .ifEmpty { library.tracks.sortedByDescending { it.dateAddedSec }.take(8) }
+        val playedTracks = library.recentlyPlayedIds.mapNotNull(byId::get).take(8)
+        if (playedTracks.isNotEmpty()) {
+            playedTracks to true
+        } else {
+            library.tracks.sortedByDescending { it.dateAddedSec }.take(8) to false
+        }
     }
 
     LazyColumn(
@@ -167,7 +171,7 @@ internal fun AuralisDashboardExperience(
         if (library.tracks.isNotEmpty()) {
             item {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Recently in rotation", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.Bold)
+                    Text(if (hasRecentPlaybackHistory) "Recently played" else "Recently added", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.Bold)
                     Text("SEE ALL", style = MaterialTheme.typography.labelSmall, color = semantic.primaryAccent, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { onNavigate(AuralisDestination.SONGS) }.padding(6.dp))
                 }
             }
