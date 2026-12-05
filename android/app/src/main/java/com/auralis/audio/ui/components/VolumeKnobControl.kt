@@ -183,7 +183,8 @@ fun RotaryVolumeKnob(
                             val cx = size.width / 2f
                             val cy = size.height / 2f
                             val dist = kotlin.math.hypot(startOffset.x - cx, startOffset.y - cy)
-                            usedRadial = variant == VolumeKnobVariant.EXPANDED && dist > size.minDimension * 0.24f
+                            val minDimensionPx = minOf(size.width, size.height).toFloat()
+                            usedRadial = variant == VolumeKnobVariant.EXPANDED && dist > minDimensionPx * 0.24f
                             startAngleRad = atan2((startOffset.y - cy).toDouble(), (startOffset.x - cx).toDouble())
                             lastHapticBucket = (dragStartVal * 10f).roundToInt()
                         },
