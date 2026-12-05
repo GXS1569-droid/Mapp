@@ -700,10 +700,14 @@ fun PlayerScreen(
                 }
 
                 UiComponentId.PLAYER_TRANSPORT_CONTROLS -> {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    AuralisStyledSurface(
+                        contentPadding = 12.dp,
+                        highlighted = playback.isPlaying
                     ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
                         val playButtonSize = when (sizePreset) {
                             ComponentSizePreset.COMPACT -> 56.dp
                             ComponentSizePreset.STANDARD -> 64.dp
@@ -780,7 +784,15 @@ fun PlayerScreen(
                                     uiConfig.componentStyle.buttonStyle == UiButtonStyle.GLASS ||
                                     uiConfig.designSystem == UiDesignSystem.NEON_FLOW
                                 ) {
-                                    BorderStroke(1.5.dp, semanticColors.primaryAccent)
+                                    BorderStroke(
+                                        1.5.dp,
+                                        Brush.linearGradient(
+                                            colors = listOf(
+                                                semanticColors.primaryAccent,
+                                                semanticColors.secondaryAccent
+                                            )
+                                        )
+                                    )
                                 } else null
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
@@ -857,6 +869,7 @@ fun PlayerScreen(
                                     modifier = Modifier.padding(10.dp)
                                 )
                             }
+                        }
                         }
                     }
                 }
