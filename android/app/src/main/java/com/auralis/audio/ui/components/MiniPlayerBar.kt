@@ -30,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -116,7 +117,20 @@ fun MiniPlayerBar(
         tonalElevation = 0.dp,
         shadowElevation = if (uiConfig.designSystem == UiDesignSystem.MINIMAL_FUSION) 0.dp else 4.dp,
         border = if (isFloating || uiConfig.designSystem == UiDesignSystem.NEON_FLOW) {
-            BorderStroke(1.dp, borderColor)
+            BorderStroke(
+                1.dp,
+                if (uiConfig.designSystem == UiDesignSystem.MODERN_GLASS) {
+                    Brush.linearGradient(
+                        listOf(
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.68f),
+                            MaterialTheme.colorScheme.secondary.copy(alpha = 0.38f),
+                            Color.White.copy(alpha = 0.16f)
+                        )
+                    )
+                } else {
+                    borderColor
+                }
+            )
         } else null
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
