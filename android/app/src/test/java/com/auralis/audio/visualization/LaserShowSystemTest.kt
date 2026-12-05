@@ -462,7 +462,8 @@ class LaserShowSystemTest {
             visualizationMode = VisualizationEngineMode.AURALIS_VISUAL_ENGINE
         )
 
-        state = coordinator.recordLaserShowError(state, "Shader link issue")
+        coordinator.onLaserShowError("Shader link issue")
+        state = coordinator.applyTo(state)
         // Error must stay hidden while in 300-vis mode
         assertNull(state.lastErrorMessage)
 
