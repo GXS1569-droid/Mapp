@@ -36,11 +36,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.auralis.audio.artwork.AlbumArtworkManager
 import com.auralis.audio.domain.model.AudioTrack
+import com.auralis.audio.ui.design.LocalAuralisUiConfig
 
 @Composable
 fun LibraryTrackRow(
@@ -58,48 +60,69 @@ fun LibraryTrackRow(
     removeFromPlaylistId: String? = null,
     onRemoveFromPlaylist: ((String, String) -> Unit)? = null
 ) {
+    val uiConfig = LocalAuralisUiConfig.current
+    val cardRadius = uiConfig.componentStyle.cornerRadiusDp.coerceIn(6f, 20f).dp
+    val artRadius = (cardRadius.value * 0.6f).coerceIn(5f, 12f).dp
+    val surfaceAlpha = uiConfig.colors.surfaceAlpha.coerceIn(0.35f, 1.0f)
+
     val itemArt = rememberTrackArtwork(
         track = item,
         artworkManager = artworkManager,
         artworkRevision = artworkRevision,
-        maxDimensionPx = 160
+        maxDimensionPx = 180
     )
     var menuExpanded by remember(item.id) { mutableStateOf(false) }
 
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(cardRadius),
         color = if (isCurrent) {
-            MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+            MaterialTheme.colorScheme.primary.copy(alpha = 0.13f)
         } else {
-            MaterialTheme.colorScheme.surface
+            MaterialTheme.colorScheme.surface.copy(alpha = surfaceAlpha)
         },
         contentColor = MaterialTheme.colorScheme.onSurface,
         border = BorderStroke(
-            width = 1.dp,
+            width = if (isCurrent) 1.2.dp else 1.dp,
             color = if (isCurrent) {
-                MaterialTheme.colorScheme.primary.copy(alpha = 0.62f)
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
             } else {
-                MaterialTheme.colorScheme.outline.copy(alpha = 0.42f)
+                MaterialTheme.colorScheme.outline.copy(alpha = 0.36f)
             }
         )
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .defaultMinSize(minHeight = 56.dp)
+                .defaultMinSize(minHeight = if (uiConfig.componentStyle.compactDensity) 56.dp else 62.dp)
                 .clickable(onClick = onPlay)
-                .padding(vertical = 7.dp, horizontal = 9.dp),
+                .padding(
+                    vertical = if (uiConfig.componentStyle.compactDensity) 6.dp else 8.dp,
+                    horizontal = 10.dp
+                ),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            AlbumArtworkCover(
-                track = item,
-                resolvedArtwork = itemArt,
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(7.dp))
-            )
+            Surface(
+                shape = RoundedCornerShape(artRadius),
+                border = BorderStroke(
+                    width = 0.8.dp,
+                    color = if (isCurrent) {
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.48f)
+                    } else {
+                        MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
+                    }
+                ),
+                color = MaterialTheme.colorScheme.surfaceVariant
+            ) {
+                AlbumArtworkCover(
+                    track = item,
+                    resolvedArtwork = itemArt,
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(RoundedCornerShape(artRadius))
+                )
+            }
             Column(modifier = Modifier.weight(1f)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -115,8 +138,8 @@ fun LibraryTrackRow(
                     }
                     Text(
                         text = item.title,
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
                         color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -124,7 +147,7 @@ fun LibraryTrackRow(
                 }
                 Text(
                     text = "${item.artist} · ${item.album}",
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -133,8 +156,13 @@ fun LibraryTrackRow(
             if (item.durationMs > 0L) {
                 Text(
                     text = formatTrackDurationMs(item.durationMs),
-                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                    color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = FontFamily.Monospace,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
             IconButton(
@@ -145,7 +173,7 @@ fun LibraryTrackRow(
                     imageVector = if (isFav) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder,
                     contentDescription = "Favorite",
                     tint = if (isFav) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(19.dp)
                 )
             }
             Box {
@@ -156,7 +184,8 @@ fun LibraryTrackRow(
                     Icon(
                         imageVector = Icons.Outlined.MoreVert,
                         contentDescription = "Track actions",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
                 DropdownMenu(

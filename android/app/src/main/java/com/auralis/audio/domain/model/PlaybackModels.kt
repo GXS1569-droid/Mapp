@@ -102,6 +102,13 @@ enum class ArtworkAssignmentScope(val label: String) {
     ENTIRE_ALBUM("Entire Album")
 }
 
+enum class ArtworkMatchTier(val label: String) {
+    STRONG("Strong match"),
+    POSSIBLE("Possible match"),
+    WEAK("Weak match"),
+    REJECTED("Rejected")
+}
+
 data class OnlineArtworkCandidate(
     val id: String,
     val title: String,
@@ -112,7 +119,13 @@ data class OnlineArtworkCandidate(
     val resolutionLabel: String,
     val providerName: String,
     val licenseAndTermsNote: String,
-    val releaseId: String? = null
+    val releaseId: String? = null,
+    val matchTier: ArtworkMatchTier = ArtworkMatchTier.POSSIBLE,
+    val matchScore: Int = 0,
+    val matchReason: String = "",
+    val matchedProviders: List<String> = emptyList(),
+    val releaseGroupId: String? = null,
+    val isCompilation: Boolean = false
 )
 
 data class PlaybackState(

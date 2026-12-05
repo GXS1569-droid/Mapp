@@ -36,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.auralis.audio.domain.model.AudioEffectsState
@@ -254,7 +255,12 @@ fun AudioStudioScreen(
                             "Swipe left for Equalizer · 64-bit DSP"
                         },
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 8.dp)
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         repeat(2) { index ->
@@ -282,7 +288,8 @@ fun AudioStudioScreen(
             uiState = uiState,
             onExecuteTile = onExecuteFeatureTile,
             onCustomize = onOpenCustomizeFeatures,
-            modifier = Modifier.padding(horizontal = AuralisSpacing.md, vertical = 2.dp)
+            horizontalPadding = AuralisSpacing.md,
+            modifier = Modifier.padding(top = 2.dp, bottom = 4.dp)
         )
 
         HorizontalPager(
@@ -376,16 +383,22 @@ fun AudioStudioScreen(
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Column(modifier = Modifier.weight(1f)) {
+                                        Column(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .padding(end = 8.dp)
+                                        ) {
                                             Row(
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                                             ) {
                                                 Text(
-                                                    text = "DSP EFFECTS RACK",
+                                                    text = "DSP Effects Rack",
                                                     style = MaterialTheme.typography.titleMedium,
                                                     fontWeight = FontWeight.Bold,
-                                                    color = MaterialTheme.colorScheme.onSurface
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
                                                 )
                                                 PowerampMetricBadge(
                                                     text = if (fx.effectsMasterEnabled) "ON" else "OFF",
@@ -396,7 +409,9 @@ fun AudioStudioScreen(
                                             Text(
                                                 text = "Chain: ${activeEffectPreset?.name ?: "Custom Chain"} · 64-bit PCM",
                                                 style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                         }
                                         Switch(
@@ -461,7 +476,10 @@ private fun AudioStudioPageTab(
                 text = title,
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
-                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
             PowerampMetricBadge(
                 text = subtitle,

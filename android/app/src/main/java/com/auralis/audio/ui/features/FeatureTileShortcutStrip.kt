@@ -2,25 +2,28 @@ package com.auralis.audio.ui.features
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -28,6 +31,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.auralis.audio.domain.model.FeatureTileDefinition
 import com.auralis.audio.ui.components.PowerampMetricBadge
@@ -45,29 +49,40 @@ fun FeatureTileShortcutStrip(
     uiState: AuralisUiState,
     onExecuteTile: (FeatureTileDefinition) -> Unit,
     onCustomize: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    horizontalPadding: Dp = 0.dp
 ) {
     val uiConfig = LocalAuralisUiConfig.current
     val corner = (uiConfig.componentStyle.cornerRadiusDp * 0.65f).coerceIn(6f, 16f).dp
     val surfaceAlpha = uiConfig.colors.surfaceAlpha
+    val listState = rememberLazyListState()
+    val snapFlingBehavior = rememberSnapFlingBehavior(lazyListState = listState)
 
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = horizontalPadding),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = title.uppercase(),
-                style = MaterialTheme.typography.labelMedium,
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 8.dp)
             )
             TextButton(
                 onClick = onCustomize,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                 modifier = Modifier.defaultMinSize(minHeight = 36.dp)
             ) {
                 Icon(
@@ -75,8 +90,14 @@ fun FeatureTileShortcutStrip(
                     contentDescription = null,
                     modifier = Modifier.size(14.dp)
                 )
-                androidx.compose.foundation.layout.Spacer(modifier = Modifier.size(4.dp))
-                Text("Customize", style = MaterialTheme.typography.labelMedium)
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    text = "Customize",
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
 
@@ -84,6 +105,7 @@ fun FeatureTileShortcutStrip(
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .padding(horizontal = horizontalPadding)
                     .clip(RoundedCornerShape(corner))
                     .clickable(onClick = onCustomize),
                 shape = RoundedCornerShape(corner),
@@ -98,7 +120,10 @@ fun FeatureTileShortcutStrip(
                     Text(
                         text = "No active shortcuts configured. Tap to customize.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 8.dp)
                     )
                     Icon(
                         imageVector = Icons.Outlined.Tune,
@@ -109,18 +134,19 @@ fun FeatureTileShortcutStrip(
                 }
             }
         } else {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
+            LazyRow(
+                state = listState,
+                flingBehavior = snapFlingBehavior,
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = horizontalPadding),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                activeTiles.forEach { def ->
+                items(activeTiles, key = { it.id }) { def ->
                     val runtime = resolveFeatureTileRuntime(def, uiState)
                     Surface(
                         modifier = Modifier
-                            .defaultMinSize(minHeight = 44.dp)
+                            .defaultMinSize(minHeight = 42.dp)
                             .alpha(if (runtime.enabled) 1f else 0.5f)
                             .clip(RoundedCornerShape(corner))
                             .clickable(enabled = runtime.enabled) { onExecuteTile(def) },
@@ -169,6 +195,7 @@ fun FeatureTileShortcutStrip(
                                     MaterialTheme.colorScheme.onSurface
                                 },
                                 maxLines = 1,
+                                softWrap = false,
                                 overflow = TextOverflow.Ellipsis
                             )
                             runtime.badgeText?.let { badge ->

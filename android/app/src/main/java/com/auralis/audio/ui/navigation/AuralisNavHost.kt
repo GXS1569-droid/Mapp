@@ -3,6 +3,8 @@ package com.auralis.audio.ui.navigation
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -25,6 +27,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -328,84 +331,134 @@ fun AuralisRootScaffold(
                                     title = {
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                                         ) {
-                                            val titleText = when {
-                                                currentDestination == AuralisDestination.AUDIO_STUDIO ||
-                                                    currentDestination == AuralisDestination.EQUALIZER ||
-                                                    currentDestination == AuralisDestination.EFFECTS ->
-                                                    "Audio Studio · ${activeEqTab.label}"
-                                                currentDestination == AuralisDestination.PLAYER &&
-                                                    uiState.playback.queue.isNotEmpty() &&
-                                                    uiState.playback.currentIndex >= 0 ->
-                                                    "Now Playing · ${uiState.playback.currentIndex + 1}/${uiState.playback.queue.size}"
-                                                else -> currentDestination.label
-                                            }
-                                        Text(
-                                            text = titleText,
-                                            style = MaterialTheme.typography.titleLarge,
-                                            fontWeight = FontWeight.Bold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                },
-                                actions = {
-                                    if (currentDestination == AuralisDestination.PLAYER) {
-                                        IconButton(
-                                            onClick = {
-                                                viewModel.setPlayerInlineVisualizer(!uiState.settings.playerInlineVisualizer)
-                                            }
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Outlined.AutoGraph,
-                                                contentDescription = "Toggle inline visualizer",
-                                                tint = if (uiState.settings.playerInlineVisualizer) {
-                                                    MaterialTheme.colorScheme.primary
-                                                } else {
-                                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                            if (currentDestination == AuralisDestination.DASHBOARD) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(28.dp)
+                                                        .clip(RoundedCornerShape(8.dp))
+                                                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
+                                                        .border(
+                                                            width = 1.dp,
+                                                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f),
+                                                            shape = RoundedCornerShape(8.dp)
+                                                        ),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Image(
+                                                        painter = painterResource(R.drawable.ic_auralis_logo),
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
                                                 }
-                                            )
-                                        }
-                                        IconButton(onClick = { navigateTo(AuralisDestination.AUDIO_STUDIO) }) {
-                                            Icon(
-                                                imageVector = Icons.Outlined.Equalizer,
-                                                contentDescription = "Open Audio Studio",
-                                                tint = if (uiState.equalizer.enabled || uiState.effects.effectsMasterEnabled) {
-                                                    MaterialTheme.colorScheme.primary
-                                                } else {
-                                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                            }
+                                            Column(modifier = Modifier.weight(1f, fill = false)) {
+                                                val titleText = when {
+                                                    currentDestination == AuralisDestination.DASHBOARD -> "Auralis"
+                                                    currentDestination == AuralisDestination.AUDIO_STUDIO ||
+                                                        currentDestination == AuralisDestination.EQUALIZER ||
+                                                        currentDestination == AuralisDestination.EFFECTS ->
+                                                        "Audio Studio · ${activeEqTab.label}"
+                                                    currentDestination == AuralisDestination.PLAYER &&
+                                                        uiState.playback.queue.isNotEmpty() &&
+                                                        uiState.playback.currentIndex >= 0 ->
+                                                        "Now Playing · ${uiState.playback.currentIndex + 1}/${uiState.playback.queue.size}"
+                                                    else -> currentDestination.label
                                                 }
-                                            )
+                                                Text(
+                                                    text = titleText,
+                                                    style = MaterialTheme.typography.titleLarge,
+                                                    fontWeight = FontWeight.Bold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                if (currentDestination == AuralisDestination.DASHBOARD && uiState.library.tracks.isNotEmpty()) {
+                                                    Text(
+                                                        text = "${uiState.library.tracks.size} tracks · ${uiState.library.albums.size} albums",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            }
                                         }
-                                    } else if (currentDestination == AuralisDestination.UI_STUDIO) {
-                                        Text(
-                                            text = uiConfig.designSystem.displayName,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.padding(end = 12.dp)
-                                        )
-                                    } else {
-                                        if (uiState.playback.currentTrack != null) {
-                                            IconButton(onClick = openPlayer) {
+                                    },
+                                    actions = {
+                                        if (currentDestination == AuralisDestination.PLAYER) {
+                                            IconButton(
+                                                onClick = {
+                                                    viewModel.setPlayerInlineVisualizer(!uiState.settings.playerInlineVisualizer)
+                                                }
+                                            ) {
                                                 Icon(
-                                                    imageVector = Icons.Outlined.PlayCircle,
-                                                    contentDescription = "Open Now Playing",
-                                                    tint = MaterialTheme.colorScheme.primary
+                                                    imageVector = Icons.Outlined.AutoGraph,
+                                                    contentDescription = "Toggle inline visualizer",
+                                                    tint = if (uiState.settings.playerInlineVisualizer) {
+                                                        MaterialTheme.colorScheme.primary
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                                    }
                                                 )
                                             }
+                                            IconButton(onClick = { navigateTo(AuralisDestination.AUDIO_STUDIO) }) {
+                                                Icon(
+                                                    imageVector = Icons.Outlined.Equalizer,
+                                                    contentDescription = "Open Audio Studio",
+                                                    tint = if (uiState.equalizer.enabled || uiState.effects.effectsMasterEnabled) {
+                                                        MaterialTheme.colorScheme.primary
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                                    }
+                                                )
+                                            }
+                                        } else if (currentDestination == AuralisDestination.UI_STUDIO) {
+                                            Text(
+                                                text = uiConfig.designSystem.displayName,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.primary,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                modifier = Modifier.padding(end = 12.dp)
+                                            )
+                                        } else {
+                                            if (uiState.playback.currentTrack != null) {
+                                                IconButton(onClick = openPlayer) {
+                                                    Box(contentAlignment = Alignment.TopEnd) {
+                                                        Icon(
+                                                            imageVector = Icons.Outlined.PlayCircle,
+                                                            contentDescription = "Open Now Playing",
+                                                            tint = MaterialTheme.colorScheme.primary
+                                                        )
+                                                        if (uiState.playback.isPlaying) {
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .size(7.dp)
+                                                                    .clip(CircleShape)
+                                                                    .background(MaterialTheme.colorScheme.primary)
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
                                         }
-                                    }
-                                },
-                                colors = TopAppBarDefaults.topAppBarColors(
-                                    containerColor = MaterialTheme.colorScheme.surface.copy(
-                                        alpha = if (uiConfig.designSystem == UiDesignSystem.MINIMAL_FUSION) 0.96f else 0.72f
-                                    ),
-                                    titleContentColor = MaterialTheme.colorScheme.onSurface,
-                                    navigationIconContentColor = MaterialTheme.colorScheme.onSurface,
-                                    actionIconContentColor = MaterialTheme.colorScheme.onSurface
+                                    },
+                                    colors = TopAppBarDefaults.topAppBarColors(
+                                        containerColor = MaterialTheme.colorScheme.surface.copy(
+                                            alpha = if (uiConfig.designSystem == UiDesignSystem.MINIMAL_FUSION) 0.96f else 0.78f
+                                        ),
+                                        titleContentColor = MaterialTheme.colorScheme.onSurface,
+                                        navigationIconContentColor = MaterialTheme.colorScheme.onSurface,
+                                        actionIconContentColor = MaterialTheme.colorScheme.onSurface
+                                    )
                                 )
-                            )
+                                if (!navAtTop) {
+                                    HorizontalDivider(
+                                        thickness = 0.8.dp,
+                                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+                                    )
+                                }
 
                             if (navAtTop) {
                                 AuralisAdaptiveNavBar(
@@ -643,6 +696,7 @@ fun AuralisRootScaffold(
                         onDownloadAndApplyArtwork = viewModel::downloadAndApplySelectedArtwork,
                         onAssignLocalArtworkUri = viewModel::assignLocalArtworkUri,
                         onRemoveAssignedArtwork = viewModel::removeAssignedArtwork,
+                        onToggleWeakArtworkMatches = viewModel::toggleShowWeakArtworkMatches,
                         onOpenEqualizer = {
                             activeEqTabName = EqualizerWorkspaceTab.GRAPHIC.name
                             navigateTo(AuralisDestination.AUDIO_STUDIO)
@@ -1075,30 +1129,36 @@ private fun AuralisAdaptiveNavBar(
     val visibleTabIds = nav.visibleBottomTabs()
     val isFloating = nav.navBarPosition == UiNavBarPosition.FLOATING
     val style = nav.navBarStyle
+    val reducedMotion = LocalAuralisMotionReduced.current
+    val animMs = if (uiConfig.animation.enabled && !(uiConfig.animation.respectReducedMotion && reducedMotion)) {
+        uiConfig.animation.durationMs(180)
+    } else {
+        0
+    }
 
     val radius = when {
-        isFloating || style == UiNavBarStyle.LIQUID_CAPSULE -> 26.dp
+        isFloating || style == UiNavBarStyle.LIQUID_CAPSULE -> 24.dp
         style == UiNavBarStyle.GLASS_FLOAT -> 18.dp
         else -> 0.dp
     }
     val containerColor = when (style) {
         UiNavBarStyle.SOLID_DOCK -> MaterialTheme.colorScheme.surface
-        UiNavBarStyle.GLASS_FLOAT -> MaterialTheme.colorScheme.surface.copy(alpha = uiConfig.colors.surfaceAlpha.coerceIn(0.55f, 0.92f))
+        UiNavBarStyle.GLASS_FLOAT -> MaterialTheme.colorScheme.surface.copy(alpha = uiConfig.colors.surfaceAlpha.coerceIn(0.62f, 0.94f))
         UiNavBarStyle.MINIMAL_HAIRLINE -> MaterialTheme.colorScheme.background
-        UiNavBarStyle.NEON_EDGE -> MaterialTheme.colorScheme.background.copy(alpha = 0.94f)
-        UiNavBarStyle.LIQUID_CAPSULE -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = uiConfig.colors.surfaceAlpha.coerceIn(0.62f, 0.95f))
+        UiNavBarStyle.NEON_EDGE -> MaterialTheme.colorScheme.background.copy(alpha = 0.95f)
+        UiNavBarStyle.LIQUID_CAPSULE -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = uiConfig.colors.surfaceAlpha.coerceIn(0.68f, 0.96f))
     }
     val border = when (style) {
-        UiNavBarStyle.MINIMAL_HAIRLINE -> BorderStroke(0.8.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
-        UiNavBarStyle.NEON_EDGE -> BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.72f))
-        UiNavBarStyle.GLASS_FLOAT -> BorderStroke(1.dp, Color.White.copy(alpha = 0.16f))
-        UiNavBarStyle.LIQUID_CAPSULE -> BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
+        UiNavBarStyle.MINIMAL_HAIRLINE -> BorderStroke(0.8.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.42f))
+        UiNavBarStyle.NEON_EDGE -> BorderStroke(1.1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.68f))
+        UiNavBarStyle.GLASS_FLOAT -> BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
+        UiNavBarStyle.LIQUID_CAPSULE -> BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.32f))
         UiNavBarStyle.SOLID_DOCK -> null
     }
     val outerModifier = if (isFloating || style == UiNavBarStyle.GLASS_FLOAT || style == UiNavBarStyle.LIQUID_CAPSULE) {
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 6.dp)
+            .padding(horizontal = 12.dp, vertical = 6.dp)
     } else {
         Modifier.fillMaxWidth()
     }
@@ -1117,15 +1177,15 @@ private fun AuralisAdaptiveNavBar(
         Column(modifier = Modifier.fillMaxWidth()) {
             if (!isFloating && style == UiNavBarStyle.SOLID_DOCK) {
                 HorizontalDivider(
-                    thickness = 1.dp,
-                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)
+                    thickness = 0.8.dp,
+                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
                 )
             }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
+                    .padding(horizontal = 6.dp, vertical = 5.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 visibleTabIds.forEach { tabId ->
@@ -1137,36 +1197,54 @@ private fun AuralisAdaptiveNavBar(
                         currentDestination == targetDestination
                     }
                     val pillCorner = when (uiConfig.componentStyle.iconStyle) {
-                        com.auralis.audio.domain.model.UiIconStyle.SHARP -> 4.dp
-                        com.auralis.audio.domain.model.UiIconStyle.ROUNDED -> 18.dp
+                        com.auralis.audio.domain.model.UiIconStyle.SHARP -> 6.dp
+                        com.auralis.audio.domain.model.UiIconStyle.ROUNDED -> 16.dp
                         com.auralis.audio.domain.model.UiIconStyle.OUTLINED ->
-                            if (style == UiNavBarStyle.LIQUID_CAPSULE) 20.dp else 10.dp
+                            if (style == UiNavBarStyle.LIQUID_CAPSULE) 20.dp else 12.dp
                     }
-                    val tabColor = if (selected) semanticColors.selectedState else semanticColors.secondaryIcon
+                    val tabColor by animateColorAsState(
+                        targetValue = if (selected) semanticColors.selectedState else semanticColors.secondaryIcon,
+                        animationSpec = tween(animMs),
+                        label = "nav_tab_fg_${tabId.name}"
+                    )
+                    val indicatorBg by animateColorAsState(
+                        targetValue = if (selected) {
+                            semanticColors.selectedState.copy(
+                                alpha = if (style == UiNavBarStyle.MINIMAL_HAIRLINE) 0.12f else 0.16f
+                            )
+                        } else {
+                            Color.Transparent
+                        },
+                        animationSpec = tween(animMs),
+                        label = "nav_tab_bg_${tabId.name}"
+                    )
+
                     Column(
                         modifier = Modifier
                             .weight(1f)
-                            .defaultMinSize(minHeight = 48.dp)
+                            .defaultMinSize(minHeight = 50.dp)
                             .clip(RoundedCornerShape(pillCorner))
-                            .background(
-                                if (selected) {
-                                    semanticColors.selectedState.copy(
-                                        alpha = if (style == UiNavBarStyle.MINIMAL_HAIRLINE) 0.12f else 0.18f
-                                    )
-                                } else {
-                                    Color.Transparent
-                                }
-                            )
+                            .background(indicatorBg)
                             .clickable { onSelectDestination(targetDestination) }
-                            .padding(vertical = if (nav.showNavLabels) 6.dp else 9.dp),
+                            .padding(
+                                horizontal = 4.dp,
+                                vertical = if (nav.showNavLabels) 5.dp else 9.dp
+                            ),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)
+                        verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)
                     ) {
+                        Box(
+                            modifier = Modifier
+                                .width(if (selected) 20.dp else 0.dp)
+                                .height(2.5.dp)
+                                .clip(CircleShape)
+                                .background(if (selected) semanticColors.selectedState else Color.Transparent)
+                        )
                         Icon(
                             imageVector = tabId.resolveIcon(selected = selected),
                             contentDescription = nav.labelFor(tabId),
                             tint = tabColor,
-                            modifier = Modifier.size(21.dp)
+                            modifier = Modifier.size(if (selected) 22.dp else 20.dp)
                         )
                         if (nav.showNavLabels) {
                             Text(
@@ -1175,6 +1253,7 @@ private fun AuralisAdaptiveNavBar(
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                 color = tabColor,
                                 maxLines = 1,
+                                softWrap = false,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
@@ -1195,51 +1274,82 @@ private fun AuralisAdaptiveNavRail(
     val visibleTabIds = nav.visibleBottomTabs()
     val semanticColors = com.auralis.audio.ui.design.LocalAuralisSemanticColors.current
 
-    NavigationRail(
-        modifier = Modifier
-            .statusBarsPadding()
-            .navigationBarsPadding(),
-        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = uiConfig.colors.surfaceAlpha.coerceIn(0.75f, 0.96f)),
-        contentColor = MaterialTheme.colorScheme.onSurface
-    ) {
-        Spacer(modifier = Modifier.height(12.dp))
-        visibleTabIds.forEach { tabId ->
-            val primaryTab = AuralisPrimaryTab.fromNavTabId(tabId)
-            val targetDestination = tabId.resolveDestination()
-            val selected = if (primaryTab != null) {
-                primaryTab == currentDestination.primaryTab()
-            } else {
-                currentDestination == targetDestination
-            }
-            NavigationRailItem(
-                selected = selected,
-                onClick = { onSelectDestination(targetDestination) },
-                icon = {
-                    Icon(
-                        imageVector = tabId.resolveIcon(selected = selected),
-                        contentDescription = nav.labelFor(tabId),
+    Row(modifier = Modifier.fillMaxHeight()) {
+        NavigationRail(
+            modifier = Modifier
+                .statusBarsPadding()
+                .navigationBarsPadding(),
+            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = uiConfig.colors.surfaceAlpha.coerceIn(0.75f, 0.96f)),
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            header = {
+                Box(
+                    modifier = Modifier
+                        .padding(top = 12.dp, bottom = 8.dp)
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
+                        .border(
+                            width = 1.dp,
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f),
+                            shape = RoundedCornerShape(10.dp)
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Image(
+                        painter = painterResource(R.drawable.ic_auralis_logo),
+                        contentDescription = "Auralis",
                         modifier = Modifier.size(22.dp)
                     )
-                },
-                label = if (nav.showNavLabels) {
-                    {
-                        Text(
-                            text = nav.labelFor(tabId),
-                            style = MaterialTheme.typography.labelMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                }
+            }
+        ) {
+            Spacer(modifier = Modifier.height(6.dp))
+            visibleTabIds.forEach { tabId ->
+                val primaryTab = AuralisPrimaryTab.fromNavTabId(tabId)
+                val targetDestination = tabId.resolveDestination()
+                val selected = if (primaryTab != null) {
+                    primaryTab == currentDestination.primaryTab()
+                } else {
+                    currentDestination == targetDestination
+                }
+                NavigationRailItem(
+                    selected = selected,
+                    onClick = { onSelectDestination(targetDestination) },
+                    icon = {
+                        Icon(
+                            imageVector = tabId.resolveIcon(selected = selected),
+                            contentDescription = nav.labelFor(tabId),
+                            modifier = Modifier.size(22.dp)
                         )
-                    }
-                } else null,
-                colors = NavigationRailItemDefaults.colors(
-                    selectedIconColor = semanticColors.selectedState,
-                    selectedTextColor = semanticColors.selectedState,
-                    indicatorColor = semanticColors.selectedState.copy(alpha = 0.18f),
-                    unselectedIconColor = semanticColors.secondaryIcon,
-                    unselectedTextColor = semanticColors.secondaryIcon
+                    },
+                    label = if (nav.showNavLabels) {
+                        {
+                            Text(
+                                text = nav.labelFor(tabId),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    } else null,
+                    colors = NavigationRailItemDefaults.colors(
+                        selectedIconColor = semanticColors.selectedState,
+                        selectedTextColor = semanticColors.selectedState,
+                        indicatorColor = semanticColors.selectedState.copy(alpha = 0.18f),
+                        unselectedIconColor = semanticColors.secondaryIcon,
+                        unselectedTextColor = semanticColors.secondaryIcon
+                    )
                 )
-            )
+            }
         }
+        Box(
+            modifier = Modifier
+                .width(0.8.dp)
+                .fillMaxHeight()
+                .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
+        )
     }
 }
 
@@ -1282,6 +1392,7 @@ private fun LibraryHostScreen(
         onDownloadAndApplyArtwork = viewModel::downloadAndApplySelectedArtwork,
         onAssignLocalArtworkUri = viewModel::assignLocalArtworkUri,
         onRemoveAssignedArtwork = viewModel::removeAssignedArtwork,
+        onToggleWeakArtworkMatches = viewModel::toggleShowWeakArtworkMatches,
         onOpenNowPlaying = onOpenNowPlaying,
         onSwitchLibrarySection = { nextSection ->
             val dest = when (nextSection) {

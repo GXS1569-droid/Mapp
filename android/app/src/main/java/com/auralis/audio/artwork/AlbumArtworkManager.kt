@@ -19,6 +19,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -260,7 +261,7 @@ class AlbumArtworkManager(
                 )
             )
             memoryCache.evictAll()
-            _artworkRevision.value = System.currentTimeMillis()
+            _artworkRevision.update { it + 1L }
             destFile.absolutePath
         }
     }
@@ -278,7 +279,7 @@ class AlbumArtworkManager(
         }
         libraryDao.deleteArtworkAssignment(targetKey)
         memoryCache.evictAll()
-        _artworkRevision.value = System.currentTimeMillis()
+        _artworkRevision.update { it + 1L }
     }
 
     private fun extractEmbeddedArtworkBytes(contentUriStr: String?): ByteArray? {

@@ -147,7 +147,10 @@ fun PowerampMetricBadge(
     ) {
         Text(
             text = text,
-            style = MaterialTheme.typography.labelMedium,
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                fontFeatureSettings = "tnum"
+            ),
             fontWeight = FontWeight.SemiBold,
             color = resolvedFg,
             maxLines = 1,
@@ -217,6 +220,7 @@ fun <T> PowerampSegmentedTabs(
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                         color = if (isSelected) semanticColors.selectedState else MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
+                        softWrap = false,
                         overflow = TextOverflow.Ellipsis,
                         textAlign = TextAlign.Center
                     )
@@ -271,7 +275,10 @@ fun PowerampVerticalEqSlider(
         if (showNumeric) {
             Text(
                 text = topLabel,
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                    fontFeatureSettings = "tnum"
+                ),
                 fontWeight = FontWeight.SemiBold,
                 color = if (enabled && kotlin.math.abs(value) > 0.1f) accentColor else MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,

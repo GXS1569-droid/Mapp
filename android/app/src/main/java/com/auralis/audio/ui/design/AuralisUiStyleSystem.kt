@@ -8,6 +8,7 @@ import android.os.Build
 import android.provider.Settings
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -24,13 +25,16 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -38,7 +42,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -56,6 +64,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -168,20 +177,20 @@ fun resolveTypography(config: UiTypographyConfig): Typography {
         bodyLarge = scaledStyle(14.5f, 20f, bodyWeight, 0f),
         bodyMedium = scaledStyle(13f, 18f, bodyWeight, 0f),
         bodySmall = scaledStyle(11.5f, 16f, bodyWeight, 0f),
-        labelLarge = scaledStyle(12.5f, 16f, labelWeight, 0.3f),
+        labelLarge = scaledStyle(12.5f, 16f, labelWeight, 0.15f),
         labelMedium = scaledStyle(
-            baseSp = 10.5f,
+            baseSp = 11f,
             lineHeightSp = 14f,
             weight = labelWeight,
             baseTrackingSp = 0.2f,
-            familyOverride = if (sanitized.fontFamily == UiFontFamilyOption.SERIF) fontFamily else FontFamily.Monospace
+            familyOverride = fontFamily
         ),
         labelSmall = scaledStyle(
-            baseSp = 9.5f,
+            baseSp = 10f,
             lineHeightSp = 13f,
             weight = labelWeight,
             baseTrackingSp = 0.25f,
-            familyOverride = if (sanitized.fontFamily == UiFontFamilyOption.SERIF) fontFamily else FontFamily.Monospace
+            familyOverride = fontFamily
         )
     )
 }
@@ -203,47 +212,233 @@ object AuralisCornerRadius {
     val xl = 28.dp
 }
 
+object AuralisIconSize {
+    val xs = 14.dp
+    val sm = 18.dp
+    val md = 20.dp
+    val lg = 24.dp
+    val hero = 28.dp
+}
+
+object AuralisTouchTarget {
+    val min = 48.dp
+    val compactChip = 40.dp
+}
+
 @Composable
 fun AuralisSectionHeader(
     title: String,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     actionLabel: String? = null,
-    onAction: (() -> Unit)? = null
+    onAction: (() -> Unit)? = null,
+    leadingIcon: ImageVector? = null,
+    badgeText: String? = null
 ) {
     Row(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (!subtitle.isNullOrBlank()) {
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (leadingIcon != null) {
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = leadingIcon,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (!badgeText.isNullOrBlank()) {
+                        Text(
+                            text = badgeText,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = FontFamily.Monospace,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+                if (!subtitle.isNullOrBlank()) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
         if (actionLabel != null && onAction != null) {
-            TextButton(onClick = onAction) {
+            TextButton(
+                onClick = onAction,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                modifier = Modifier.defaultMinSize(minHeight = 36.dp)
+            ) {
                 Text(
                     text = actionLabel,
                     style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.width(2.dp))
+                Icon(
+                    imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(16.dp)
                 )
             }
         }
+    }
+}
+
+@Composable
+fun AuralisFilterPill(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    leadingIcon: ImageVector? = null,
+    countBadge: String? = null
+) {
+    val uiConfig = LocalAuralisUiConfig.current
+    val semanticColors = LocalAuralisSemanticColors.current
+    val reducedMotion = LocalAuralisMotionReduced.current
+    val animMs = if (uiConfig.animation.enabled && !(uiConfig.animation.respectReducedMotion && reducedMotion)) {
+        uiConfig.animation.durationMs(180)
+    } else {
+        0
+    }
+    val pillRadius = when (uiConfig.designSystem) {
+        UiDesignSystem.MINIMAL_FUSION -> 4.dp
+        UiDesignSystem.LIQUID_UI -> 22.dp
+        else -> (uiConfig.componentStyle.cornerRadiusDp * 0.65f).coerceIn(8f, 18f).dp
+    }
+    val targetBg = if (selected) {
+        semanticColors.selectedState.copy(alpha = if (uiConfig.designSystem == UiDesignSystem.NEON_FLOW) 0.22f else 0.16f)
+    } else {
+        MaterialTheme.colorScheme.surface.copy(alpha = uiConfig.colors.surfaceAlpha)
+    }
+    val targetBorder = if (selected) {
+        semanticColors.selectedState.copy(alpha = 0.72f)
+    } else {
+        MaterialTheme.colorScheme.outline.copy(alpha = 0.42f)
+    }
+    val targetText = if (selected) semanticColors.selectedState else MaterialTheme.colorScheme.onSurfaceVariant
+
+    val bg by animateColorAsState(targetBg, tween(animMs), label = "pill_bg")
+    val borderColor by animateColorAsState(targetBorder, tween(animMs), label = "pill_border")
+    val contentColor by animateColorAsState(targetText, tween(animMs), label = "pill_fg")
+
+    Surface(
+        modifier = modifier
+            .defaultMinSize(minHeight = AuralisTouchTarget.compactChip)
+            .clip(RoundedCornerShape(pillRadius))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(pillRadius),
+        color = bg,
+        contentColor = contentColor,
+        border = BorderStroke(
+            width = if (selected) 1.2.dp else uiConfig.componentStyle.borderWidthDp.coerceIn(0.6f, 1.2f).dp,
+            color = borderColor
+        )
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            if (leadingIcon != null) {
+                Icon(
+                    imageVector = leadingIcon,
+                    contentDescription = null,
+                    tint = contentColor,
+                    modifier = Modifier.size(15.dp)
+                )
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                color = contentColor,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (!countBadge.isNullOrBlank()) {
+                Text(
+                    text = countBadge,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = FontFamily.Monospace,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = if (selected) semanticColors.selectedState else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun AuralisArtworkPlayBadge(
+    modifier: Modifier = Modifier,
+    sizeDp: Dp = 28.dp
+) {
+    Box(
+        modifier = modifier
+            .size(sizeDp)
+            .clip(CircleShape)
+            .background(Color.Black.copy(alpha = 0.62f))
+            .padding(2.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = Icons.Outlined.PlayArrow,
+            contentDescription = null,
+            tint = Color.White,
+            modifier = Modifier.size(sizeDp * 0.62f)
+        )
     }
 }
 
@@ -262,25 +457,24 @@ fun AuralisEmptyStateCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 12.dp, horizontal = 8.dp),
+                .padding(vertical = 14.dp, horizontal = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .background(
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
-                        shape = RoundedCornerShape(14.dp)
-                    ),
-                contentAlignment = Alignment.Center
+            Surface(
+                modifier = Modifier.size(52.dp),
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
             ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(24.dp)
-                )
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
             }
             Text(
                 text = title,
@@ -295,22 +489,39 @@ fun AuralisEmptyStateCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
             )
-            if (primaryActionLabel != null && onPrimaryAction != null ||
-                secondaryActionLabel != null && onSecondaryAction != null
-            ) {
+            val hasPrimary = primaryActionLabel != null && onPrimaryAction != null
+            val hasSecondary = secondaryActionLabel != null && onSecondaryAction != null
+            if (hasPrimary || hasSecondary) {
                 Spacer(modifier = Modifier.height(4.dp))
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = if (hasPrimary && hasSecondary) Modifier.fillMaxWidth() else Modifier,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (primaryActionLabel != null && onPrimaryAction != null) {
-                        Button(onClick = onPrimaryAction) {
-                            Text(primaryActionLabel)
+                    if (hasPrimary) {
+                        Button(
+                            onClick = onPrimaryAction!!,
+                            modifier = if (hasSecondary) Modifier.weight(1f) else Modifier
+                        ) {
+                            Text(
+                                text = primaryActionLabel!!,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
-                    if (secondaryActionLabel != null && onSecondaryAction != null) {
-                        OutlinedButton(onClick = onSecondaryAction) {
-                            Text(secondaryActionLabel)
+                    if (hasSecondary) {
+                        OutlinedButton(
+                            onClick = onSecondaryAction!!,
+                            modifier = if (hasPrimary) Modifier.weight(1f) else Modifier
+                        ) {
+                            Text(
+                                text = secondaryActionLabel!!,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }
@@ -594,6 +805,8 @@ fun AuralisStyledSurface(
     highlighted: Boolean = false,
     cornerRadiusOverride: Dp? = null,
     contentPadding: Dp? = null,
+    borderColorOverride: Color? = null,
+    surfaceColorOverride: Color? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val uiConfig = LocalAuralisUiConfig.current
@@ -602,25 +815,25 @@ fun AuralisStyledSurface(
     val pad = contentPadding ?: style.cardPaddingDp.dp
     val surfaceAlpha = uiConfig.colors.surfaceAlpha.coerceIn(0.25f, 1.0f)
 
-    val baseSurfaceColor = when (uiConfig.designSystem) {
+    val baseSurfaceColor = surfaceColorOverride ?: when (uiConfig.designSystem) {
         UiDesignSystem.MODERN_GLASS -> MaterialTheme.colorScheme.surface.copy(alpha = surfaceAlpha)
         UiDesignSystem.MINIMAL_FUSION -> MaterialTheme.colorScheme.surface
         UiDesignSystem.NEON_FLOW -> MaterialTheme.colorScheme.surface.copy(alpha = surfaceAlpha.coerceAtLeast(0.84f))
         UiDesignSystem.LIQUID_UI -> MaterialTheme.colorScheme.surface.copy(alpha = surfaceAlpha)
     }
 
-    val borderColor = when {
+    val borderColor = borderColorOverride ?: when {
         highlighted -> MaterialTheme.colorScheme.primary.copy(
             alpha = if (uiConfig.designSystem == UiDesignSystem.NEON_FLOW) 0.92f else 0.68f
         )
         uiConfig.designSystem == UiDesignSystem.MODERN_GLASS ->
-            Color.White.copy(alpha = 0.18f)
+            Color.White.copy(alpha = 0.14f)
         uiConfig.designSystem == UiDesignSystem.NEON_FLOW ->
             MaterialTheme.colorScheme.outline.copy(alpha = 0.72f)
         uiConfig.designSystem == UiDesignSystem.LIQUID_UI ->
             MaterialTheme.colorScheme.primary.copy(alpha = 0.24f)
         else ->
-            MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)
+            MaterialTheme.colorScheme.outline.copy(alpha = 0.60f)
     }
 
     val borderWidth = if (style.borderWidthDp <= 0.05f) 0.dp else style.borderWidthDp.dp
@@ -646,7 +859,7 @@ fun AuralisStyledSurface(
                 .background(
                     Brush.verticalGradient(
                         colors = listOf(
-                            Color.White.copy(alpha = 0.04f + frostStrength * 0.08f),
+                            Color.White.copy(alpha = 0.045f + frostStrength * 0.065f),
                             Color.Transparent
                         )
                     )
@@ -657,7 +870,7 @@ fun AuralisStyledSurface(
                 .background(
                     Brush.linearGradient(
                         colors = listOf(
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.05f + frostStrength * 0.06f),
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.06f + frostStrength * 0.06f),
                             MaterialTheme.colorScheme.secondary.copy(alpha = 0.03f + frostStrength * 0.04f)
                         )
                     )

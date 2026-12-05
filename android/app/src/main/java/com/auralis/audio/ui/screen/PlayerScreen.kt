@@ -163,6 +163,7 @@ fun PlayerScreen(
     onDownloadAndApplyArtwork: (ArtworkAssignmentScope) -> Unit,
     onAssignLocalArtworkUri: (AudioTrack, Uri, ArtworkAssignmentScope) -> Unit,
     onRemoveAssignedArtwork: (AudioTrack, ArtworkAssignmentScope) -> Unit,
+    onToggleWeakArtworkMatches: () -> Unit = {},
     onOpenEqualizer: () -> Unit,
     onOpenEffects: () -> Unit,
     onOpenVisualizer: () -> Unit,
@@ -1307,7 +1308,8 @@ fun PlayerScreen(
             onSelectCandidate = onSelectArtworkCandidate,
             onApplySelected = onDownloadAndApplyArtwork,
             onAssignLocalImage = onAssignLocalArtworkUri,
-            onRemoveArtwork = onRemoveAssignedArtwork
+            onRemoveArtwork = onRemoveAssignedArtwork,
+            onToggleWeakMatches = onToggleWeakArtworkMatches
         )
     }
 }

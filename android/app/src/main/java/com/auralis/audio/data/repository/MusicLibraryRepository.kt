@@ -371,6 +371,13 @@ class MusicLibraryRepository(
         album: String
     ): Result<List<OnlineArtworkCandidate>> = onlineArtworkRepository.searchArtwork(title, artist, album)
 
+    suspend fun searchOnlineArtworkRanked(
+        title: String,
+        artist: String,
+        album: String
+    ): Result<com.auralis.audio.artwork.ArtworkMatchingEngine.ArtworkSearchResult> =
+        onlineArtworkRepository.searchArtworkRanked(title, artist, album)
+
     suspend fun downloadAndAssignOnlineArtwork(
         track: AudioTrack,
         candidate: OnlineArtworkCandidate,

@@ -124,6 +124,16 @@ fun AuralisTheme(
     val primaryTextColor = Color(resolvedSemantic.primaryTextArgb)
     val secondaryTextColor = Color(resolvedSemantic.secondaryTextArgb)
     val borderColor = Color(resolvedSemantic.borderArgb)
+    val surfaceHighColor = androidx.compose.ui.graphics.lerp(
+        surfaceVariantColor,
+        if (useDarkTheme) Color.White else Color.Black,
+        if (useDarkTheme) 0.045f else 0.03f
+    )
+    val surfaceHighestColor = androidx.compose.ui.graphics.lerp(
+        surfaceVariantColor,
+        if (useDarkTheme) Color.White else Color.Black,
+        if (useDarkTheme) 0.09f else 0.06f
+    )
 
     val colorScheme = if (useDarkTheme) {
         darkColorScheme(
@@ -146,10 +156,10 @@ fun AuralisTheme(
             surfaceContainerLowest = backgroundColor,
             surfaceContainerLow = surfaceColor,
             surfaceContainer = surfaceVariantColor,
-            surfaceContainerHigh = surfaceVariantColor,
-            surfaceContainerHighest = surfaceVariantColor,
+            surfaceContainerHigh = surfaceHighColor,
+            surfaceContainerHighest = surfaceHighestColor,
             outline = borderColor,
-            outlineVariant = borderColor.copy(alpha = 0.65f)
+            outlineVariant = borderColor.copy(alpha = 0.55f)
         )
     } else {
         lightColorScheme(
@@ -172,10 +182,10 @@ fun AuralisTheme(
             surfaceContainerLowest = backgroundColor,
             surfaceContainerLow = surfaceColor,
             surfaceContainer = surfaceVariantColor,
-            surfaceContainerHigh = surfaceVariantColor,
-            surfaceContainerHighest = surfaceVariantColor,
+            surfaceContainerHigh = surfaceHighColor,
+            surfaceContainerHighest = surfaceHighestColor,
             outline = borderColor,
-            outlineVariant = borderColor.copy(alpha = 0.65f)
+            outlineVariant = borderColor.copy(alpha = 0.55f)
         )
     }
 

@@ -20,7 +20,7 @@ val AuralisTypography = Typography(
         fontWeight = FontWeight.Bold,
         fontSize = 24.sp,
         lineHeight = 30.sp,
-        letterSpacing = (-0.3).sp,
+        letterSpacing = (-0.35).sp,
         fontFeatureSettings = "tnum"
     ),
     headlineSmall = TextStyle(
@@ -42,8 +42,9 @@ val AuralisTypography = Typography(
     titleMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 15.5.sp,
-        lineHeight = 21.sp,
+        fontSize = 16.sp,
+        lineHeight = 22.sp,
+        letterSpacing = (-0.05).sp,
         fontFeatureSettings = "tnum"
     ),
     titleSmall = TextStyle(
@@ -79,21 +80,21 @@ val AuralisTypography = Typography(
         fontWeight = FontWeight.SemiBold,
         fontSize = 12.5.sp,
         lineHeight = 16.sp,
-        letterSpacing = 0.3.sp,
+        letterSpacing = 0.15.sp,
         fontFeatureSettings = "tnum"
     ),
     labelMedium = TextStyle(
-        fontFamily = FontFamily.Monospace,
+        fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Medium,
-        fontSize = 10.5.sp,
+        fontSize = 11.sp,
         lineHeight = 14.sp,
         letterSpacing = 0.2.sp,
         fontFeatureSettings = "tnum"
     ),
     labelSmall = TextStyle(
-        fontFamily = FontFamily.Monospace,
+        fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Medium,
-        fontSize = 9.5.sp,
+        fontSize = 10.sp,
         lineHeight = 13.sp,
         letterSpacing = 0.25.sp,
         fontFeatureSettings = "tnum"

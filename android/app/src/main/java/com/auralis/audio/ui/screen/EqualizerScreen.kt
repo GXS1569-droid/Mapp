@@ -60,6 +60,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.auralis.audio.domain.model.AudioEffectsState
 import com.auralis.audio.domain.model.AudioPreset
@@ -82,6 +83,7 @@ import com.auralis.audio.ui.components.PowerampHardwarePanel
 import com.auralis.audio.ui.components.PowerampMetricBadge
 import com.auralis.audio.ui.components.PowerampSegmentedTabs
 import com.auralis.audio.ui.components.PowerampVerticalEqSlider
+import com.auralis.audio.ui.components.ResponsiveRotaryKnobRow
 import com.auralis.audio.ui.components.RotaryKnob
 import com.auralis.audio.ui.design.AuralisSectionSlotWrapper
 import com.auralis.audio.ui.design.LocalAuralisUiConfig
@@ -289,20 +291,26 @@ fun EqualizerScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp)
+                ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
                             text = if (activeWorkspaceTab == EqualizerWorkspaceTab.EFFECTS) {
-                                "DSP EFFECTS RACK"
+                                "DSP Effects Rack"
                             } else {
-                                "EQUALIZER · ${eq.topology.displayName.uppercase()}"
+                                "Equalizer · ${eq.topology.displayName}"
                             },
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         PowerampMetricBadge(
                             text = when {
@@ -327,7 +335,9 @@ fun EqualizerScreen(
                             "Preset: ${activePreset?.name ?: "Custom"} · ±${eq.gainRangeDb.roundToInt()} dB"
                         },
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
@@ -419,10 +429,15 @@ fun EqualizerScreen(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
-                                            text = "FREQUENCY RESPONSE CURVE",
-                                            style = MaterialTheme.typography.labelLarge,
+                                            text = "Frequency Response Curve",
+                                            style = MaterialTheme.typography.titleSmall,
                                             fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.primary
+                                            color = MaterialTheme.colorScheme.primary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .padding(end = 8.dp)
                                         )
                                         PowerampMetricBadge(text = "±${eq.gainRangeDb.roundToInt()} dB", highlighted = true)
                                     }
@@ -444,10 +459,15 @@ fun EqualizerScreen(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
-                                            text = if (mode == ControlMode.BASIC) "5-BAND GRAPHIC RACK" else "10-BAND GRAPHIC RACK",
-                                            style = MaterialTheme.typography.labelLarge,
+                                            text = if (mode == ControlMode.BASIC) "5-Band Graphic Rack" else "10-Band Graphic Rack",
+                                            style = MaterialTheme.typography.titleSmall,
                                             fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.primary
+                                            color = MaterialTheme.colorScheme.primary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .padding(end = 8.dp)
                                         )
                                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                             PowerampMetricBadge(
@@ -614,9 +634,14 @@ fun EqualizerScreen(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
-                                            text = "LIVE POST-DSP SPECTRUM",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            text = "Live Post-DSP Spectrum",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .padding(end = 8.dp)
                                         )
                                         PowerampMetricBadge(text = "32-BAND FFT", highlighted = uiState.playback.isPlaying)
                                     }
@@ -638,9 +663,14 @@ fun EqualizerScreen(
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Text(
-                                                text = "GAIN SCALE RANGE",
-                                                style = MaterialTheme.typography.labelLarge,
-                                                fontWeight = FontWeight.Bold
+                                                text = "Gain Scale Range",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .padding(end = 8.dp)
                                             )
                                             PowerampMetricBadge(text = "±${eq.gainRangeDb.roundToInt()} dB", highlighted = true)
                                         }
@@ -712,15 +742,22 @@ fun EqualizerScreen(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
-                                            text = "PARAMETRIC RESPONSE CURVE",
-                                            style = MaterialTheme.typography.labelLarge,
+                                            text = "Parametric Response Curve",
+                                            style = MaterialTheme.typography.titleSmall,
                                             fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.primary
+                                            color = MaterialTheme.colorScheme.primary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .padding(end = 8.dp)
                                         )
                                         Text(
                                             text = "±${eq.gainRangeDb.roundToInt()} dB · Drag nodes",
                                             style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            softWrap = false
                                         )
                                     }
                                     Spacer(modifier = Modifier.height(8.dp))
@@ -738,7 +775,11 @@ fun EqualizerScreen(
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Column(modifier = Modifier.weight(1f)) {
+                                        Column(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .padding(end = 8.dp)
+                                        ) {
                                             Text("Stereo Channel Link", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                                             Text(
                                                 text = if (eq.stereoLinkEnabled) "Linked L+R" else "Dual-Mono L / R independent",
@@ -765,9 +806,14 @@ fun EqualizerScreen(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
-                                            text = "BANDS (${eq.parametricBands.size}/${EqualizerState.MAX_PARAMETRIC_BANDS})",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = FontWeight.Bold
+                                            text = "Bands (${eq.parametricBands.size}/${EqualizerState.MAX_PARAMETRIC_BANDS})",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .padding(end = 8.dp)
                                         )
                                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                             if (mode != ControlMode.BASIC) {
@@ -777,13 +823,13 @@ fun EqualizerScreen(
                                                 ) {
                                                     Icon(Icons.Outlined.Add, contentDescription = "Add band", modifier = Modifier.size(16.dp))
                                                     Spacer(modifier = Modifier.width(4.dp))
-                                                    Text("Add")
+                                                    Text("Add", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                                                 }
                                             }
                                             OutlinedButton(onClick = onResetEqualizer) {
                                                 Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                                                 Spacer(modifier = Modifier.width(4.dp))
-                                                Text("Flat")
+                                                Text("Flat", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                                             }
                                         }
                                     }
@@ -851,17 +897,25 @@ fun EqualizerScreen(
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Column {
+                                            Column(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .padding(end = 8.dp)
+                                            ) {
                                                 Text(
                                                     text = "Band ${selectedIndex + 1} · ${selectedBand.filterType.label}",
                                                     style = MaterialTheme.typography.titleSmall,
                                                     fontWeight = FontWeight.Bold,
-                                                    color = selectedColor
+                                                    color = selectedColor,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
                                                 )
                                                 Text(
                                                     text = "${formatFrequency(selectedBand.frequencyHz)} · ${formatDb(selectedBand.gainDb)} dB · Q ${String.format("%.2f", selectedBand.qFactor)}",
                                                     style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
                                                 )
                                             }
                                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -880,10 +934,10 @@ fun EqualizerScreen(
                                         }
 
                                         Spacer(modifier = Modifier.height(10.dp))
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceEvenly
-                                        ) {
+                                        ResponsiveRotaryKnobRow(
+                                            dialCount = 3,
+                                            preferredSize = 68.dp
+                                        ) { itemModifier, knobSize ->
                                             RotaryKnob(
                                                 label = "Frequency",
                                                 value = selectedBand.frequencyHz,
@@ -891,11 +945,13 @@ fun EqualizerScreen(
                                                 defaultValue = 1000f,
                                                 formattedValue = formatFrequency(selectedBand.frequencyHz),
                                                 logarithmic = true,
+                                                size = knobSize,
                                                 accentColor = selectedColor,
                                                 onValueChange = { freq ->
                                                     onUpdateParametricBand(selectedBand.id, null, freq, null, null, null, null)
                                                 },
-                                                onInteractiveDragChanged = onInteractiveDragChanged
+                                                onInteractiveDragChanged = onInteractiveDragChanged,
+                                                modifier = itemModifier
                                             )
                                             RotaryKnob(
                                                 label = "Gain",
@@ -903,11 +959,13 @@ fun EqualizerScreen(
                                                 valueRange = -eq.gainRangeDb..eq.gainRangeDb,
                                                 defaultValue = 0f,
                                                 formattedValue = "${formatDb(selectedBand.gainDb)} dB",
+                                                size = knobSize,
                                                 accentColor = selectedColor,
                                                 onValueChange = { gain ->
                                                     onUpdateParametricBand(selectedBand.id, null, null, gain, null, null, null)
                                                 },
-                                                onInteractiveDragChanged = onInteractiveDragChanged
+                                                onInteractiveDragChanged = onInteractiveDragChanged,
+                                                modifier = itemModifier
                                             )
                                             RotaryKnob(
                                                 label = "Q Factor",
@@ -915,11 +973,13 @@ fun EqualizerScreen(
                                                 valueRange = 0.2f..12f,
                                                 defaultValue = 1.0f,
                                                 formattedValue = String.format("%.2f", selectedBand.qFactor),
+                                                size = knobSize,
                                                 accentColor = selectedColor,
                                                 onValueChange = { q ->
                                                     onUpdateParametricBand(selectedBand.id, null, null, null, q, null, null)
                                                 },
-                                                onInteractiveDragChanged = onInteractiveDragChanged
+                                                onInteractiveDragChanged = onInteractiveDragChanged,
+                                                modifier = itemModifier
                                             )
                                         }
                                     }
@@ -929,7 +989,7 @@ fun EqualizerScreen(
                             UiComponentId.PEQ_FILTER_CHIPS -> {
                                 if (selectedBand != null) {
                                     PowerampHardwarePanel(contentPadding = 12.dp) {
-                                        Text("Filter Shape", style = MaterialTheme.typography.labelLarge)
+                                        Text("Filter Shape", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                                         Spacer(modifier = Modifier.height(6.dp))
                                         FlowRow(
                                             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -941,14 +1001,14 @@ fun EqualizerScreen(
                                                     onClick = {
                                                         onUpdateParametricBand(selectedBand.id, null, null, null, null, type, null)
                                                     },
-                                                    label = { Text(type.label, maxLines = 1) }
+                                                    label = { Text(type.label, maxLines = 1, softWrap = false) }
                                                 )
                                             }
                                         }
 
                                         if (!eq.stereoLinkEnabled) {
                                             Spacer(modifier = Modifier.height(10.dp))
-                                            Text("Channel Target", style = MaterialTheme.typography.labelLarge)
+                                            Text("Channel Target", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                                             Spacer(modifier = Modifier.height(6.dp))
                                             PowerampSegmentedTabs(
                                                 items = EqChannelAssignment.entries,
@@ -962,7 +1022,7 @@ fun EqualizerScreen(
 
                                         if (mode != ControlMode.BASIC) {
                                             Spacer(modifier = Modifier.height(10.dp))
-                                            Text("GAIN SCALE RANGE", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                                            Text("Gain Scale Range", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                                             Spacer(modifier = Modifier.height(8.dp))
                                             PowerampSegmentedTabs(
                                                 items = EqualizerState.SUPPORTED_GAIN_RANGES_DB,
@@ -1026,17 +1086,25 @@ fun EqualizerScreen(
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Column {
+                                        Column(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .padding(end = 8.dp)
+                                        ) {
                                             Text(
-                                                text = "GLOBAL TONE DIALS",
-                                                style = MaterialTheme.typography.labelLarge,
+                                                text = "Global Tone Dials",
+                                                style = MaterialTheme.typography.titleSmall,
                                                 fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.primary
+                                                color = MaterialTheme.colorScheme.primary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                             Text(
                                                 text = "Hardware Bass & Treble shelving across all EQ curves",
                                                 style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                         }
                                         TextButton(
@@ -1045,44 +1113,56 @@ fun EqualizerScreen(
                                                 onChangeTreble(0f)
                                                 onChangePreamp(0f)
                                             }
-                                        ) { Text("Zero Dials") }
+                                        ) {
+                                            Text(
+                                                text = "Zero Dials",
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
                                     }
                                     Spacer(modifier = Modifier.height(14.dp))
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceEvenly
-                                    ) {
+                                    val toneDialCount = if (mode != ControlMode.BASIC) 3 else 2
+                                    ResponsiveRotaryKnobRow(
+                                        dialCount = toneDialCount,
+                                        preferredSize = 80.dp,
+                                        narrowWrapThresholdDp = 300.dp
+                                    ) { itemModifier, knobSize ->
                                         RotaryKnob(
-                                            label = "BASS",
+                                            label = "Bass",
                                             value = eq.bassDb,
                                             valueRange = -12f..12f,
                                             defaultValue = 0f,
-                                            size = 86.dp,
+                                            size = knobSize,
                                             formattedValue = "${formatDb(eq.bassDb)} dB",
                                             onValueChange = onChangeBass,
-                                            onInteractiveDragChanged = onInteractiveDragChanged
+                                            onInteractiveDragChanged = onInteractiveDragChanged,
+                                            modifier = itemModifier
                                         )
                                         RotaryKnob(
-                                            label = "TREBLE",
+                                            label = "Treble",
                                             value = eq.trebleDb,
                                             valueRange = -12f..12f,
                                             defaultValue = 0f,
-                                            size = 86.dp,
+                                            size = knobSize,
                                             formattedValue = "${formatDb(eq.trebleDb)} dB",
                                             onValueChange = onChangeTreble,
-                                            onInteractiveDragChanged = onInteractiveDragChanged
+                                            onInteractiveDragChanged = onInteractiveDragChanged,
+                                            modifier = itemModifier
                                         )
                                         if (mode != ControlMode.BASIC) {
                                             RotaryKnob(
-                                                label = "PREAMP",
+                                                label = "Preamp",
                                                 value = eq.preampDb,
                                                 valueRange = -12f..12f,
                                                 defaultValue = 0f,
-                                                size = 86.dp,
+                                                size = knobSize,
                                                 accentColor = MaterialTheme.colorScheme.secondary,
                                                 formattedValue = "${formatDb(eq.preampDb)} dB",
                                                 onValueChange = onChangePreamp,
-                                                onInteractiveDragChanged = onInteractiveDragChanged
+                                                onInteractiveDragChanged = onInteractiveDragChanged,
+                                                modifier = itemModifier
                                             )
                                         }
                                     }
@@ -1097,8 +1177,18 @@ fun EqualizerScreen(
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text("DSP TONE ENHANCEMENT SHELVES", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                                            Column(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .padding(end = 8.dp)
+                                            ) {
+                                                Text(
+                                                    text = "DSP Tone Enhancement Shelves",
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
                                                 Text(
                                                     text = if (fx.effectsMasterEnabled) "Effects Master Active" else "Enable Effects Master to engage shelves",
                                                     style = MaterialTheme.typography.bodySmall,
@@ -1120,7 +1210,14 @@ fun EqualizerScreen(
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Text("Sub-Bass Boost", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                                            Text(
+                                                text = "Sub-Bass Boost",
+                                                style = MaterialTheme.typography.bodyLarge,
+                                                fontWeight = FontWeight.Medium,
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .padding(end = 8.dp)
+                                            )
                                             Switch(
                                                 checked = fx.bassBoostEnabled,
                                                 onCheckedChange = { enabled ->
@@ -1137,18 +1234,20 @@ fun EqualizerScreen(
                                             )
                                         } else {
                                             Spacer(modifier = Modifier.height(6.dp))
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.SpaceEvenly
-                                            ) {
+                                            ResponsiveRotaryKnobRow(
+                                                dialCount = if (mode == ControlMode.EXPERT) 2 else 1,
+                                                preferredSize = 68.dp
+                                            ) { itemModifier, knobSize ->
                                                 RotaryKnob(
                                                     label = "Bass Depth",
                                                     value = fx.bassBoostStrength,
                                                     valueRange = 0f..1f,
                                                     defaultValue = 0f,
+                                                    size = knobSize,
                                                     formattedValue = "${(fx.bassBoostStrength * 100).roundToInt()}%",
                                                     onValueChange = { v -> onUpdateEffects { it.copy(bassBoostStrength = v) } },
-                                                    onInteractiveDragChanged = onInteractiveDragChanged
+                                                    onInteractiveDragChanged = onInteractiveDragChanged,
+                                                    modifier = itemModifier
                                                 )
                                                 if (mode == ControlMode.EXPERT) {
                                                     RotaryKnob(
@@ -1156,9 +1255,11 @@ fun EqualizerScreen(
                                                         value = fx.bassCenterFreqHz,
                                                         valueRange = 40f..160f,
                                                         defaultValue = 85f,
+                                                        size = knobSize,
                                                         formattedValue = "${fx.bassCenterFreqHz.roundToInt()} Hz",
                                                         onValueChange = { v -> onUpdateEffects { it.copy(bassCenterFreqHz = v.roundToInt().toFloat()) } },
-                                                        onInteractiveDragChanged = onInteractiveDragChanged
+                                                        onInteractiveDragChanged = onInteractiveDragChanged,
+                                                        modifier = itemModifier
                                                     )
                                                 }
                                             }
@@ -1171,7 +1272,14 @@ fun EqualizerScreen(
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Text("Air / Treble Boost", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                                            Text(
+                                                text = "Air / Treble Boost",
+                                                style = MaterialTheme.typography.bodyLarge,
+                                                fontWeight = FontWeight.Medium,
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .padding(end = 8.dp)
+                                            )
                                             Switch(
                                                 checked = fx.trebleBoostEnabled,
                                                 onCheckedChange = { enabled ->
@@ -1188,18 +1296,20 @@ fun EqualizerScreen(
                                             )
                                         } else {
                                             Spacer(modifier = Modifier.height(6.dp))
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.SpaceEvenly
-                                            ) {
+                                            ResponsiveRotaryKnobRow(
+                                                dialCount = if (mode == ControlMode.EXPERT) 2 else 1,
+                                                preferredSize = 68.dp
+                                            ) { itemModifier, knobSize ->
                                                 RotaryKnob(
                                                     label = "Air Depth",
                                                     value = fx.trebleBoostStrength,
                                                     valueRange = 0f..1f,
                                                     defaultValue = 0f,
+                                                    size = knobSize,
                                                     formattedValue = "${(fx.trebleBoostStrength * 100).roundToInt()}%",
                                                     onValueChange = { v -> onUpdateEffects { it.copy(trebleBoostStrength = v) } },
-                                                    onInteractiveDragChanged = onInteractiveDragChanged
+                                                    onInteractiveDragChanged = onInteractiveDragChanged,
+                                                    modifier = itemModifier
                                                 )
                                                 if (mode == ControlMode.EXPERT) {
                                                     RotaryKnob(
@@ -1207,10 +1317,12 @@ fun EqualizerScreen(
                                                         value = fx.trebleCenterFreqHz,
                                                         valueRange = 4000f..16000f,
                                                         defaultValue = 9500f,
+                                                        size = knobSize,
                                                         logarithmic = true,
                                                         formattedValue = "${String.format("%.1f", fx.trebleCenterFreqHz / 1000f)} kHz",
                                                         onValueChange = { v -> onUpdateEffects { it.copy(trebleCenterFreqHz = v.roundToInt().toFloat()) } },
-                                                        onInteractiveDragChanged = onInteractiveDragChanged
+                                                        onInteractiveDragChanged = onInteractiveDragChanged,
+                                                        modifier = itemModifier
                                                     )
                                                 }
                                             }
@@ -1220,7 +1332,7 @@ fun EqualizerScreen(
                                     if (mode == ControlMode.EXPERT) {
                                         val diag = uiState.eqDiagnostics
                                         PowerampHardwarePanel(contentPadding = 12.dp) {
-                                            Text("LIVE EQ DSP DIAGNOSTICS (EXPERT)", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                                            Text("Live EQ DSP Diagnostics (Expert)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                                             Spacer(modifier = Modifier.height(6.dp))
                                             Text(
                                                 text = "Format: ${diag.sampleRateHz} Hz · ${diag.channelCount}ch · ${diag.encodingLabel}\n" +
@@ -1286,14 +1398,19 @@ private fun EqualizerPresetManagerPanel(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "EQ PRESET BANK (${uiState.presets.size})",
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Bold
+                text = "EQ Preset Bank (${uiState.presets.size})",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 8.dp)
             )
             OutlinedButton(onClick = onOpenImport) {
                 Icon(Icons.Outlined.Upload, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Import JSON")
+                Text("Import JSON", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
             }
         }
 
@@ -1308,9 +1425,13 @@ private fun EqualizerPresetManagerPanel(
                     text = status,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp)
                 )
-                TextButton(onClick = onClearTransferStatus) { Text("Dismiss") }
+                TextButton(onClick = onClearTransferStatus) {
+                    Text("Dismiss", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
 
@@ -1331,7 +1452,7 @@ private fun EqualizerPresetManagerPanel(
                 onClick = onSaveNewPreset,
                 enabled = newPresetName.isNotBlank()
             ) {
-                Text("Save")
+                Text("Save", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
             }
         }
 
@@ -1363,18 +1484,26 @@ private fun EqualizerPresetManagerPanel(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 6.dp)
+                    ) {
                         Text(
                             text = preset.name,
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
-                            color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                            color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = "${preset.equalizerState.topology.displayName} · " +
                                 if (preset.isBuiltIn) "Built-in" else "Custom",
                             style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1401,7 +1530,12 @@ private fun EqualizerPresetManagerPanel(
                             }
                         }
                         OutlinedButton(onClick = { onApplyPreset(preset) }) {
-                            Text(if (isActive) "Active" else "Apply")
+                            Text(
+                                text = if (isActive) "Active" else "Apply",
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }

@@ -4,11 +4,16 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -26,6 +31,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.auralis.audio.domain.model.EqChannelAssignment
@@ -223,20 +230,68 @@ fun RotaryKnob(
                 cap = StrokeCap.Round
             )
         }
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(5.dp))
         Text(
             text = label,
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.Medium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center
         )
         Text(
             text = formattedValue,
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center
         )
+    }
+}
+
+/**
+ * Responsive multi-dial row that adapts dial sizes cleanly to available container width,
+ * keeps 2 or 3 dials evenly balanced with centered labels, and wraps cleanly on narrow viewports.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun ResponsiveRotaryKnobRow(
+    dialCount: Int,
+    modifier: Modifier = Modifier,
+    preferredSize: Dp = 68.dp,
+    narrowWrapThresholdDp: Dp = 276.dp,
+    content: @Composable (itemModifier: Modifier, adaptiveSize: Dp) -> Unit
+) {
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val count = dialCount.coerceAtLeast(1)
+        val gap = if (maxWidth < 320.dp) 6.dp else 10.dp
+        val wrapRows = count > 2 && maxWidth < narrowWrapThresholdDp
+        val columns = if (wrapRows) 2 else count
+        val slotWidth = ((maxWidth - gap * (columns - 1)) / columns).coerceAtLeast(72.dp)
+        val adaptiveSize = minOf(preferredSize, (slotWidth - 8.dp).coerceAtLeast(52.dp))
+        val itemModifier = Modifier.width(slotWidth)
+
+        if (wrapRows) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(gap, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                maxItemsInEachRow = 2
+            ) {
+                content(itemModifier, adaptiveSize)
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(gap, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.Top
+            ) {
+                content(itemModifier, adaptiveSize)
+            }
+        }
     }
 }
 

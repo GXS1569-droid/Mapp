@@ -72,10 +72,13 @@ data class OnlineArtworkSearchUiState(
     val targetTrack: AudioTrack? = null,
     val isSearching: Boolean = false,
     val isDownloading: Boolean = false,
+    val hasSearched: Boolean = false,
     val queryTitle: String = "",
     val queryArtist: String = "",
     val queryAlbum: String = "",
     val results: List<OnlineArtworkCandidate> = emptyList(),
+    val weakResults: List<OnlineArtworkCandidate> = emptyList(),
+    val showWeakMatches: Boolean = false,
     val selectedCandidate: OnlineArtworkCandidate? = null,
     val statusMessage: String? = null,
     val errorMessage: String? = null
@@ -442,9 +445,9 @@ class AuralisMainViewModel(
     fun openArtworkFinder(track: AudioTrack) {
         _artworkSearch.value = OnlineArtworkSearchUiState(
             targetTrack = track,
-            queryTitle = track.title,
-            queryArtist = if (track.artist == "Local File" || track.artist == "Unknown Artist") "" else track.artist,
-            queryAlbum = if (track.album == "Device Storage" || track.album == "Unknown Album") "" else track.album
+            queryTitle = com.auralis.audio.artwork.ArtworkMatchingEngine.sanitizeMetadataField(track.title),
+            queryArtist = com.auralis.audio.artwork.ArtworkMatchingEngine.sanitizeMetadataField(track.artist),
+            queryAlbum = com.auralis.audio.artwork.ArtworkMatchingEngine.sanitizeMetadataField(track.album)
         )
     }
 
@@ -462,21 +465,48 @@ class AuralisMainViewModel(
         val current = _artworkSearch.value
         viewModelScope.launch {
             _artworkSearch.update {
-                it.copy(isSearching = true, errorMessage = null, statusMessage = null, selectedCandidate = null)
+                it.copy(
+                    isSearching = true,
+                    errorMessage = null,
+                    statusMessage = null,
+                    selectedCandidate = null
+                )
             }
-            val res = musicLibraryRepository.searchOnlineArtwork(
+            val res = musicLibraryRepository.searchOnlineArtworkRanked(
                 title = current.queryTitle,
                 artist = current.queryArtist,
                 album = current.queryAlbum
             )
             res.fold(
-                onSuccess = { list ->
+                onSuccess = { ranked ->
+                    val confident = ranked.confidentMatches
+                    val weak = ranked.weakMatches
+                    val statusMsg = when {
+                        confident.isNotEmpty() -> {
+                            val strongCount = confident.count {
+                                it.matchTier == com.auralis.audio.domain.model.ArtworkMatchTier.STRONG
+                            }
+                            if (strongCount > 0) {
+                                "Found $strongCount strong and ${confident.size - strongCount} possible match${if (confident.size - strongCount == 1) "" else "es"}"
+                            } else {
+                                "Found ${confident.size} possible artwork match${if (confident.size == 1) "" else "es"}"
+                            }
+                        }
+                        weak.isNotEmpty() ->
+                            "No confident match found (${weak.size} weak match${if (weak.size == 1) "" else "es"} hidden). Existing artwork preserved."
+                        else ->
+                            "No confident artwork match found. Existing artwork preserved."
+                    }
                     _artworkSearch.update {
                         it.copy(
                             isSearching = false,
-                            results = list,
-                            selectedCandidate = list.firstOrNull(),
-                            statusMessage = if (list.isEmpty()) "No matching artwork found for this query." else "Found ${list.size} artwork candidates"
+                            hasSearched = true,
+                            results = confident,
+                            weakResults = weak,
+                            showWeakMatches = false,
+                            // Never auto-select weak or rejected candidates
+                            selectedCandidate = confident.firstOrNull(),
+                            statusMessage = statusMsg
                         )
                     }
                 },
@@ -484,12 +514,17 @@ class AuralisMainViewModel(
                     _artworkSearch.update {
                         it.copy(
                             isSearching = false,
-                            errorMessage = err.message ?: "Network error while searching artwork"
+                            hasSearched = true,
+                            errorMessage = err.message ?: "Network error while searching artwork. Existing artwork preserved."
                         )
                     }
                 }
             )
         }
+    }
+
+    fun toggleShowWeakArtworkMatches() {
+        _artworkSearch.update { it.copy(showWeakMatches = !it.showWeakMatches) }
     }
 
     fun selectArtworkCandidate(candidate: OnlineArtworkCandidate) {

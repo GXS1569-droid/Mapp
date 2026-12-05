@@ -25,8 +25,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
@@ -292,7 +294,12 @@ fun VisualizerScreen(
                 TextButton(onClick = onOpenBrowser) {
                     Icon(Icons.Outlined.GridView, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("All ${vis.availableVisualizations.size}")
+                    Text(
+                        text = "All ${vis.availableVisualizations.size}",
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
 
@@ -382,7 +389,10 @@ fun VisualizerScreen(
                 }
                 if (categoryPeers.size > 1) {
                     Spacer(modifier = Modifier.height(8.dp))
+                    val peersListState = rememberLazyListState()
                     LazyRow(
+                        state = peersListState,
+                        flingBehavior = rememberSnapFlingBehavior(lazyListState = peersListState),
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
@@ -390,7 +400,14 @@ fun VisualizerScreen(
                             FilterChip(
                                 selected = peer.id == vis.activeVisualizationId,
                                 onClick = { onSelectVisualization(peer.id) },
-                                label = { Text(peer.name, maxLines = 1) }
+                                label = {
+                                    Text(
+                                        text = peer.name,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             )
                         }
                     }
@@ -630,8 +647,8 @@ fun VisualizerScreen(
         } else {
             PowerampHardwarePanel(contentPadding = 12.dp) {
                 Text(
-                    text = "ENGINE GAIN & RENDER PERFORMANCE",
-                    style = MaterialTheme.typography.labelLarge,
+                    text = "Engine Gain & Render Performance",
+                    style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -724,12 +741,18 @@ fun VisualizerScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 8.dp)
+                    ) {
                         Text(
-                            text = "AUTO-SWITCH, QUEUE & PLAYLISTS",
-                            style = MaterialTheme.typography.labelLarge,
+                            text = "Auto-Switch, Queue & Playlists",
+                            style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         val activePl = vis.playlists.firstOrNull { it.id == vis.activePlaylistId }
                         Text(
@@ -747,7 +770,7 @@ fun VisualizerScreen(
                     OutlinedButton(onClick = { showQueueAndPlaylistDialog = true }) {
                         Icon(Icons.AutoMirrored.Outlined.QueueMusic, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Manage")
+                        Text("Manage", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 Spacer(modifier = Modifier.height(8.dp))
@@ -763,7 +786,7 @@ fun VisualizerScreen(
                             onClick = {
                                 onUpdateAutoSwitchConfig(vis.autoSwitchConfig.copy(interval = interval))
                             },
-                            label = { Text(interval.label, maxLines = 1) }
+                            label = { Text(interval.label, maxLines = 1, softWrap = false) }
                         )
                     }
                     FilterChip(
@@ -772,7 +795,7 @@ fun VisualizerScreen(
                             onUpdateAutoSwitchConfig(vis.autoSwitchConfig.copy(shuffle = !vis.autoSwitchConfig.shuffle))
                         },
                         leadingIcon = { Icon(Icons.Outlined.Shuffle, contentDescription = null, modifier = Modifier.size(15.dp)) },
-                        label = { Text("Shuffle") }
+                        label = { Text("Shuffle", maxLines = 1, softWrap = false) }
                     )
                     FilterChip(
                         selected = vis.autoSwitchConfig.pauseWhenAudioPaused,
@@ -781,7 +804,7 @@ fun VisualizerScreen(
                                 vis.autoSwitchConfig.copy(pauseWhenAudioPaused = !vis.autoSwitchConfig.pauseWhenAudioPaused)
                             )
                         },
-                        label = { Text("Pause w/ Audio") }
+                        label = { Text("Pause w/ Audio", maxLines = 1, softWrap = false) }
                     )
                 }
             }

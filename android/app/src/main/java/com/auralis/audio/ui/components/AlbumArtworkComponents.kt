@@ -7,6 +7,7 @@ import android.util.LruCache
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -14,6 +15,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -29,12 +31,17 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Album
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.ImageSearch
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Verified
+import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -47,7 +54,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -70,6 +76,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.auralis.audio.artwork.AlbumArtworkManager
 import com.auralis.audio.artwork.ResolvedArtworkResult
 import com.auralis.audio.domain.model.ArtworkAssignmentScope
+import com.auralis.audio.domain.model.ArtworkMatchTier
 import com.auralis.audio.domain.model.ArtworkSourceType
 import com.auralis.audio.domain.model.AudioTrack
 import com.auralis.audio.domain.model.OnlineArtworkCandidate
@@ -78,6 +85,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.Locale
 
 @Composable
 fun rememberTrackArtwork(
@@ -182,6 +190,13 @@ private fun loadSampledRemoteBitmap(urlString: String, maxDimPx: Int = 256): Bit
         }
         val activeConn = conn ?: return null
         if (activeConn.responseCode !in 200..299) return null
+        val contentType = activeConn.contentType?.lowercase(Locale.ROOT).orEmpty()
+        if (contentType.isNotBlank() &&
+            !contentType.startsWith("image/") &&
+            !contentType.startsWith("application/octet-stream")
+        ) {
+            return null
+        }
         val bytes = activeConn.inputStream.use { input ->
             val buf = ByteArray(8192)
             val out = java.io.ByteArrayOutputStream()
@@ -255,7 +270,8 @@ fun ArtworkFinderDialog(
     onSelectCandidate: (OnlineArtworkCandidate) -> Unit,
     onApplySelected: (ArtworkAssignmentScope) -> Unit,
     onAssignLocalImage: (AudioTrack, Uri, ArtworkAssignmentScope) -> Unit,
-    onRemoveArtwork: (AudioTrack, ArtworkAssignmentScope) -> Unit
+    onRemoveArtwork: (AudioTrack, ArtworkAssignmentScope) -> Unit,
+    onToggleWeakMatches: () -> Unit = {}
 ) {
     val track = searchState.targetTrack ?: return
     var applyScopeName by rememberSaveable { mutableStateOf(ArtworkAssignmentScope.ENTIRE_ALBUM.name) }
@@ -319,13 +335,16 @@ fun ArtworkFinderDialog(
                         val selected = applyScope == scope
                         OutlinedButton(
                             onClick = { applyScopeName = scope.name },
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
                         ) {
                             Text(
                                 text = scope.label,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                                 color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -362,12 +381,14 @@ fun ArtworkFinderDialog(
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Button(
                         onClick = onSearchOnline,
                         enabled = !searchState.isSearching && !searchState.isDownloading,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
                     ) {
                         if (searchState.isSearching) {
                             CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
@@ -375,15 +396,16 @@ fun ArtworkFinderDialog(
                             Icon(Icons.Outlined.Search, contentDescription = null, modifier = Modifier.size(18.dp))
                         }
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Search Online")
+                        Text("Search Online", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                     }
                     OutlinedButton(
                         onClick = { localImagePicker.launch(arrayOf("image/*")) },
-                        enabled = !searchState.isDownloading
+                        enabled = !searchState.isDownloading,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
                     ) {
                         Icon(Icons.Outlined.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Pick Local")
+                        Text("Pick Local", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                     }
                     IconButton(onClick = { onRemoveArtwork(track, applyScope) }) {
                         Icon(
@@ -411,44 +433,71 @@ fun ArtworkFinderDialog(
                         .heightIn(max = 260.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    if (searchState.hasSearched && !searchState.isSearching && searchState.results.isEmpty()) {
+                        item(key = "no_confident_match_guidance") {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = "No confident artwork match found",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = "Check album or artist spelling, remove extra remix/edition tags, or choose a local image. Existing embedded or saved artwork stays intact.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     items(searchState.results, key = { it.id }) { candidate ->
-                        val isSelected = searchState.selectedCandidate?.id == candidate.id
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .border(
-                                    width = if (isSelected) 2.dp else 1.dp,
-                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
-                                    shape = RoundedCornerShape(10.dp)
+                        ArtworkCandidateRow(
+                            candidate = candidate,
+                            isSelected = searchState.selectedCandidate?.id == candidate.id,
+                            onSelect = { onSelectCandidate(candidate) }
+                        )
+                    }
+
+                    if (searchState.weakResults.isNotEmpty()) {
+                        item(key = "weak_matches_toggle") {
+                            TextButton(
+                                onClick = onToggleWeakMatches,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(
+                                    imageVector = if (searchState.showWeakMatches) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
                                 )
-                                .clickable { onSelectCandidate(candidate) }
-                                .padding(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            RemotePreviewThumbnail(
-                                url = candidate.previewUrl,
-                                modifier = Modifier.size(56.dp)
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
+                                Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = candidate.album,
-                                    style = MaterialTheme.typography.titleSmall,
+                                    text = if (searchState.showWeakMatches) {
+                                        "Hide weak matches (${searchState.weakResults.size})"
+                                    } else {
+                                        "Show ${searchState.weakResults.size} weak match${if (searchState.weakResults.size == 1) "" else "es"}"
+                                    },
                                     maxLines = 1,
+                                    softWrap = false,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                Text(
-                                    text = "${candidate.artist} · ${candidate.resolutionLabel}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1
-                                )
-                                Text(
-                                    text = candidate.providerName,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    maxLines = 1
+                            }
+                        }
+                        if (searchState.showWeakMatches) {
+                            items(searchState.weakResults, key = { "weak_${it.id}" }) { candidate ->
+                                ArtworkCandidateRow(
+                                    candidate = candidate,
+                                    isSelected = searchState.selectedCandidate?.id == candidate.id,
+                                    onSelect = { onSelectCandidate(candidate) }
                                 )
                             }
                         }
@@ -470,7 +519,10 @@ fun ArtworkFinderDialog(
                             maxDimPx = 384,
                             modifier = Modifier.size(72.dp)
                         )
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
                             Text(
                                 text = selectedCandidate.album,
                                 style = MaterialTheme.typography.titleSmall,
@@ -481,7 +533,15 @@ fun ArtworkFinderDialog(
                                 text = "${selectedCandidate.artist} · ${selectedCandidate.resolutionLabel}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "Applies to ${applyScope.label}: ${if (applyScope == ArtworkAssignmentScope.ENTIRE_ALBUM) track.album else track.title}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = selectedCandidate.licenseAndTermsNote,
@@ -504,10 +564,120 @@ fun ArtworkFinderDialog(
                             Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                         }
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Download & Apply (${applyScope.label})")
+                        Text(
+                            text = "Download & Apply (${applyScope.label})",
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ArtworkCandidateRow(
+    candidate: OnlineArtworkCandidate,
+    isSelected: Boolean,
+    onSelect: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .border(
+                width = if (isSelected) 2.dp else 1.dp,
+                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+                shape = RoundedCornerShape(10.dp)
+            )
+            .clickable(onClick = onSelect)
+            .padding(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        RemotePreviewThumbnail(
+            url = candidate.previewUrl,
+            modifier = Modifier.size(56.dp)
+        )
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = candidate.album,
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                ArtworkTierBadge(tier = candidate.matchTier)
+            }
+            Text(
+                text = "${candidate.artist} · ${candidate.resolutionLabel}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (candidate.matchReason.isNotBlank()) {
+                Text(
+                    text = candidate.matchReason,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Text(
+                text = candidate.providerName,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun ArtworkTierBadge(tier: ArtworkMatchTier) {
+    val (icon, tint) = when (tier) {
+        ArtworkMatchTier.STRONG -> Icons.Outlined.Verified to MaterialTheme.colorScheme.primary
+        ArtworkMatchTier.POSSIBLE -> Icons.Outlined.CheckCircle to MaterialTheme.colorScheme.secondary
+        ArtworkMatchTier.WEAK -> Icons.Outlined.Warning to MaterialTheme.colorScheme.error
+        ArtworkMatchTier.REJECTED -> Icons.Outlined.Close to MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Surface(
+        shape = RoundedCornerShape(6.dp),
+        color = tint.copy(alpha = 0.14f),
+        border = BorderStroke(1.dp, tint.copy(alpha = 0.45f))
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = tier.label,
+                tint = tint,
+                modifier = Modifier.size(12.dp)
+            )
+            Text(
+                text = tier.label,
+                style = MaterialTheme.typography.labelSmall,
+                color = tint,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                softWrap = false
+            )
         }
     }
 }
@@ -581,10 +751,21 @@ fun FullScreenArtworkDialog(
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Button(onClick = onTogglePlayPause) {
-                        Text(if (isPlaying) "Pause" else "Play")
+                        Text(
+                            text = if (isPlaying) "Pause" else "Play",
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                     OutlinedButton(onClick = onOpenFinder) {
-                        Text("Find / Change Art", color = Color.White)
+                        Text(
+                            text = "Find / Change Art",
+                            color = Color.White,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }

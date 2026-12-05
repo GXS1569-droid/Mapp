@@ -133,7 +133,7 @@ fun MiniPlayerBar(
                         .fillMaxWidth()
                         .height(2.5.dp),
                     color = semanticColors.sliderProgress,
-                    trackColor = semanticColors.sliderTrack
+                    trackColor = semanticColors.sliderTrack.copy(alpha = 0.45f)
                 )
             }
             Row(
@@ -141,38 +141,42 @@ fun MiniPlayerBar(
                     .fillMaxWidth()
                     .padding(
                         horizontal = 10.dp,
-                        vertical = if (uiConfig.componentStyle.compactDensity) 4.dp else 6.dp
+                        vertical = if (uiConfig.componentStyle.compactDensity) 5.dp else 7.dp
                     ),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 miniLayout.slots
                     .filter { it.visible && it.componentId != UiComponentId.MINI_PROGRESS_BAR }
                     .forEach { slot ->
                         when (slot.componentId) {
                             UiComponentId.MINI_ARTWORK -> {
-                                AlbumArtworkCover(
-                                    track = track,
-                                    resolvedArtwork = resolvedArt,
-                                    modifier = Modifier
-                                        .size(44.dp)
-                                        .clip(
-                                            RoundedCornerShape(
-                                                when (uiConfig.designSystem) {
-                                                    UiDesignSystem.LIQUID_UI -> 14.dp
-                                                    UiDesignSystem.MINIMAL_FUSION -> 2.dp
-                                                    else -> 8.dp
-                                                }
-                                            )
-                                        )
-                                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                                val artShape = RoundedCornerShape(
+                                    when (uiConfig.designSystem) {
+                                        UiDesignSystem.LIQUID_UI -> 14.dp
+                                        UiDesignSystem.MINIMAL_FUSION -> 2.dp
+                                        else -> 9.dp
+                                    }
                                 )
+                                Surface(
+                                    shape = artShape,
+                                    border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
+                                    color = MaterialTheme.colorScheme.surfaceVariant
+                                ) {
+                                    AlbumArtworkCover(
+                                        track = track,
+                                        resolvedArtwork = resolvedArt,
+                                        modifier = Modifier
+                                            .size(44.dp)
+                                            .clip(artShape)
+                                    )
+                                }
                             }
                             UiComponentId.MINI_TRACK_INFO -> {
                                 Column(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .padding(horizontal = 4.dp)
+                                        .padding(horizontal = 2.dp)
                                 ) {
                                     Text(
                                         text = track.title,
@@ -184,7 +188,7 @@ fun MiniPlayerBar(
                                     )
                                     Text(
                                         text = "${track.artist} · ${formatTrackDurationMs(playback.positionMs)}",
-                                        style = MaterialTheme.typography.bodySmall,
+                                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis

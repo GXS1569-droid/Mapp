@@ -47,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.auralis.audio.domain.model.AudioEffectsState
 import com.auralis.audio.domain.model.AudioPreset
@@ -61,6 +62,7 @@ import com.auralis.audio.domain.model.ParametricFilterType
 import com.auralis.audio.domain.model.ReverbPreset
 import com.auralis.audio.domain.model.UiComponentId
 import com.auralis.audio.ui.components.PowerampHardwarePanel
+import com.auralis.audio.ui.components.ResponsiveRotaryKnobRow
 import com.auralis.audio.ui.components.RotaryKnob
 import com.auralis.audio.ui.design.AuralisSectionSlotWrapper
 import com.auralis.audio.ui.design.LocalAuralisUiConfig
@@ -248,32 +250,42 @@ fun EffectsRackContent(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text("GAIN STAGE", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                                    Text(
+                                        text = "Gain Stage",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .padding(end = 8.dp)
+                                    )
                                     TextButton(onClick = { onUpdateEffects { it.copy(preampDb = 0f, outputGainDb = 0f) } }) {
-                                        Text("Reset")
+                                        Text("Reset", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                                     }
                                 }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceEvenly
-                                ) {
+                                ResponsiveRotaryKnobRow(dialCount = 2, preferredSize = 68.dp) { itemModifier, knobSize ->
                                     RotaryKnob(
                                         label = "Preamp",
                                         value = fx.preampDb,
                                         valueRange = -12f..12f,
                                         defaultValue = 0f,
+                                        size = knobSize,
                                         formattedValue = formatSignedDb(fx.preampDb),
                                         onValueChange = { v -> onUpdateEffects { it.copy(preampDb = roundOne(v)) } },
-                                        onInteractiveDragChanged = onInteractiveDragChanged
+                                        onInteractiveDragChanged = onInteractiveDragChanged,
+                                        modifier = itemModifier
                                     )
                                     RotaryKnob(
                                         label = "Output",
                                         value = fx.outputGainDb,
                                         valueRange = -24f..12f,
                                         defaultValue = 0f,
+                                        size = knobSize,
                                         formattedValue = formatSignedDb(fx.outputGainDb),
                                         onValueChange = { v -> onUpdateEffects { it.copy(outputGainDb = roundOne(v)) } },
-                                        onInteractiveDragChanged = onInteractiveDragChanged
+                                        onInteractiveDragChanged = onInteractiveDragChanged,
+                                        modifier = itemModifier
                                     )
                                 }
                             }
@@ -288,7 +300,16 @@ fun EffectsRackContent(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("STEREO FIELD & MATRIX", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                                Text(
+                                    text = "Stereo Field & Matrix",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(end = 8.dp)
+                                )
                                 TextButton(
                                     onClick = {
                                         onUpdateEffects {
@@ -307,7 +328,7 @@ fun EffectsRackContent(
                                             )
                                         }
                                     }
-                                ) { Text("Reset") }
+                                ) { Text("Reset", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
                             }
 
                             Row(
@@ -315,7 +336,13 @@ fun EffectsRackContent(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("Stereo Widening (${String.format("%.2f", fx.stereoWidth)}x)", style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    text = "Stereo Widening (${String.format("%.2f", fx.stereoWidth)}x)",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(end = 8.dp)
+                                )
                                 Switch(
                                     checked = fx.stereoWidenerEnabled,
                                     onCheckedChange = { enabled -> onUpdateEffects { it.copy(stereoWidenerEnabled = enabled) } }
@@ -343,36 +370,39 @@ fun EffectsRackContent(
                                 )
                             } else {
                                 Spacer(modifier = Modifier.height(6.dp))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceEvenly
-                                ) {
+                                ResponsiveRotaryKnobRow(dialCount = 3, preferredSize = 68.dp) { itemModifier, knobSize ->
                                     RotaryKnob(
                                         label = "Width",
                                         value = fx.stereoWidth,
                                         valueRange = 0f..2f,
                                         defaultValue = 1.0f,
+                                        size = knobSize,
                                         formattedValue = "${String.format("%.2f", fx.stereoWidth)}x",
                                         onValueChange = { v -> onUpdateEffects { it.copy(stereoWidth = v) } },
-                                        onInteractiveDragChanged = onInteractiveDragChanged
+                                        onInteractiveDragChanged = onInteractiveDragChanged,
+                                        modifier = itemModifier
                                     )
                                     RotaryKnob(
                                         label = "Balance",
                                         value = fx.stereoBalance,
                                         valueRange = -1f..1f,
                                         defaultValue = 0f,
+                                        size = knobSize,
                                         formattedValue = formatBalance(fx.stereoBalance),
                                         onValueChange = { v -> onUpdateEffects { it.copy(stereoBalance = v) } },
-                                        onInteractiveDragChanged = onInteractiveDragChanged
+                                        onInteractiveDragChanged = onInteractiveDragChanged,
+                                        modifier = itemModifier
                                     )
                                     RotaryKnob(
                                         label = "Crossfeed",
                                         value = fx.crossfeedAmount,
                                         valueRange = 0f..1f,
                                         defaultValue = 0.35f,
+                                        size = knobSize,
                                         formattedValue = if (fx.crossfeedEnabled) "${(fx.crossfeedAmount * 100).roundToInt()}%" else "Off",
                                         onValueChange = { v -> onUpdateEffects { it.copy(crossfeedAmount = v) } },
-                                        onInteractiveDragChanged = onInteractiveDragChanged
+                                        onInteractiveDragChanged = onInteractiveDragChanged,
+                                        modifier = itemModifier
                                     )
                                 }
 
@@ -382,7 +412,13 @@ fun EffectsRackContent(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text("Headphone Crossfeed", style = MaterialTheme.typography.bodyMedium)
+                                    Text(
+                                        text = "Headphone Crossfeed",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .padding(end = 8.dp)
+                                    )
                                     Switch(
                                         checked = fx.crossfeedEnabled,
                                         onCheckedChange = { enabled -> onUpdateEffects { it.copy(crossfeedEnabled = enabled) } }
@@ -392,29 +428,30 @@ fun EffectsRackContent(
 
                             if (mode == ControlMode.EXPERT) {
                                 HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp), color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
-                                Text("Per-Channel Calibration (Expert)", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium)
+                                Text("Per-Channel Calibration (Expert)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
                                 Spacer(modifier = Modifier.height(8.dp))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceEvenly
-                                ) {
+                                ResponsiveRotaryKnobRow(dialCount = 2, preferredSize = 68.dp) { itemModifier, knobSize ->
                                     RotaryKnob(
                                         label = "Left Trim",
                                         value = fx.leftChannelGainDb,
                                         valueRange = -12f..12f,
                                         defaultValue = 0f,
+                                        size = knobSize,
                                         formattedValue = formatSignedDb(fx.leftChannelGainDb),
                                         onValueChange = { v -> onUpdateEffects { it.copy(leftChannelGainDb = roundOne(v)) } },
-                                        onInteractiveDragChanged = onInteractiveDragChanged
+                                        onInteractiveDragChanged = onInteractiveDragChanged,
+                                        modifier = itemModifier
                                     )
                                     RotaryKnob(
                                         label = "Right Trim",
                                         value = fx.rightChannelGainDb,
                                         valueRange = -12f..12f,
                                         defaultValue = 0f,
+                                        size = knobSize,
                                         formattedValue = formatSignedDb(fx.rightChannelGainDb),
                                         onValueChange = { v -> onUpdateEffects { it.copy(rightChannelGainDb = roundOne(v)) } },
-                                        onInteractiveDragChanged = onInteractiveDragChanged
+                                        onInteractiveDragChanged = onInteractiveDragChanged,
+                                        modifier = itemModifier
                                     )
                                 }
                                 Spacer(modifier = Modifier.height(8.dp))
@@ -456,12 +493,24 @@ fun EffectsRackContent(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text("DYNAMICS COMPRESSOR", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(end = 8.dp)
+                                ) {
+                                    Text(
+                                        text = "Dynamics Compressor",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                     Text(
                                         text = "${fx.compressorThresholdDb.roundToInt()} dB · ${String.format("%.1f", fx.compressorRatio)}:1 · ${fx.compressorDetectorMode.displayName}",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -481,7 +530,7 @@ fun EffectsRackContent(
                                                 )
                                             }
                                         }
-                                    ) { Text("Reset") }
+                                    ) { Text("Reset", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
                                     Switch(
                                         checked = fx.compressorEnabled,
                                         onCheckedChange = { enabled -> onUpdateEffects { it.copy(compressorEnabled = enabled) } }
@@ -491,74 +540,80 @@ fun EffectsRackContent(
 
                             if (mode != ControlMode.BASIC) {
                                 Spacer(modifier = Modifier.height(10.dp))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceEvenly
-                                ) {
+                                ResponsiveRotaryKnobRow(dialCount = 3, preferredSize = 68.dp) { itemModifier, knobSize ->
                                     RotaryKnob(
                                         label = "Threshold",
                                         value = fx.compressorThresholdDb,
                                         valueRange = -48f..0f,
                                         defaultValue = -18f,
+                                        size = knobSize,
                                         formattedValue = "${fx.compressorThresholdDb.roundToInt()} dB",
                                         onValueChange = { v -> onUpdateEffects { it.copy(compressorThresholdDb = roundOne(v)) } },
-                                        onInteractiveDragChanged = onInteractiveDragChanged
+                                        onInteractiveDragChanged = onInteractiveDragChanged,
+                                        modifier = itemModifier
                                     )
                                     RotaryKnob(
                                         label = "Ratio",
                                         value = fx.compressorRatio,
                                         valueRange = 1f..20f,
                                         defaultValue = 3.0f,
+                                        size = knobSize,
                                         formattedValue = "${String.format("%.1f", fx.compressorRatio)}:1",
                                         onValueChange = { v -> onUpdateEffects { it.copy(compressorRatio = roundOne(v)) } },
-                                        onInteractiveDragChanged = onInteractiveDragChanged
+                                        onInteractiveDragChanged = onInteractiveDragChanged,
+                                        modifier = itemModifier
                                     )
                                     RotaryKnob(
                                         label = "Makeup",
                                         value = fx.compressorMakeupGainDb,
                                         valueRange = -6f..24f,
                                         defaultValue = 0f,
+                                        size = knobSize,
                                         formattedValue = formatSignedDb(fx.compressorMakeupGainDb),
                                         onValueChange = { v -> onUpdateEffects { it.copy(compressorMakeupGainDb = roundOne(v)) } },
-                                        onInteractiveDragChanged = onInteractiveDragChanged
+                                        onInteractiveDragChanged = onInteractiveDragChanged,
+                                        modifier = itemModifier
                                     )
                                 }
                             }
 
                             if (mode == ControlMode.EXPERT) {
                                 Spacer(modifier = Modifier.height(12.dp))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceEvenly
-                                ) {
+                                ResponsiveRotaryKnobRow(dialCount = 3, preferredSize = 68.dp) { itemModifier, knobSize ->
                                     RotaryKnob(
                                         label = "Attack",
                                         value = fx.compressorAttackMs,
                                         valueRange = 0.5f..100f,
                                         defaultValue = 10f,
+                                        size = knobSize,
                                         logarithmic = true,
                                         formattedValue = "${String.format("%.1f", fx.compressorAttackMs)} ms",
                                         onValueChange = { v -> onUpdateEffects { it.copy(compressorAttackMs = roundOne(v)) } },
-                                        onInteractiveDragChanged = onInteractiveDragChanged
+                                        onInteractiveDragChanged = onInteractiveDragChanged,
+                                        modifier = itemModifier
                                     )
                                     RotaryKnob(
                                         label = "Release",
                                         value = fx.compressorReleaseMs,
                                         valueRange = 20f..1000f,
                                         defaultValue = 150f,
+                                        size = knobSize,
                                         logarithmic = true,
                                         formattedValue = "${fx.compressorReleaseMs.roundToInt()} ms",
                                         onValueChange = { v -> onUpdateEffects { it.copy(compressorReleaseMs = v.roundToInt().toFloat()) } },
-                                        onInteractiveDragChanged = onInteractiveDragChanged
+                                        onInteractiveDragChanged = onInteractiveDragChanged,
+                                        modifier = itemModifier
                                     )
                                     RotaryKnob(
                                         label = "Knee",
                                         value = fx.compressorKneeDb,
                                         valueRange = 0f..18f,
                                         defaultValue = 6f,
+                                        size = knobSize,
                                         formattedValue = "${fx.compressorKneeDb.roundToInt()} dB",
                                         onValueChange = { v -> onUpdateEffects { it.copy(compressorKneeDb = roundOne(v)) } },
-                                        onInteractiveDragChanged = onInteractiveDragChanged
+                                        onInteractiveDragChanged = onInteractiveDragChanged,
+                                        modifier = itemModifier
                                     )
                                 }
 
@@ -568,7 +623,13 @@ fun EffectsRackContent(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text("Stereo Link (Sidechain)", style = MaterialTheme.typography.bodyMedium)
+                                    Text(
+                                        text = "Stereo Link (Sidechain)",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .padding(end = 8.dp)
+                                    )
                                     Switch(
                                         checked = fx.compressorStereoLinked,
                                         onCheckedChange = { linked -> onUpdateEffects { it.copy(compressorStereoLinked = linked) } }
@@ -583,7 +644,7 @@ fun EffectsRackContent(
                                         FilterChip(
                                             selected = fx.compressorDetectorMode == det,
                                             onClick = { onUpdateEffects { it.copy(compressorDetectorMode = det) } },
-                                            label = { Text("${det.displayName} Detector") }
+                                            label = { Text("${det.displayName} Detector", maxLines = 1, softWrap = false) }
                                         )
                                     }
                                 }
@@ -600,7 +661,16 @@ fun EffectsRackContent(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("ALGORITHMIC REVERB", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                                Text(
+                                    text = "Algorithmic Reverb",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(end = 8.dp)
+                                )
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     TextButton(
                                         onClick = {
@@ -617,7 +687,7 @@ fun EffectsRackContent(
                                                 )
                                             }
                                         }
-                                    ) { Text("Reset") }
+                                    ) { Text("Reset", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
                                     Switch(
                                         checked = fx.reverbEnabled,
                                         onCheckedChange = { enabled ->
@@ -642,79 +712,85 @@ fun EffectsRackContent(
                                     FilterChip(
                                         selected = fx.reverbPreset == preset,
                                         onClick = { onSelectReverbPreset(preset) },
-                                        label = { Text(preset.displayName) }
+                                        label = { Text(preset.displayName, maxLines = 1, softWrap = false) }
                                     )
                                 }
                             }
 
                             if (mode != ControlMode.BASIC) {
                                 Spacer(modifier = Modifier.height(10.dp))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceEvenly
-                                ) {
+                                ResponsiveRotaryKnobRow(dialCount = 3, preferredSize = 68.dp) { itemModifier, knobSize ->
                                     RotaryKnob(
                                         label = "Wet",
                                         value = fx.reverbWetMix,
                                         valueRange = 0f..1f,
                                         defaultValue = 0.25f,
+                                        size = knobSize,
                                         formattedValue = "${(fx.reverbWetMix * 100).roundToInt()}%",
                                         onValueChange = { v -> onUpdateEffects { it.copy(reverbWetMix = v, reverbPreset = ReverbPreset.CUSTOM) } },
-                                        onInteractiveDragChanged = onInteractiveDragChanged
+                                        onInteractiveDragChanged = onInteractiveDragChanged,
+                                        modifier = itemModifier
                                     )
                                     RotaryKnob(
                                         label = "Dry",
                                         value = fx.reverbDryLevel,
                                         valueRange = 0f..1f,
                                         defaultValue = 0.9f,
+                                        size = knobSize,
                                         formattedValue = "${(fx.reverbDryLevel * 100).roundToInt()}%",
                                         onValueChange = { v -> onUpdateEffects { it.copy(reverbDryLevel = v, reverbPreset = ReverbPreset.CUSTOM) } },
-                                        onInteractiveDragChanged = onInteractiveDragChanged
+                                        onInteractiveDragChanged = onInteractiveDragChanged,
+                                        modifier = itemModifier
                                     )
                                     RotaryKnob(
                                         label = "Room",
                                         value = fx.reverbRoomSize,
                                         valueRange = 0f..1f,
                                         defaultValue = 0.45f,
+                                        size = knobSize,
                                         formattedValue = "${(fx.reverbRoomSize * 100).roundToInt()}%",
                                         onValueChange = { v -> onUpdateEffects { it.copy(reverbRoomSize = v, reverbPreset = ReverbPreset.CUSTOM) } },
-                                        onInteractiveDragChanged = onInteractiveDragChanged
+                                        onInteractiveDragChanged = onInteractiveDragChanged,
+                                        modifier = itemModifier
                                     )
                                 }
                             }
 
                             if (mode == ControlMode.EXPERT) {
                                 Spacer(modifier = Modifier.height(12.dp))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceEvenly
-                                ) {
+                                ResponsiveRotaryKnobRow(dialCount = 3, preferredSize = 68.dp) { itemModifier, knobSize ->
                                     RotaryKnob(
                                         label = "Decay",
                                         value = fx.reverbDecaySeconds,
                                         valueRange = 0.2f..6.0f,
                                         defaultValue = 1.4f,
+                                        size = knobSize,
                                         formattedValue = "${String.format("%.1f", fx.reverbDecaySeconds)} s",
                                         onValueChange = { v -> onUpdateEffects { it.copy(reverbDecaySeconds = roundOne(v), reverbPreset = ReverbPreset.CUSTOM) } },
-                                        onInteractiveDragChanged = onInteractiveDragChanged
+                                        onInteractiveDragChanged = onInteractiveDragChanged,
+                                        modifier = itemModifier
                                     )
                                     RotaryKnob(
                                         label = "Damping",
                                         value = fx.reverbDamping,
                                         valueRange = 0f..1f,
                                         defaultValue = 0.4f,
+                                        size = knobSize,
                                         formattedValue = "${(fx.reverbDamping * 100).roundToInt()}%",
                                         onValueChange = { v -> onUpdateEffects { it.copy(reverbDamping = v, reverbPreset = ReverbPreset.CUSTOM) } },
-                                        onInteractiveDragChanged = onInteractiveDragChanged
+                                        onInteractiveDragChanged = onInteractiveDragChanged,
+                                        modifier = itemModifier
                                     )
                                     RotaryKnob(
                                         label = "Pre-Delay",
                                         value = fx.reverbPreDelayMs,
                                         valueRange = 0f..120f,
                                         defaultValue = 14f,
+                                        size = knobSize,
                                         formattedValue = "${fx.reverbPreDelayMs.roundToInt()} ms",
                                         onValueChange = { v -> onUpdateEffects { it.copy(reverbPreDelayMs = v.roundToInt().toFloat(), reverbPreset = ReverbPreset.CUSTOM) } },
-                                        onInteractiveDragChanged = onInteractiveDragChanged
+                                        onInteractiveDragChanged = onInteractiveDragChanged,
+                                        modifier = itemModifier
                                     )
                                 }
                             }
@@ -731,10 +807,14 @@ fun EffectsRackContent(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "BRICKWALL LIMITER (${String.format("%.1f", fx.limiterCeilingDb)} dBFS)",
-                                    style = MaterialTheme.typography.labelLarge,
+                                    text = "Brickwall Limiter (${String.format("%.1f", fx.limiterCeilingDb)} dBFS)",
+                                    style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.weight(1f)
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(end = 8.dp)
                                 )
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     TextButton(
@@ -743,7 +823,7 @@ fun EffectsRackContent(
                                                 it.copy(limiterEnabled = true, limiterCeilingDb = -0.3f, limiterReleaseMs = 50f)
                                             }
                                         }
-                                    ) { Text("Reset") }
+                                    ) { Text("Reset", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
                                     Switch(
                                         checked = fx.limiterEnabled,
                                         onCheckedChange = { enabled -> onUpdateEffects { it.copy(limiterEnabled = enabled) } }
@@ -752,27 +832,28 @@ fun EffectsRackContent(
                             }
                             if (mode == ControlMode.EXPERT) {
                                 Spacer(modifier = Modifier.height(10.dp))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceEvenly
-                                ) {
+                                ResponsiveRotaryKnobRow(dialCount = 2, preferredSize = 68.dp) { itemModifier, knobSize ->
                                     RotaryKnob(
                                         label = "Ceiling",
                                         value = fx.limiterCeilingDb,
                                         valueRange = -6.0f..-0.1f,
                                         defaultValue = -0.3f,
+                                        size = knobSize,
                                         formattedValue = "${String.format("%.1f", fx.limiterCeilingDb)} dB",
                                         onValueChange = { v -> onUpdateEffects { it.copy(limiterCeilingDb = roundOne(v)) } },
-                                        onInteractiveDragChanged = onInteractiveDragChanged
+                                        onInteractiveDragChanged = onInteractiveDragChanged,
+                                        modifier = itemModifier
                                     )
                                     RotaryKnob(
                                         label = "Release",
                                         value = fx.limiterReleaseMs,
                                         valueRange = 10f..300f,
                                         defaultValue = 50f,
+                                        size = knobSize,
                                         formattedValue = "${fx.limiterReleaseMs.roundToInt()} ms",
                                         onValueChange = { v -> onUpdateEffects { it.copy(limiterReleaseMs = v.roundToInt().toFloat()) } },
-                                        onInteractiveDragChanged = onInteractiveDragChanged
+                                        onInteractiveDragChanged = onInteractiveDragChanged,
+                                        modifier = itemModifier
                                     )
                                 }
                             }
@@ -785,7 +866,7 @@ fun EffectsRackContent(
                             val diag = uiState.effectsDiagnostics
                             Box(modifier = Modifier.bringIntoViewRequester(diagnosticsRequester)) {
                                 PowerampHardwarePanel(contentPadding = 12.dp) {
-                                    Text("LIVE EFFECTS DSP DIAGNOSTICS", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                                    Text("Live Effects DSP Diagnostics", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                                     Spacer(modifier = Modifier.height(6.dp))
                                     Text(
                                         text = "Format: ${diag.sampleRateHz} Hz · ${diag.channelCount}ch · ${diag.encodingLabel}\n" +
@@ -810,10 +891,23 @@ fun EffectsRackContent(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text("EFFECT PRESETS (${uiState.effectPresets.size})", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                                    Text(
+                                        text = "Effect Presets (${uiState.effectPresets.size})",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .padding(end = 8.dp)
+                                    )
                                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        OutlinedButton(onClick = { showImportDialog = true }) { Text("Import") }
-                                        OutlinedButton(onClick = { showSaveDialog = true }) { Text("Save New") }
+                                        OutlinedButton(onClick = { showImportDialog = true }) {
+                                            Text("Import", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                                        }
+                                        OutlinedButton(onClick = { showSaveDialog = true }) {
+                                            Text("Save New", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                                        }
                                     }
                                 }
                                 uiState.presetTransferStatus?.let { status ->
@@ -827,9 +921,13 @@ fun EffectsRackContent(
                                             text = status,
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.weight(1f)
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .padding(end = 8.dp)
                                         )
-                                        TextButton(onClick = onClearTransferStatus) { Text("Dismiss") }
+                                        TextButton(onClick = onClearTransferStatus) {
+                                            Text("Dismiss", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                                        }
                                     }
                                 }
                                 Spacer(modifier = Modifier.height(8.dp))
@@ -857,17 +955,25 @@ fun EffectsRackContent(
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Column(modifier = Modifier.weight(1f)) {
+                                            Column(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .padding(end = 6.dp)
+                                            ) {
                                                 Text(
                                                     text = preset.name,
                                                     style = MaterialTheme.typography.bodyMedium,
                                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
                                                 )
                                                 Text(
                                                     text = if (preset.isBuiltIn) "Built-in" else "Custom",
                                                     style = MaterialTheme.typography.labelMedium,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
                                                 )
                                             }
                                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -904,7 +1010,12 @@ fun EffectsRackContent(
                                                     }
                                                 }
                                                 OutlinedButton(onClick = { onApplyEffectPreset(preset) }) {
-                                                    Text(if (isSelected) "Active" else "Apply")
+                                                    Text(
+                                                        text = if (isSelected) "Active" else "Apply",
+                                                        maxLines = 1,
+                                                        softWrap = false,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
                                                 }
                                             }
                                         }
@@ -916,7 +1027,7 @@ fun EffectsRackContent(
                                 onClick = onResetEffects,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Text("Reset Effects to Defaults")
+                                Text("Reset Effects to Defaults", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }
