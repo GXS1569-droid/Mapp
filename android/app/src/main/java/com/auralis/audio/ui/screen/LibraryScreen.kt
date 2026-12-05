@@ -84,6 +84,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -1026,7 +1027,16 @@ fun LibraryScreen(
                                                 shape = RoundedCornerShape(cardRadius),
                                                 color = MaterialTheme.colorScheme.surface.copy(alpha = surfaceAlpha),
                                                 contentColor = MaterialTheme.colorScheme.onSurface,
-                                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.36f))
+                                                border = BorderStroke(
+            1.dp,
+            Brush.linearGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = 0.18f),
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.26f),
+                    MaterialTheme.colorScheme.secondary.copy(alpha = 0.16f)
+                )
+            )
+        )
                                             ) {
                                                 Row(
                                                     modifier = Modifier
@@ -1244,7 +1254,16 @@ fun LibraryScreen(
                                                 shape = RoundedCornerShape(cardRadius),
                                                 color = MaterialTheme.colorScheme.surface.copy(alpha = surfaceAlpha),
                                                 contentColor = MaterialTheme.colorScheme.onSurface,
-                                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.36f))
+                                                border = BorderStroke(
+            1.dp,
+            Brush.linearGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = 0.18f),
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.26f),
+                    MaterialTheme.colorScheme.secondary.copy(alpha = 0.16f)
+                )
+            )
+        )
                                             ) {
                                                 Row(
                                                     modifier = Modifier
@@ -1464,7 +1483,16 @@ private fun LibraryAlbumGridCard(
         shape = RoundedCornerShape(cardRadius),
         color = MaterialTheme.colorScheme.surface.copy(alpha = surfaceAlpha),
         contentColor = MaterialTheme.colorScheme.onSurface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.36f))
+        border = BorderStroke(
+            1.dp,
+            Brush.linearGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = 0.18f),
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.26f),
+                    MaterialTheme.colorScheme.secondary.copy(alpha = 0.16f)
+                )
+            )
+        )
     ) {
         Column(modifier = Modifier.padding(8.dp)) {
             Box(
@@ -1541,7 +1569,16 @@ private fun LibraryCategoryRowCard(
         shape = RoundedCornerShape(cardRadius),
         color = MaterialTheme.colorScheme.surface.copy(alpha = surfaceAlpha),
         contentColor = MaterialTheme.colorScheme.onSurface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.36f))
+        border = BorderStroke(
+            1.dp,
+            Brush.linearGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = 0.18f),
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.26f),
+                    MaterialTheme.colorScheme.secondary.copy(alpha = 0.16f)
+                )
+            )
+        )
     ) {
         Row(
             modifier = Modifier
@@ -1553,9 +1590,16 @@ private fun LibraryCategoryRowCard(
         ) {
             Box(
                 modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+                    .size(42.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(
+                        Brush.linearGradient(
+                            colors = listOf(
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.24f),
+                                MaterialTheme.colorScheme.secondary.copy(alpha = 0.12f)
+                            )
+                        )
+                    ),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
