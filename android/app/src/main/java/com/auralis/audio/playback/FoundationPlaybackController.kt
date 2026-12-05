@@ -191,6 +191,18 @@ class FoundationPlaybackController : PlaybackController {
         }
     }
 
+    override suspend fun setVolume(volume: Float) {
+        val clamped = volume.coerceIn(0f, 1f)
+        _playbackState.update { state ->
+            val keepMuted = clamped <= 0.001f && state.isMuted
+            state.copy(volume = clamped, isMuted = keepMuted)
+        }
+    }
+
+    override suspend fun setMuted(muted: Boolean) {
+        _playbackState.update { it.copy(isMuted = muted) }
+    }
+
     override suspend fun setGaplessPlayback(enabled: Boolean) = Unit
     override suspend fun setReplayGainEnabled(enabled: Boolean) = Unit
 

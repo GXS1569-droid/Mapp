@@ -1,7 +1,9 @@
 package com.auralis.audio.ui.screen
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -11,6 +13,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -33,6 +37,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,6 +50,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.auralis.audio.domain.model.AudioEffectsState
 import com.auralis.audio.domain.model.AudioPreset
+import com.auralis.audio.domain.model.AudioStudioFocusTarget
 import com.auralis.audio.domain.model.CompressorDetectorMode
 import com.auralis.audio.domain.model.ControlMode
 import com.auralis.audio.domain.model.CustomizableScreenId
@@ -61,6 +67,7 @@ import com.auralis.audio.ui.design.LocalAuralisUiConfig
 import com.auralis.audio.ui.navigation.EqualizerWorkspaceTab
 import com.auralis.audio.ui.viewmodel.AuralisMainViewModel
 import com.auralis.audio.ui.viewmodel.AuralisUiState
+import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 /**
@@ -160,7 +167,7 @@ fun EffectsScreen(
     )
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun EffectsRackContent(
     uiState: AuralisUiState,
@@ -176,7 +183,10 @@ fun EffectsRackContent(
     onImportEffectPresetJson: (String) -> Unit,
     onClearTransferStatus: () -> Unit,
     onDeleteEffectPreset: (String) -> Unit,
-    headerContent: (@Composable () -> Unit)? = null
+    headerContent: (@Composable () -> Unit)? = null,
+    focusTarget: AudioStudioFocusTarget? = null,
+    onConsumeFocusTarget: () -> Unit = {},
+    onInteractiveDragChanged: (Boolean) -> Unit = {}
 ) {
     val fx = uiState.effects
     val mode = uiState.settings.controlMode
@@ -193,6 +203,36 @@ fun EffectsRackContent(
     var exportedPresetTitle by remember { mutableStateOf("") }
     var showImportDialog by remember { mutableStateOf(false) }
     var importJsonInput by remember { mutableStateOf("") }
+    var forceDiagnosticsVisible by remember { mutableStateOf(false) }
+
+    val stereoRequester = remember { BringIntoViewRequester() }
+    val compressorRequester = remember { BringIntoViewRequester() }
+    val reverbRequester = remember { BringIntoViewRequester() }
+    val limiterRequester = remember { BringIntoViewRequester() }
+    val diagnosticsRequester = remember { BringIntoViewRequester() }
+    val effectPresetsRequester = remember { BringIntoViewRequester() }
+
+    LaunchedEffect(focusTarget) {
+        val target = focusTarget ?: return@LaunchedEffect
+        if (target == AudioStudioFocusTarget.DIAGNOSTICS) {
+            forceDiagnosticsVisible = true
+        }
+        delay(90L)
+        val requester = when (target) {
+            AudioStudioFocusTarget.STEREO_MATRIX -> stereoRequester
+            AudioStudioFocusTarget.COMPRESSOR -> compressorRequester
+            AudioStudioFocusTarget.REVERB -> reverbRequester
+            AudioStudioFocusTarget.LIMITER -> limiterRequester
+            AudioStudioFocusTarget.DIAGNOSTICS -> diagnosticsRequester
+            AudioStudioFocusTarget.EFFECT_PRESETS -> effectPresetsRequester
+            AudioStudioFocusTarget.NONE,
+            AudioStudioFocusTarget.EQ_PRESETS -> null
+        }
+        if (requester != null) {
+            runCatching { requester.bringIntoView() }
+            onConsumeFocusTarget()
+        }
+    }
 
     Column {
         fxLayout.slots.forEach { slot ->
@@ -223,7 +263,8 @@ fun EffectsRackContent(
                                         valueRange = -12f..12f,
                                         defaultValue = 0f,
                                         formattedValue = formatSignedDb(fx.preampDb),
-                                        onValueChange = { v -> onUpdateEffects { it.copy(preampDb = roundOne(v)) } }
+                                        onValueChange = { v -> onUpdateEffects { it.copy(preampDb = roundOne(v)) } },
+                                        onInteractiveDragChanged = onInteractiveDragChanged
                                     )
                                     RotaryKnob(
                                         label = "Output",
@@ -231,7 +272,8 @@ fun EffectsRackContent(
                                         valueRange = -24f..12f,
                                         defaultValue = 0f,
                                         formattedValue = formatSignedDb(fx.outputGainDb),
-                                        onValueChange = { v -> onUpdateEffects { it.copy(outputGainDb = roundOne(v)) } }
+                                        onValueChange = { v -> onUpdateEffects { it.copy(outputGainDb = roundOne(v)) } },
+                                        onInteractiveDragChanged = onInteractiveDragChanged
                                     )
                                 }
                             }
@@ -239,7 +281,8 @@ fun EffectsRackContent(
                     }
 
                     UiComponentId.FX_STEREO_MATRIX -> {
-                        PowerampHardwarePanel(contentPadding = 12.dp) {
+                        Box(modifier = Modifier.bringIntoViewRequester(stereoRequester)) {
+                            PowerampHardwarePanel(contentPadding = 12.dp) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -310,7 +353,8 @@ fun EffectsRackContent(
                                         valueRange = 0f..2f,
                                         defaultValue = 1.0f,
                                         formattedValue = "${String.format("%.2f", fx.stereoWidth)}x",
-                                        onValueChange = { v -> onUpdateEffects { it.copy(stereoWidth = v) } }
+                                        onValueChange = { v -> onUpdateEffects { it.copy(stereoWidth = v) } },
+                                        onInteractiveDragChanged = onInteractiveDragChanged
                                     )
                                     RotaryKnob(
                                         label = "Balance",
@@ -318,7 +362,8 @@ fun EffectsRackContent(
                                         valueRange = -1f..1f,
                                         defaultValue = 0f,
                                         formattedValue = formatBalance(fx.stereoBalance),
-                                        onValueChange = { v -> onUpdateEffects { it.copy(stereoBalance = v) } }
+                                        onValueChange = { v -> onUpdateEffects { it.copy(stereoBalance = v) } },
+                                        onInteractiveDragChanged = onInteractiveDragChanged
                                     )
                                     RotaryKnob(
                                         label = "Crossfeed",
@@ -326,7 +371,8 @@ fun EffectsRackContent(
                                         valueRange = 0f..1f,
                                         defaultValue = 0.35f,
                                         formattedValue = if (fx.crossfeedEnabled) "${(fx.crossfeedAmount * 100).roundToInt()}%" else "Off",
-                                        onValueChange = { v -> onUpdateEffects { it.copy(crossfeedAmount = v) } }
+                                        onValueChange = { v -> onUpdateEffects { it.copy(crossfeedAmount = v) } },
+                                        onInteractiveDragChanged = onInteractiveDragChanged
                                     )
                                 }
 
@@ -358,7 +404,8 @@ fun EffectsRackContent(
                                         valueRange = -12f..12f,
                                         defaultValue = 0f,
                                         formattedValue = formatSignedDb(fx.leftChannelGainDb),
-                                        onValueChange = { v -> onUpdateEffects { it.copy(leftChannelGainDb = roundOne(v)) } }
+                                        onValueChange = { v -> onUpdateEffects { it.copy(leftChannelGainDb = roundOne(v)) } },
+                                        onInteractiveDragChanged = onInteractiveDragChanged
                                     )
                                     RotaryKnob(
                                         label = "Right Trim",
@@ -366,7 +413,8 @@ fun EffectsRackContent(
                                         valueRange = -12f..12f,
                                         defaultValue = 0f,
                                         formattedValue = formatSignedDb(fx.rightChannelGainDb),
-                                        onValueChange = { v -> onUpdateEffects { it.copy(rightChannelGainDb = roundOne(v)) } }
+                                        onValueChange = { v -> onUpdateEffects { it.copy(rightChannelGainDb = roundOne(v)) } },
+                                        onInteractiveDragChanged = onInteractiveDragChanged
                                     )
                                 }
                                 Spacer(modifier = Modifier.height(8.dp))
@@ -396,11 +444,13 @@ fun EffectsRackContent(
                                     )
                                 }
                             }
+                            }
                         }
                     }
 
                     UiComponentId.FX_COMPRESSOR -> {
-                        PowerampHardwarePanel(contentPadding = 12.dp) {
+                        Box(modifier = Modifier.bringIntoViewRequester(compressorRequester)) {
+                            PowerampHardwarePanel(contentPadding = 12.dp) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -451,7 +501,8 @@ fun EffectsRackContent(
                                         valueRange = -48f..0f,
                                         defaultValue = -18f,
                                         formattedValue = "${fx.compressorThresholdDb.roundToInt()} dB",
-                                        onValueChange = { v -> onUpdateEffects { it.copy(compressorThresholdDb = roundOne(v)) } }
+                                        onValueChange = { v -> onUpdateEffects { it.copy(compressorThresholdDb = roundOne(v)) } },
+                                        onInteractiveDragChanged = onInteractiveDragChanged
                                     )
                                     RotaryKnob(
                                         label = "Ratio",
@@ -459,7 +510,8 @@ fun EffectsRackContent(
                                         valueRange = 1f..20f,
                                         defaultValue = 3.0f,
                                         formattedValue = "${String.format("%.1f", fx.compressorRatio)}:1",
-                                        onValueChange = { v -> onUpdateEffects { it.copy(compressorRatio = roundOne(v)) } }
+                                        onValueChange = { v -> onUpdateEffects { it.copy(compressorRatio = roundOne(v)) } },
+                                        onInteractiveDragChanged = onInteractiveDragChanged
                                     )
                                     RotaryKnob(
                                         label = "Makeup",
@@ -467,7 +519,8 @@ fun EffectsRackContent(
                                         valueRange = -6f..24f,
                                         defaultValue = 0f,
                                         formattedValue = formatSignedDb(fx.compressorMakeupGainDb),
-                                        onValueChange = { v -> onUpdateEffects { it.copy(compressorMakeupGainDb = roundOne(v)) } }
+                                        onValueChange = { v -> onUpdateEffects { it.copy(compressorMakeupGainDb = roundOne(v)) } },
+                                        onInteractiveDragChanged = onInteractiveDragChanged
                                     )
                                 }
                             }
@@ -485,7 +538,8 @@ fun EffectsRackContent(
                                         defaultValue = 10f,
                                         logarithmic = true,
                                         formattedValue = "${String.format("%.1f", fx.compressorAttackMs)} ms",
-                                        onValueChange = { v -> onUpdateEffects { it.copy(compressorAttackMs = roundOne(v)) } }
+                                        onValueChange = { v -> onUpdateEffects { it.copy(compressorAttackMs = roundOne(v)) } },
+                                        onInteractiveDragChanged = onInteractiveDragChanged
                                     )
                                     RotaryKnob(
                                         label = "Release",
@@ -494,7 +548,8 @@ fun EffectsRackContent(
                                         defaultValue = 150f,
                                         logarithmic = true,
                                         formattedValue = "${fx.compressorReleaseMs.roundToInt()} ms",
-                                        onValueChange = { v -> onUpdateEffects { it.copy(compressorReleaseMs = v.roundToInt().toFloat()) } }
+                                        onValueChange = { v -> onUpdateEffects { it.copy(compressorReleaseMs = v.roundToInt().toFloat()) } },
+                                        onInteractiveDragChanged = onInteractiveDragChanged
                                     )
                                     RotaryKnob(
                                         label = "Knee",
@@ -502,7 +557,8 @@ fun EffectsRackContent(
                                         valueRange = 0f..18f,
                                         defaultValue = 6f,
                                         formattedValue = "${fx.compressorKneeDb.roundToInt()} dB",
-                                        onValueChange = { v -> onUpdateEffects { it.copy(compressorKneeDb = roundOne(v)) } }
+                                        onValueChange = { v -> onUpdateEffects { it.copy(compressorKneeDb = roundOne(v)) } },
+                                        onInteractiveDragChanged = onInteractiveDragChanged
                                     )
                                 }
 
@@ -532,11 +588,13 @@ fun EffectsRackContent(
                                     }
                                 }
                             }
+                            }
                         }
                     }
 
                     UiComponentId.FX_REVERB -> {
-                        PowerampHardwarePanel(contentPadding = 12.dp) {
+                        Box(modifier = Modifier.bringIntoViewRequester(reverbRequester)) {
+                            PowerampHardwarePanel(contentPadding = 12.dp) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -601,7 +659,8 @@ fun EffectsRackContent(
                                         valueRange = 0f..1f,
                                         defaultValue = 0.25f,
                                         formattedValue = "${(fx.reverbWetMix * 100).roundToInt()}%",
-                                        onValueChange = { v -> onUpdateEffects { it.copy(reverbWetMix = v, reverbPreset = ReverbPreset.CUSTOM) } }
+                                        onValueChange = { v -> onUpdateEffects { it.copy(reverbWetMix = v, reverbPreset = ReverbPreset.CUSTOM) } },
+                                        onInteractiveDragChanged = onInteractiveDragChanged
                                     )
                                     RotaryKnob(
                                         label = "Dry",
@@ -609,7 +668,8 @@ fun EffectsRackContent(
                                         valueRange = 0f..1f,
                                         defaultValue = 0.9f,
                                         formattedValue = "${(fx.reverbDryLevel * 100).roundToInt()}%",
-                                        onValueChange = { v -> onUpdateEffects { it.copy(reverbDryLevel = v, reverbPreset = ReverbPreset.CUSTOM) } }
+                                        onValueChange = { v -> onUpdateEffects { it.copy(reverbDryLevel = v, reverbPreset = ReverbPreset.CUSTOM) } },
+                                        onInteractiveDragChanged = onInteractiveDragChanged
                                     )
                                     RotaryKnob(
                                         label = "Room",
@@ -617,7 +677,8 @@ fun EffectsRackContent(
                                         valueRange = 0f..1f,
                                         defaultValue = 0.45f,
                                         formattedValue = "${(fx.reverbRoomSize * 100).roundToInt()}%",
-                                        onValueChange = { v -> onUpdateEffects { it.copy(reverbRoomSize = v, reverbPreset = ReverbPreset.CUSTOM) } }
+                                        onValueChange = { v -> onUpdateEffects { it.copy(reverbRoomSize = v, reverbPreset = ReverbPreset.CUSTOM) } },
+                                        onInteractiveDragChanged = onInteractiveDragChanged
                                     )
                                 }
                             }
@@ -634,7 +695,8 @@ fun EffectsRackContent(
                                         valueRange = 0.2f..6.0f,
                                         defaultValue = 1.4f,
                                         formattedValue = "${String.format("%.1f", fx.reverbDecaySeconds)} s",
-                                        onValueChange = { v -> onUpdateEffects { it.copy(reverbDecaySeconds = roundOne(v), reverbPreset = ReverbPreset.CUSTOM) } }
+                                        onValueChange = { v -> onUpdateEffects { it.copy(reverbDecaySeconds = roundOne(v), reverbPreset = ReverbPreset.CUSTOM) } },
+                                        onInteractiveDragChanged = onInteractiveDragChanged
                                     )
                                     RotaryKnob(
                                         label = "Damping",
@@ -642,7 +704,8 @@ fun EffectsRackContent(
                                         valueRange = 0f..1f,
                                         defaultValue = 0.4f,
                                         formattedValue = "${(fx.reverbDamping * 100).roundToInt()}%",
-                                        onValueChange = { v -> onUpdateEffects { it.copy(reverbDamping = v, reverbPreset = ReverbPreset.CUSTOM) } }
+                                        onValueChange = { v -> onUpdateEffects { it.copy(reverbDamping = v, reverbPreset = ReverbPreset.CUSTOM) } },
+                                        onInteractiveDragChanged = onInteractiveDragChanged
                                     )
                                     RotaryKnob(
                                         label = "Pre-Delay",
@@ -650,15 +713,18 @@ fun EffectsRackContent(
                                         valueRange = 0f..120f,
                                         defaultValue = 14f,
                                         formattedValue = "${fx.reverbPreDelayMs.roundToInt()} ms",
-                                        onValueChange = { v -> onUpdateEffects { it.copy(reverbPreDelayMs = v.roundToInt().toFloat(), reverbPreset = ReverbPreset.CUSTOM) } }
+                                        onValueChange = { v -> onUpdateEffects { it.copy(reverbPreDelayMs = v.roundToInt().toFloat(), reverbPreset = ReverbPreset.CUSTOM) } },
+                                        onInteractiveDragChanged = onInteractiveDragChanged
                                     )
                                 }
+                            }
                             }
                         }
                     }
 
                     UiComponentId.FX_LIMITER -> {
-                        PowerampHardwarePanel(contentPadding = 12.dp) {
+                        Box(modifier = Modifier.bringIntoViewRequester(limiterRequester)) {
+                            PowerampHardwarePanel(contentPadding = 12.dp) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -696,7 +762,8 @@ fun EffectsRackContent(
                                         valueRange = -6.0f..-0.1f,
                                         defaultValue = -0.3f,
                                         formattedValue = "${String.format("%.1f", fx.limiterCeilingDb)} dB",
-                                        onValueChange = { v -> onUpdateEffects { it.copy(limiterCeilingDb = roundOne(v)) } }
+                                        onValueChange = { v -> onUpdateEffects { it.copy(limiterCeilingDb = roundOne(v)) } },
+                                        onInteractiveDragChanged = onInteractiveDragChanged
                                     )
                                     RotaryKnob(
                                         label = "Release",
@@ -704,31 +771,39 @@ fun EffectsRackContent(
                                         valueRange = 10f..300f,
                                         defaultValue = 50f,
                                         formattedValue = "${fx.limiterReleaseMs.roundToInt()} ms",
-                                        onValueChange = { v -> onUpdateEffects { it.copy(limiterReleaseMs = v.roundToInt().toFloat()) } }
+                                        onValueChange = { v -> onUpdateEffects { it.copy(limiterReleaseMs = v.roundToInt().toFloat()) } },
+                                        onInteractiveDragChanged = onInteractiveDragChanged
+                                    )
+                                }
+                            }
+                            }
+                        }
+                    }
+
+                    UiComponentId.FX_DIAGNOSTICS -> {
+                        if (mode == ControlMode.EXPERT || forceDiagnosticsVisible) {
+                            val diag = uiState.effectsDiagnostics
+                            Box(modifier = Modifier.bringIntoViewRequester(diagnosticsRequester)) {
+                                PowerampHardwarePanel(contentPadding = 12.dp) {
+                                    Text("LIVE EFFECTS DSP DIAGNOSTICS", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Text(
+                                        text = "Format: ${diag.sampleRateHz} Hz · ${diag.channelCount}ch · ${diag.encodingLabel}\n" +
+                                            "Peak Output: ${String.format("%.1f", diag.peakOutputDb)} dBFS · Limiter GR: ${String.format("%.2f", diag.limiterGainReductionDb)} dB\n" +
+                                            "Safety Guard: -0.15 dBFS active · Stages: ${if (diag.activeStages.isEmpty()) "Bypassed" else diag.activeStages.joinToString(" -> ")}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
                         }
                     }
 
-                    UiComponentId.FX_DIAGNOSTICS -> {
-                        if (mode == ControlMode.EXPERT) {
-                            val diag = uiState.effectsDiagnostics
-                            PowerampHardwarePanel(contentPadding = 12.dp) {
-                                Text("LIVE EFFECTS DSP DIAGNOSTICS (EXPERT)", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Text(
-                                    text = "Format: ${diag.sampleRateHz} Hz · ${diag.channelCount}ch · ${diag.encodingLabel}\n" +
-                                        "Active Stages: ${if (diag.activeStages.isEmpty()) "Bypassed" else diag.activeStages.joinToString(" -> ")}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-
                     UiComponentId.FX_PRESET_MANAGER -> {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(
+                            modifier = Modifier.bringIntoViewRequester(effectPresetsRequester),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             PowerampHardwarePanel(contentPadding = 12.dp) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),

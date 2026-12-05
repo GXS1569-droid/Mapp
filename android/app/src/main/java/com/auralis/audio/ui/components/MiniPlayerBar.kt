@@ -25,6 +25,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,11 +36,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.auralis.audio.artwork.AlbumArtworkManager
 import com.auralis.audio.domain.model.CustomizableScreenId
+import com.auralis.audio.domain.model.FeatureTileAction
+import com.auralis.audio.domain.model.FeatureTileDefinition
 import com.auralis.audio.domain.model.PlaybackState
 import com.auralis.audio.domain.model.UiComponentId
 import com.auralis.audio.domain.model.UiConfig
 import com.auralis.audio.domain.model.UiDesignSystem
+import com.auralis.audio.ui.design.LocalAuralisSemanticColors
 import com.auralis.audio.ui.design.LocalAuralisUiConfig
+import com.auralis.audio.ui.features.resolveFeatureTileRuntime
+import com.auralis.audio.ui.features.toImageVector
+import com.auralis.audio.ui.viewmodel.AuralisUiState
 
 @Composable
 fun MiniPlayerBar(
@@ -51,6 +58,11 @@ fun MiniPlayerBar(
     onSkipNext: () -> Unit,
     modifier: Modifier = Modifier,
     onSkipPrevious: (() -> Unit)? = null,
+    onVolumeChange: ((Float) -> Unit)? = null,
+    onToggleMute: (() -> Unit)? = null,
+    activeMiniTiles: List<FeatureTileDefinition> = emptyList(),
+    uiState: AuralisUiState? = null,
+    onExecuteFeatureTile: (FeatureTileDefinition) -> Unit = {},
     uiConfig: UiConfig = LocalAuralisUiConfig.current
 ) {
     val track = playback.currentTrack ?: return
@@ -79,18 +91,18 @@ fun MiniPlayerBar(
         UiDesignSystem.NEON_FLOW -> 6.dp
     }
     val borderColor = when (uiConfig.designSystem) {
-        UiDesignSystem.MODERN_GLASS -> Color.White.copy(alpha = 0.16f)
-        UiDesignSystem.NEON_FLOW -> MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+        UiDesignSystem.MODERN_GLASS -> Color.White.copy(alpha = 0.14f)
+        UiDesignSystem.NEON_FLOW -> MaterialTheme.colorScheme.primary.copy(alpha = 0.50f)
         UiDesignSystem.LIQUID_UI -> MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
         UiDesignSystem.MINIMAL_FUSION -> MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)
     }
     val playBtnRadius = when (uiConfig.designSystem) {
         UiDesignSystem.LIQUID_UI -> 999.dp
         UiDesignSystem.MINIMAL_FUSION -> 3.dp
-        else -> 10.dp
+        else -> 12.dp
     }
 
-    val semanticColors = com.auralis.audio.ui.design.LocalAuralisSemanticColors.current
+    val semanticColors = LocalAuralisSemanticColors.current
 
     Surface(
         modifier = modifier
@@ -119,7 +131,7 @@ fun MiniPlayerBar(
                     progress = { progress },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(2.dp),
+                        .height(2.5.dp),
                     color = semanticColors.sliderProgress,
                     trackColor = semanticColors.sliderTrack
                 )
@@ -127,9 +139,12 @@ fun MiniPlayerBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = if (uiConfig.componentStyle.compactDensity) 6.dp else 8.dp),
+                    .padding(
+                        horizontal = 10.dp,
+                        vertical = if (uiConfig.componentStyle.compactDensity) 4.dp else 6.dp
+                    ),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 miniLayout.slots
                     .filter { it.visible && it.componentId != UiComponentId.MINI_PROGRESS_BAR }
@@ -143,27 +158,33 @@ fun MiniPlayerBar(
                                         .size(44.dp)
                                         .clip(
                                             RoundedCornerShape(
-                                                if (uiConfig.designSystem == UiDesignSystem.LIQUID_UI) 14.dp
-                                                else if (uiConfig.designSystem == UiDesignSystem.MINIMAL_FUSION) 2.dp
-                                                else 6.dp
+                                                when (uiConfig.designSystem) {
+                                                    UiDesignSystem.LIQUID_UI -> 14.dp
+                                                    UiDesignSystem.MINIMAL_FUSION -> 2.dp
+                                                    else -> 8.dp
+                                                }
                                             )
                                         )
                                         .background(MaterialTheme.colorScheme.surfaceVariant)
                                 )
                             }
                             UiComponentId.MINI_TRACK_INFO -> {
-                                Column(modifier = Modifier.weight(1f)) {
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(horizontal = 4.dp)
+                                ) {
                                     Text(
                                         text = track.title,
-                                        style = MaterialTheme.typography.titleMedium,
+                                        style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = "${track.artist} · ${formatTrackDurationMs(playback.positionMs)} / ${formatTrackDurationMs(track.durationMs)}",
-                                        style = MaterialTheme.typography.bodyMedium,
+                                        text = "${track.artist} · ${formatTrackDurationMs(playback.positionMs)}",
+                                        style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -176,30 +197,94 @@ fun MiniPlayerBar(
                                     IconButton(
                                         onClick = onSkipPrevious,
                                         enabled = enabled,
-                                        modifier = Modifier.size(34.dp)
+                                        modifier = Modifier.minimumInteractiveComponentSize()
                                     ) {
                                         Icon(
                                             imageVector = Icons.Outlined.SkipPrevious,
                                             contentDescription = "Previous track",
-                                            tint = if (enabled) semanticColors.primaryIcon else semanticColors.disabledState
+                                            tint = if (enabled) semanticColors.primaryIcon else semanticColors.disabledState,
+                                            modifier = Modifier.size(22.dp)
                                         )
                                     }
                                 }
                             }
                             UiComponentId.MINI_PLAY_PAUSE_BUTTON -> {
-                                FilledIconButton(
-                                    onClick = onTogglePlayPause,
-                                    modifier = Modifier.size(38.dp),
-                                    shape = RoundedCornerShape(playBtnRadius),
-                                    colors = IconButtonDefaults.filledIconButtonColors(
-                                        containerColor = semanticColors.buttonBackground,
-                                        contentColor = semanticColors.buttonContent
-                                    )
-                                ) {
-                                    Icon(
-                                        imageVector = if (playback.isPlaying) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
-                                        contentDescription = if (playback.isPlaying) "Pause" else "Play"
-                                    )
+                                if (activeMiniTiles.isEmpty()) {
+                                    FilledIconButton(
+                                        onClick = onTogglePlayPause,
+                                        modifier = Modifier.minimumInteractiveComponentSize().size(42.dp),
+                                        shape = RoundedCornerShape(playBtnRadius),
+                                        colors = IconButtonDefaults.filledIconButtonColors(
+                                            containerColor = semanticColors.buttonBackground,
+                                            contentColor = semanticColors.buttonContent
+                                        )
+                                    ) {
+                                        Icon(
+                                            imageVector = if (playback.isPlaying) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
+                                            contentDescription = if (playback.isPlaying) "Pause" else "Play"
+                                        )
+                                    }
+                                } else {
+                                    val hasPlayPause = activeMiniTiles.any { it.action == FeatureTileAction.TOGGLE_PLAY_PAUSE }
+                                    activeMiniTiles.forEach { def ->
+                                        if (def.action == FeatureTileAction.TOGGLE_PLAY_PAUSE) {
+                                            FilledIconButton(
+                                                onClick = onTogglePlayPause,
+                                                modifier = Modifier.minimumInteractiveComponentSize().size(42.dp),
+                                                shape = RoundedCornerShape(playBtnRadius),
+                                                colors = IconButtonDefaults.filledIconButtonColors(
+                                                    containerColor = semanticColors.buttonBackground,
+                                                    contentColor = semanticColors.buttonContent
+                                                )
+                                            ) {
+                                                Icon(
+                                                    imageVector = if (playback.isPlaying) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
+                                                    contentDescription = if (playback.isPlaying) "Pause" else "Play"
+                                                )
+                                            }
+                                        } else {
+                                            val runtime = uiState?.let { resolveFeatureTileRuntime(def, it) }
+                                            val enabled = runtime?.enabled ?: true
+                                            val highlighted = runtime?.highlighted ?: false
+                                            val isFav = uiState != null && track.id in uiState.library.favoriteTrackIds
+                                            IconButton(
+                                                onClick = { onExecuteFeatureTile(def) },
+                                                enabled = enabled,
+                                                modifier = Modifier.minimumInteractiveComponentSize()
+                                            ) {
+                                                Icon(
+                                                    imageVector = def.iconKey.toImageVector(
+                                                        isPlaying = playback.isPlaying,
+                                                        repeatMode = playback.repeatMode,
+                                                        isFavorite = isFav
+                                                    ),
+                                                    contentDescription = def.title,
+                                                    tint = when {
+                                                        !enabled -> semanticColors.disabledState
+                                                        highlighted -> semanticColors.selectedState
+                                                        else -> semanticColors.secondaryIcon
+                                                    },
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                    if (!hasPlayPause) {
+                                        FilledIconButton(
+                                            onClick = onTogglePlayPause,
+                                            modifier = Modifier.minimumInteractiveComponentSize().size(42.dp),
+                                            shape = RoundedCornerShape(playBtnRadius),
+                                            colors = IconButtonDefaults.filledIconButtonColors(
+                                                containerColor = semanticColors.buttonBackground,
+                                                contentColor = semanticColors.buttonContent
+                                            )
+                                        ) {
+                                            Icon(
+                                                imageVector = if (playback.isPlaying) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
+                                                contentDescription = if (playback.isPlaying) "Pause" else "Play"
+                                            )
+                                        }
+                                    }
                                 }
                             }
                             UiComponentId.MINI_NEXT_BUTTON -> {
@@ -207,20 +292,30 @@ fun MiniPlayerBar(
                                 IconButton(
                                     onClick = onSkipNext,
                                     enabled = enabled,
-                                    modifier = Modifier.size(34.dp)
+                                    modifier = Modifier.minimumInteractiveComponentSize()
                                 ) {
                                     Icon(
                                         imageVector = Icons.Outlined.SkipNext,
                                         contentDescription = "Next track",
-                                        tint = if (enabled) semanticColors.primaryIcon else semanticColors.disabledState
+                                        tint = if (enabled) semanticColors.primaryIcon else semanticColors.disabledState,
+                                        modifier = Modifier.size(22.dp)
                                     )
                                 }
                             }
                             else -> Unit
                         }
                     }
+
+                if (onVolumeChange != null && onToggleMute != null) {
+                    RotaryVolumeKnob(
+                        volume = playback.volume,
+                        isMuted = playback.isMuted,
+                        onVolumeChange = onVolumeChange,
+                        onToggleMute = onToggleMute,
+                        variant = VolumeKnobVariant.COMPACT
+                    )
+                }
             }
         }
     }
 }
-

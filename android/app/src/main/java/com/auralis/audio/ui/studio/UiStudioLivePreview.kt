@@ -1197,12 +1197,12 @@ private fun PreviewVisualizerBrowserStage(
                 when (slot.componentId) {
                     UiComponentId.VIS_BROWSER_SEARCH -> {
                         MiniPreviewPanel(surfaceVar, palette.border, cardCorner) {
-                            Text("Search 58 visualizations…", color = palette.secondaryText, style = MaterialTheme.typography.labelSmall)
+                            Text("Search 300 visualizations…", color = palette.secondaryText, style = MaterialTheme.typography.labelSmall)
                         }
                     }
                     UiComponentId.VIS_BROWSER_CATEGORIES -> {
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            MiniPreviewChip("All (58)", palette.primaryAccent, surfaceColor)
+                            MiniPreviewChip("All (300)", palette.primaryAccent, surfaceColor)
                             MiniPreviewChip("Oscilloscope", palette.secondaryAccent, surfaceColor)
                             MiniPreviewChip("3D", palette.secondaryText, surfaceColor)
                         }

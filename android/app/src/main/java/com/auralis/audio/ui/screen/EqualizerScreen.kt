@@ -1,6 +1,7 @@
 package com.auralis.audio.ui.screen
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -17,6 +18,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -45,6 +48,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -59,6 +63,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.auralis.audio.domain.model.AudioEffectsState
 import com.auralis.audio.domain.model.AudioPreset
+import com.auralis.audio.domain.model.AudioStudioFocusTarget
 import com.auralis.audio.domain.model.ControlMode
 import com.auralis.audio.domain.model.CustomizableScreenId
 import com.auralis.audio.domain.model.EffectPreset
@@ -83,9 +88,10 @@ import com.auralis.audio.ui.design.LocalAuralisUiConfig
 import com.auralis.audio.ui.navigation.EqualizerWorkspaceTab
 import com.auralis.audio.ui.viewmodel.AuralisMainViewModel
 import com.auralis.audio.ui.viewmodel.AuralisUiState
+import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun EqualizerScreen(
     uiState: AuralisUiState,
@@ -135,6 +141,10 @@ fun EqualizerScreen(
     onExportEffectPreset: (String, (String) -> Unit) -> Unit,
     onImportEffectPresetJson: (String) -> Unit,
     onDeleteEffectPreset: (String) -> Unit,
+    showEffectsWorkspaceTab: Boolean = true,
+    focusTarget: AudioStudioFocusTarget? = null,
+    onConsumeFocusTarget: () -> Unit = {},
+    onInteractiveDragChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val eq = uiState.equalizer
@@ -144,6 +154,17 @@ fun EqualizerScreen(
     val activePreset = uiState.presets.find { it.id == eq.activePresetId }
     val activeEffectPreset = uiState.effectPresets.firstOrNull { it.id == fx.activeEffectPresetId }
     val clipboardManager = LocalClipboardManager.current
+    val eqPresetsRequester = remember { BringIntoViewRequester() }
+
+    LaunchedEffect(focusTarget, activeWorkspaceTab) {
+        if (focusTarget == AudioStudioFocusTarget.EQ_PRESETS &&
+            (activeWorkspaceTab == EqualizerWorkspaceTab.GRAPHIC || activeWorkspaceTab == EqualizerWorkspaceTab.PARAMETRIC)
+        ) {
+            delay(80L)
+            runCatching { eqPresetsRequester.bringIntoView() }
+            onConsumeFocusTarget()
+        }
+    }
 
     var newPresetName by remember { mutableStateOf("") }
     var renameTarget by remember { mutableStateOf<AudioPreset?>(null) }
@@ -327,9 +348,20 @@ fun EqualizerScreen(
 
             Spacer(modifier = Modifier.height(10.dp))
 
+            val workspaceTabs = remember(showEffectsWorkspaceTab) {
+                if (showEffectsWorkspaceTab) {
+                    EqualizerWorkspaceTab.entries
+                } else {
+                    listOf(
+                        EqualizerWorkspaceTab.GRAPHIC,
+                        EqualizerWorkspaceTab.PARAMETRIC,
+                        EqualizerWorkspaceTab.TONE
+                    )
+                }
+            }
             PowerampSegmentedTabs(
-                items = EqualizerWorkspaceTab.entries,
-                selectedItem = activeWorkspaceTab,
+                items = workspaceTabs,
+                selectedItem = if (activeWorkspaceTab in workspaceTabs) activeWorkspaceTab else EqualizerWorkspaceTab.GRAPHIC,
                 labelFor = { it.label },
                 onSelect = { tab ->
                     onSelectWorkspaceTab(tab)
@@ -398,7 +430,8 @@ fun EqualizerScreen(
                                     InteractiveEqFrequencyGraph(
                                         equalizerState = eq,
                                         onSelectParametricBand = onSelectParametricBand,
-                                        onMoveParametricBand = { _, _, _ -> }
+                                        onMoveParametricBand = { _, _, _ -> },
+                                        onInteractiveDragChanged = onInteractiveDragChanged
                                     )
                                 }
                             }
@@ -434,7 +467,8 @@ fun EqualizerScreen(
                                         InteractiveEqFrequencyGraph(
                                             equalizerState = eq,
                                             onSelectParametricBand = onSelectParametricBand,
-                                            onMoveParametricBand = { _, _, _ -> }
+                                            onMoveParametricBand = { _, _, _ -> },
+                                            onInteractiveDragChanged = onInteractiveDragChanged
                                         )
                                     }
 
@@ -480,7 +514,8 @@ fun EqualizerScreen(
                                                 defaultValue = 0f,
                                                 enabled = eq.enabled,
                                                 accentColor = MaterialTheme.colorScheme.secondary,
-                                                onValueChange = onChangePreamp
+                                                onValueChange = onChangePreamp,
+                                                onInteractiveDragChanged = onInteractiveDragChanged
                                             )
                                             PowerampMetricBadge(
                                                 text = "PRE",
@@ -526,7 +561,8 @@ fun EqualizerScreen(
                                                     enabled = eq.enabled && band.enabled,
                                                     onValueChange = { nextGain ->
                                                         onChangeGraphicBand(band.index, nextGain)
-                                                    }
+                                                    },
+                                                    onInteractiveDragChanged = onInteractiveDragChanged
                                                 )
                                                 Surface(
                                                     modifier = Modifier
@@ -620,32 +656,34 @@ fun EqualizerScreen(
                             }
 
                             UiComponentId.EQ_PRESET_MANAGER -> {
-                                EqualizerPresetManagerPanel(
-                                    uiState = uiState,
-                                    activePresetId = eq.activePresetId,
-                                    newPresetName = newPresetName,
-                                    onNewPresetNameChange = { newPresetName = it },
-                                    onSaveNewPreset = {
-                                        if (newPresetName.isNotBlank()) {
-                                            onSavePreset(newPresetName)
-                                            newPresetName = ""
-                                        }
-                                    },
-                                    onOpenImport = { showImportDialog = true },
-                                    onClearTransferStatus = onClearTransferStatus,
-                                    onApplyPreset = onApplyPreset,
-                                    onDuplicatePreset = onDuplicatePreset,
-                                    onExportPreset = { preset ->
-                                        exportedPresetTitle = preset.name
-                                        onExportPreset(preset.id) { json -> exportedJsonPayload = json }
-                                    },
-                                    onUpdatePreset = onUpdatePreset,
-                                    onRequestRename = { preset ->
-                                        renameTarget = preset
-                                        renameText = preset.name
-                                    },
-                                    onRequestDelete = { preset -> deletePresetTarget = preset }
-                                )
+                                Box(modifier = Modifier.bringIntoViewRequester(eqPresetsRequester)) {
+                                    EqualizerPresetManagerPanel(
+                                        uiState = uiState,
+                                        activePresetId = eq.activePresetId,
+                                        newPresetName = newPresetName,
+                                        onNewPresetNameChange = { newPresetName = it },
+                                        onSaveNewPreset = {
+                                            if (newPresetName.isNotBlank()) {
+                                                onSavePreset(newPresetName)
+                                                newPresetName = ""
+                                            }
+                                        },
+                                        onOpenImport = { showImportDialog = true },
+                                        onClearTransferStatus = onClearTransferStatus,
+                                        onApplyPreset = onApplyPreset,
+                                        onDuplicatePreset = onDuplicatePreset,
+                                        onExportPreset = { preset ->
+                                            exportedPresetTitle = preset.name
+                                            onExportPreset(preset.id) { json -> exportedJsonPayload = json }
+                                        },
+                                        onUpdatePreset = onUpdatePreset,
+                                        onRequestRename = { preset ->
+                                            renameTarget = preset
+                                            renameText = preset.name
+                                        },
+                                        onRequestDelete = { preset -> deletePresetTarget = preset }
+                                    )
+                                }
                             }
 
                             else -> Unit
@@ -691,7 +729,8 @@ fun EqualizerScreen(
                                         onSelectParametricBand = onSelectParametricBand,
                                         onMoveParametricBand = { bandId, freq, gain ->
                                             onUpdateParametricBand(bandId, null, freq, gain, null, null, null)
-                                        }
+                                        },
+                                        onInteractiveDragChanged = onInteractiveDragChanged
                                     )
                                     Spacer(modifier = Modifier.height(8.dp))
                                     Row(
@@ -855,7 +894,8 @@ fun EqualizerScreen(
                                                 accentColor = selectedColor,
                                                 onValueChange = { freq ->
                                                     onUpdateParametricBand(selectedBand.id, null, freq, null, null, null, null)
-                                                }
+                                                },
+                                                onInteractiveDragChanged = onInteractiveDragChanged
                                             )
                                             RotaryKnob(
                                                 label = "Gain",
@@ -866,7 +906,8 @@ fun EqualizerScreen(
                                                 accentColor = selectedColor,
                                                 onValueChange = { gain ->
                                                     onUpdateParametricBand(selectedBand.id, null, null, gain, null, null, null)
-                                                }
+                                                },
+                                                onInteractiveDragChanged = onInteractiveDragChanged
                                             )
                                             RotaryKnob(
                                                 label = "Q Factor",
@@ -877,7 +918,8 @@ fun EqualizerScreen(
                                                 accentColor = selectedColor,
                                                 onValueChange = { q ->
                                                     onUpdateParametricBand(selectedBand.id, null, null, null, q, null, null)
-                                                }
+                                                },
+                                                onInteractiveDragChanged = onInteractiveDragChanged
                                             )
                                         }
                                     }
@@ -934,32 +976,34 @@ fun EqualizerScreen(
                             }
 
                             UiComponentId.PEQ_PRESET_MANAGER -> {
-                                EqualizerPresetManagerPanel(
-                                    uiState = uiState,
-                                    activePresetId = eq.activePresetId,
-                                    newPresetName = newPresetName,
-                                    onNewPresetNameChange = { newPresetName = it },
-                                    onSaveNewPreset = {
-                                        if (newPresetName.isNotBlank()) {
-                                            onSavePreset(newPresetName)
-                                            newPresetName = ""
-                                        }
-                                    },
-                                    onOpenImport = { showImportDialog = true },
-                                    onClearTransferStatus = onClearTransferStatus,
-                                    onApplyPreset = onApplyPreset,
-                                    onDuplicatePreset = onDuplicatePreset,
-                                    onExportPreset = { preset ->
-                                        exportedPresetTitle = preset.name
-                                        onExportPreset(preset.id) { json -> exportedJsonPayload = json }
-                                    },
-                                    onUpdatePreset = onUpdatePreset,
-                                    onRequestRename = { preset ->
-                                        renameTarget = preset
-                                        renameText = preset.name
-                                    },
-                                    onRequestDelete = { preset -> deletePresetTarget = preset }
-                                )
+                                Box(modifier = Modifier.bringIntoViewRequester(eqPresetsRequester)) {
+                                    EqualizerPresetManagerPanel(
+                                        uiState = uiState,
+                                        activePresetId = eq.activePresetId,
+                                        newPresetName = newPresetName,
+                                        onNewPresetNameChange = { newPresetName = it },
+                                        onSaveNewPreset = {
+                                            if (newPresetName.isNotBlank()) {
+                                                onSavePreset(newPresetName)
+                                                newPresetName = ""
+                                            }
+                                        },
+                                        onOpenImport = { showImportDialog = true },
+                                        onClearTransferStatus = onClearTransferStatus,
+                                        onApplyPreset = onApplyPreset,
+                                        onDuplicatePreset = onDuplicatePreset,
+                                        onExportPreset = { preset ->
+                                            exportedPresetTitle = preset.name
+                                            onExportPreset(preset.id) { json -> exportedJsonPayload = json }
+                                        },
+                                        onUpdatePreset = onUpdatePreset,
+                                        onRequestRename = { preset ->
+                                            renameTarget = preset
+                                            renameText = preset.name
+                                        },
+                                        onRequestDelete = { preset -> deletePresetTarget = preset }
+                                    )
+                                }
                             }
 
                             else -> Unit
@@ -1015,7 +1059,8 @@ fun EqualizerScreen(
                                             defaultValue = 0f,
                                             size = 86.dp,
                                             formattedValue = "${formatDb(eq.bassDb)} dB",
-                                            onValueChange = onChangeBass
+                                            onValueChange = onChangeBass,
+                                            onInteractiveDragChanged = onInteractiveDragChanged
                                         )
                                         RotaryKnob(
                                             label = "TREBLE",
@@ -1024,7 +1069,8 @@ fun EqualizerScreen(
                                             defaultValue = 0f,
                                             size = 86.dp,
                                             formattedValue = "${formatDb(eq.trebleDb)} dB",
-                                            onValueChange = onChangeTreble
+                                            onValueChange = onChangeTreble,
+                                            onInteractiveDragChanged = onInteractiveDragChanged
                                         )
                                         if (mode != ControlMode.BASIC) {
                                             RotaryKnob(
@@ -1035,7 +1081,8 @@ fun EqualizerScreen(
                                                 size = 86.dp,
                                                 accentColor = MaterialTheme.colorScheme.secondary,
                                                 formattedValue = "${formatDb(eq.preampDb)} dB",
-                                                onValueChange = onChangePreamp
+                                                onValueChange = onChangePreamp,
+                                                onInteractiveDragChanged = onInteractiveDragChanged
                                             )
                                         }
                                     }
@@ -1100,7 +1147,8 @@ fun EqualizerScreen(
                                                     valueRange = 0f..1f,
                                                     defaultValue = 0f,
                                                     formattedValue = "${(fx.bassBoostStrength * 100).roundToInt()}%",
-                                                    onValueChange = { v -> onUpdateEffects { it.copy(bassBoostStrength = v) } }
+                                                    onValueChange = { v -> onUpdateEffects { it.copy(bassBoostStrength = v) } },
+                                                    onInteractiveDragChanged = onInteractiveDragChanged
                                                 )
                                                 if (mode == ControlMode.EXPERT) {
                                                     RotaryKnob(
@@ -1109,7 +1157,8 @@ fun EqualizerScreen(
                                                         valueRange = 40f..160f,
                                                         defaultValue = 85f,
                                                         formattedValue = "${fx.bassCenterFreqHz.roundToInt()} Hz",
-                                                        onValueChange = { v -> onUpdateEffects { it.copy(bassCenterFreqHz = v.roundToInt().toFloat()) } }
+                                                        onValueChange = { v -> onUpdateEffects { it.copy(bassCenterFreqHz = v.roundToInt().toFloat()) } },
+                                                        onInteractiveDragChanged = onInteractiveDragChanged
                                                     )
                                                 }
                                             }
@@ -1149,7 +1198,8 @@ fun EqualizerScreen(
                                                     valueRange = 0f..1f,
                                                     defaultValue = 0f,
                                                     formattedValue = "${(fx.trebleBoostStrength * 100).roundToInt()}%",
-                                                    onValueChange = { v -> onUpdateEffects { it.copy(trebleBoostStrength = v) } }
+                                                    onValueChange = { v -> onUpdateEffects { it.copy(trebleBoostStrength = v) } },
+                                                    onInteractiveDragChanged = onInteractiveDragChanged
                                                 )
                                                 if (mode == ControlMode.EXPERT) {
                                                     RotaryKnob(
@@ -1159,7 +1209,8 @@ fun EqualizerScreen(
                                                         defaultValue = 9500f,
                                                         logarithmic = true,
                                                         formattedValue = "${String.format("%.1f", fx.trebleCenterFreqHz / 1000f)} kHz",
-                                                        onValueChange = { v -> onUpdateEffects { it.copy(trebleCenterFreqHz = v.roundToInt().toFloat()) } }
+                                                        onValueChange = { v -> onUpdateEffects { it.copy(trebleCenterFreqHz = v.roundToInt().toFloat()) } },
+                                                        onInteractiveDragChanged = onInteractiveDragChanged
                                                     )
                                                 }
                                             }
@@ -1204,7 +1255,8 @@ fun EqualizerScreen(
                     onImportEffectPresetJson = onImportEffectPresetJson,
                     onClearTransferStatus = onClearTransferStatus,
                     onDeleteEffectPreset = onDeleteEffectPreset,
-                    headerContent = headerCard
+                    headerContent = headerCard,
+                    onInteractiveDragChanged = onInteractiveDragChanged
                 )
             }
         }

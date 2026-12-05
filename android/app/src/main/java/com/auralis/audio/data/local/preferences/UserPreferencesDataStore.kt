@@ -14,6 +14,7 @@ import com.auralis.audio.domain.model.AccentColorPreset
 import com.auralis.audio.domain.model.AppSettings
 import com.auralis.audio.domain.model.AudioOutputRouting
 import com.auralis.audio.domain.model.ControlMode
+import com.auralis.audio.domain.model.FeatureCustomizationState
 import com.auralis.audio.domain.model.OscilloscopeSettings
 import com.auralis.audio.domain.model.RepeatMode
 import com.auralis.audio.domain.model.ThemePreference
@@ -109,6 +110,8 @@ class UserPreferencesDataStore(private val context: Context) {
         val RECENTLY_PLAYED_IDS = stringPreferencesKey("recently_played_ids")
         val PLAYBACK_SPEED = floatPreferencesKey("playback_speed")
         val PLAYBACK_PITCH = floatPreferencesKey("playback_pitch")
+        val PLAYER_VOLUME = floatPreferencesKey("player_volume")
+        val PLAYER_MUTED = booleanPreferencesKey("player_muted")
 
         // Playback session continuity keys
         val LAST_QUEUE_TRACK_IDS = stringPreferencesKey("last_queue_track_ids")
@@ -120,6 +123,9 @@ class UserPreferencesDataStore(private val context: Context) {
         // Auralis UI Studio & Design System keys
         val ACTIVE_UI_PROFILE_ID = stringPreferencesKey("active_ui_profile_id")
         val ACTIVE_UI_CONFIG_JSON = stringPreferencesKey("active_ui_config_json")
+
+        // Quick Settings-style Feature Tile Customization
+        val FEATURE_TILE_CUSTOMIZATION = stringPreferencesKey("feature_tile_customization")
     }
 
     val activeUiProfileIdFlow: Flow<String?> = context.auralisPreferencesDataStore.data.map { prefs ->
@@ -129,6 +135,11 @@ class UserPreferencesDataStore(private val context: Context) {
     val activeUiConfigJsonFlow: Flow<String?> = context.auralisPreferencesDataStore.data.map { prefs ->
         prefs[Keys.ACTIVE_UI_CONFIG_JSON]
     }
+
+    val featureCustomizationFlow: Flow<FeatureCustomizationState> =
+        context.auralisPreferencesDataStore.data.map { prefs ->
+            FeatureCustomizationCodec.deserialize(prefs[Keys.FEATURE_TILE_CUSTOMIZATION])
+        }
 
     val equalizerSnapshotFlow: Flow<String?> = context.auralisPreferencesDataStore.data.map { prefs ->
         prefs[Keys.EQUALIZER_SNAPSHOT]
@@ -153,6 +164,12 @@ class UserPreferencesDataStore(private val context: Context) {
         val speed = (prefs[Keys.PLAYBACK_SPEED] ?: 1.0f).coerceIn(0.5f, 2.0f)
         val pitch = (prefs[Keys.PLAYBACK_PITCH] ?: 1.0f).coerceIn(0.5f, 2.0f)
         speed to pitch
+    }
+
+    val playerVolumeFlow: Flow<Pair<Float, Boolean>> = context.auralisPreferencesDataStore.data.map { prefs ->
+        val volume = (prefs[Keys.PLAYER_VOLUME] ?: 1.0f).coerceIn(0f, 1f)
+        val muted = prefs[Keys.PLAYER_MUTED] ?: false
+        volume to muted
     }
 
     val playbackSessionFlow: Flow<PersistedPlaybackSession> =
@@ -356,6 +373,13 @@ class UserPreferencesDataStore(private val context: Context) {
         }
     }
 
+    suspend fun savePlayerVolume(volume: Float, isMuted: Boolean) {
+        context.auralisPreferencesDataStore.edit { prefs ->
+            prefs[Keys.PLAYER_VOLUME] = volume.coerceIn(0f, 1f)
+            prefs[Keys.PLAYER_MUTED] = isMuted
+        }
+    }
+
     suspend fun savePlaybackSession(session: PersistedPlaybackSession) {
         context.auralisPreferencesDataStore.edit { prefs ->
             val trimmedIds = session.queueTrackIds.filter { it.isNotBlank() }.take(250)
@@ -379,6 +403,13 @@ class UserPreferencesDataStore(private val context: Context) {
         context.auralisPreferencesDataStore.edit { prefs ->
             prefs[Keys.ACTIVE_UI_PROFILE_ID] = profileId
             prefs[Keys.ACTIVE_UI_CONFIG_JSON] = configJson
+        }
+    }
+
+    suspend fun saveFeatureCustomization(state: FeatureCustomizationState) {
+        val serialized = FeatureCustomizationCodec.serialize(state)
+        context.auralisPreferencesDataStore.edit { prefs ->
+            prefs[Keys.FEATURE_TILE_CUSTOMIZATION] = serialized
         }
     }
 

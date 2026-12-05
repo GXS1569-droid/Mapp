@@ -135,8 +135,9 @@ class AndroidMedia3PlaybackController(
                     connected.setPlaybackParameters(
                         PlaybackParameters(currentParams.playbackSpeed, currentParams.playbackPitch)
                     )
+                    connected.volume = if (currentParams.isMuted) 0f else currentParams.volume.coerceIn(0f, 1f)
                 }.onFailure { err ->
-                    Log.w(TAG, "Failed to restore playback parameters on controller connect", err)
+                    Log.w(TAG, "Failed to restore playback parameters or volume on controller connect", err)
                 }
                 val pendingRepeat = pendingRestoreRepeatMode
                 val pendingShuffle = pendingRestoreShuffleEnabled
@@ -882,6 +883,33 @@ class AndroidMedia3PlaybackController(
                     playbackPitch = clampedPitch
                 )
             }
+        }
+    }
+
+    override suspend fun setVolume(volume: Float) {
+        val clamped = volume.coerceIn(0f, 1f)
+        withContext(Dispatchers.Main.immediate) {
+            val shouldMute = clamped <= 0.001f && _playbackState.value.isMuted
+            val effectiveVolume = if (shouldMute) 0f else clamped
+            runCatching {
+                controller?.takeIf { it.isConnected }?.volume = effectiveVolume
+            }.onFailure { Log.w(TAG, "Failed to update player volume", it) }
+            _playbackState.update {
+                it.copy(
+                    volume = clamped,
+                    isMuted = shouldMute
+                )
+            }
+        }
+    }
+
+    override suspend fun setMuted(muted: Boolean) {
+        withContext(Dispatchers.Main.immediate) {
+            val target = if (muted) 0f else _playbackState.value.volume.coerceIn(0f, 1f)
+            runCatching {
+                controller?.takeIf { it.isConnected }?.volume = target
+            }.onFailure { Log.w(TAG, "Failed to update player mute state", it) }
+            _playbackState.update { it.copy(isMuted = muted) }
         }
     }
 

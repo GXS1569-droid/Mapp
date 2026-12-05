@@ -241,7 +241,8 @@ fun PowerampVerticalEqSlider(
     enabled: Boolean = true,
     defaultValue: Float = 0f,
     trackHeight: Dp = 196.dp,
-    accentColor: Color = MaterialTheme.colorScheme.primary
+    accentColor: Color = MaterialTheme.colorScheme.primary,
+    onInteractiveDragChanged: (Boolean) -> Unit = {}
 ) {
     val uiConfig = LocalAuralisUiConfig.current
     val sliderStyle = uiConfig.componentStyle.eqSliderStyle
@@ -250,6 +251,7 @@ fun PowerampVerticalEqSlider(
     val currentValue by rememberUpdatedState(value)
     val currentOnChange by rememberUpdatedState(onValueChange)
     val currentEnabled by rememberUpdatedState(enabled)
+    val currentOnDragChanged by rememberUpdatedState(onInteractiveDragChanged)
 
     val trackBg = MaterialTheme.colorScheme.background
     val railOutline = MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)
@@ -289,14 +291,21 @@ fun PowerampVerticalEqSlider(
                     )
                 }
                 .pointerInput(valueRange, enabled) {
-                    detectDragGestures { change, dragAmount ->
-                        if (!currentEnabled) return@detectDragGestures
-                        change.consume()
-                        val usableH = (size.height - 20.dp.toPx()).coerceAtLeast(1f)
-                        val deltaValue = (-dragAmount.y / usableH) * (valueRange.endInclusive - valueRange.start)
-                        val next = (currentValue + deltaValue).coerceIn(valueRange.start, valueRange.endInclusive)
-                        currentOnChange(next)
-                    }
+                    detectDragGestures(
+                        onDragStart = {
+                            if (currentEnabled) currentOnDragChanged(true)
+                        },
+                        onDragEnd = { currentOnDragChanged(false) },
+                        onDragCancel = { currentOnDragChanged(false) },
+                        onDrag = { change, dragAmount ->
+                            if (!currentEnabled) return@detectDragGestures
+                            change.consume()
+                            val usableH = (size.height - 20.dp.toPx()).coerceAtLeast(1f)
+                            val deltaValue = (-dragAmount.y / usableH) * (valueRange.endInclusive - valueRange.start)
+                            val next = (currentValue + deltaValue).coerceIn(valueRange.start, valueRange.endInclusive)
+                            currentOnChange(next)
+                        }
+                    )
                 }
         ) {
             val padY = 10.dp.toPx()

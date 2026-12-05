@@ -125,6 +125,8 @@ data class PlaybackState(
     val shuffleEnabled: Boolean = false,
     val playbackSpeed: Float = 1.0f,
     val playbackPitch: Float = 1.0f,
+    val volume: Float = 1.0f,
+    val isMuted: Boolean = false,
     val isMediaEngineConnected: Boolean = false,
     val isBackgroundServiceActive: Boolean = false,
     val engineStatusNote: String = "Media3 ExoPlayer & MediaSessionService ready",

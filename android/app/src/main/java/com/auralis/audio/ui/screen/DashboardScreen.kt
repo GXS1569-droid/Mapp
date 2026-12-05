@@ -8,10 +8,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -24,21 +26,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.QueueMusic
-import androidx.compose.material.icons.outlined.Album
 import androidx.compose.material.icons.outlined.AutoGraph
-import androidx.compose.material.icons.outlined.Category
 import androidx.compose.material.icons.outlined.Equalizer
-import androidx.compose.material.icons.outlined.Favorite
 import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.LibraryMusic
-import androidx.compose.material.icons.outlined.MusicNote
-import androidx.compose.material.icons.outlined.NewReleases
 import androidx.compose.material.icons.outlined.Pause
-import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.outlined.PlayArrow
-import androidx.compose.material.icons.outlined.QueueMusic
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Shuffle
 import androidx.compose.material.icons.outlined.SkipNext
@@ -55,13 +48,13 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -69,20 +62,22 @@ import androidx.compose.ui.unit.dp
 import com.auralis.audio.artwork.AlbumArtworkManager
 import com.auralis.audio.domain.model.AudioAlbum
 import com.auralis.audio.domain.model.AudioTrack
+import com.auralis.audio.domain.model.FeatureTileDefinition
+import com.auralis.audio.domain.model.FeatureTileDestination
 import com.auralis.audio.domain.model.VisualizationEngineMode
 import com.auralis.audio.playback.LocalMusicScanner
 import com.auralis.audio.ui.components.AlbumArtworkCover
+import com.auralis.audio.ui.components.PowerampMetricBadge
 import com.auralis.audio.ui.components.SectionSurfaceCard
 import com.auralis.audio.ui.components.rememberTrackArtwork
+import com.auralis.audio.ui.design.AuralisEmptyStateCard
+import com.auralis.audio.ui.design.AuralisSectionHeader
+import com.auralis.audio.ui.design.AuralisSpacing
+import com.auralis.audio.ui.features.FeatureTileRegistry
+import com.auralis.audio.ui.features.resolveFeatureTileRuntime
+import com.auralis.audio.ui.features.toImageVector
 import com.auralis.audio.ui.navigation.AuralisDestination
 import com.auralis.audio.ui.viewmodel.AuralisUiState
-
-private data class QuickDestinationTile(
-    val title: String,
-    val countLabel: String,
-    val icon: ImageVector,
-    val destination: AuralisDestination
-)
 
 @Composable
 fun DashboardScreen(
@@ -95,6 +90,8 @@ fun DashboardScreen(
     onTogglePlayPause: () -> Unit,
     onSkipNext: () -> Unit,
     onNavigate: (AuralisDestination) -> Unit,
+    onExecuteFeatureTile: (FeatureTileDefinition) -> Unit = {},
+    onOpenCustomizeFeatures: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -147,35 +144,20 @@ fun DashboardScreen(
             .take(12)
     }
 
-    val quickTiles = remember(
-        library.tracks.size,
-        library.albums.size,
-        library.artists.size,
-        library.genres.size,
-        library.folders.size,
-        library.playlists.size,
-        library.favoriteTrackIds.size,
-        library.recentlyPlayedIds.size,
-        playback.queue.size
-    ) {
-        listOf(
-            QuickDestinationTile("Songs", "${library.tracks.size}", Icons.Outlined.MusicNote, AuralisDestination.SONGS),
-            QuickDestinationTile("Albums", "${library.albums.size}", Icons.Outlined.Album, AuralisDestination.ALBUMS),
-            QuickDestinationTile("Artists", "${library.artists.size}", Icons.Outlined.PersonOutline, AuralisDestination.ARTISTS),
-            QuickDestinationTile("Genres", "${library.genres.size}", Icons.Outlined.Category, AuralisDestination.GENRES),
-            QuickDestinationTile("Folders", "${library.folders.size}", Icons.Outlined.FolderOpen, AuralisDestination.FOLDERS),
-            QuickDestinationTile("Playlists", "${library.playlists.size}", Icons.Outlined.LibraryMusic, AuralisDestination.PLAYLISTS),
-            QuickDestinationTile("Favorites", "${library.favoriteTrackIds.size}", Icons.Outlined.Favorite, AuralisDestination.FAVORITES),
-            QuickDestinationTile("Recent", "${library.recentlyPlayedIds.size}", Icons.Outlined.History, AuralisDestination.RECENTLY_PLAYED),
-            QuickDestinationTile("Queue", "${playback.queue.size}", Icons.AutoMirrored.Outlined.QueueMusic, AuralisDestination.QUEUE)
+    val activeHomeTiles = remember(uiState.featureCustomization) {
+        FeatureTileRegistry.activeDefinitionsFor(
+            uiState.featureCustomization,
+            FeatureTileDestination.HOME_SHORTCUTS
         )
     }
 
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
-    ) {
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val quickColumns = if (maxWidth >= 600.dp) 5 else 3
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(AuralisSpacing.md),
+            verticalArrangement = Arrangement.spacedBy(AuralisSpacing.lg)
+        ) {
         // 1. Continue Playing / Welcome Hero Card
         item(key = "continue_playing") {
             if (activeTrack != null) {
@@ -246,6 +228,7 @@ fun DashboardScreen(
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     FilledIconButton(
                                         onClick = onTogglePlayPause,
+                                        modifier = Modifier.minimumInteractiveComponentSize(),
                                         colors = IconButtonDefaults.filledIconButtonColors(
                                             containerColor = MaterialTheme.colorScheme.primary,
                                             contentColor = MaterialTheme.colorScheme.onPrimary
@@ -258,7 +241,8 @@ fun DashboardScreen(
                                     }
                                     IconButton(
                                         onClick = onSkipNext,
-                                        enabled = playback.queue.isNotEmpty()
+                                        enabled = playback.queue.isNotEmpty(),
+                                        modifier = Modifier.minimumInteractiveComponentSize()
                                     ) {
                                         Icon(
                                             Icons.Outlined.SkipNext,
@@ -340,7 +324,7 @@ fun DashboardScreen(
             }
         }
 
-        // 2. Quick Actions & Library Access Grid
+        // 2. Customized Home Feature Shortcuts Grid
         item(key = "quick_library_access") {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
@@ -349,16 +333,19 @@ fun DashboardScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Library",
+                        text = "Shortcuts",
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onBackground
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         if (library.tracks.isNotEmpty()) {
                             OutlinedButton(
                                 onClick = { onShuffleAllTracks(library.tracks) },
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                             ) {
                                 Icon(Icons.Outlined.Shuffle, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
@@ -375,68 +362,131 @@ fun DashboardScreen(
                                     }
                                 },
                                 enabled = !library.isScanning,
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                             ) {
                                 Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text("Scan", style = MaterialTheme.typography.labelLarge)
                             }
                         }
+                        IconButton(
+                            onClick = onOpenCustomizeFeatures,
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Tune,
+                                contentDescription = "Customize Home shortcuts",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
                     }
                 }
 
-                // 2 rows x 3 columns of quick library shortcuts
-                quickTiles.chunked(3).forEach { rowTiles ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        rowTiles.forEach { tile ->
-                            Surface(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .clickable { onNavigate(tile.destination) },
-                                shape = RoundedCornerShape(14.dp),
-                                color = MaterialTheme.colorScheme.surface,
-                                contentColor = MaterialTheme.colorScheme.onSurface,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                if (activeHomeTiles.isEmpty()) {
+                    AuralisEmptyStateCard(
+                        icon = Icons.Outlined.Tune,
+                        title = "No active Home shortcuts",
+                        message = "Add and arrange Quick Settings-style shortcuts for library views, DSP tools, or visualizer controls.",
+                        actionLabel = "Customize Features",
+                        onAction = onOpenCustomizeFeatures
+                    )
+                } else {
+                    val homeRows = remember(activeHomeTiles, quickColumns) {
+                        val rows = mutableListOf<MutableList<FeatureTileDefinition>>()
+                        var currentRow = mutableListOf<FeatureTileDefinition>()
+                        var usedSpan = 0
+                        activeHomeTiles.forEach { def ->
+                            val span = def.tileSize.spanColumns.coerceIn(1, quickColumns)
+                            if (currentRow.isNotEmpty() && usedSpan + span > quickColumns) {
+                                rows.add(currentRow)
+                                currentRow = mutableListOf()
+                                usedSpan = 0
+                            }
+                            currentRow.add(def)
+                            usedSpan += span
+                        }
+                        if (currentRow.isNotEmpty()) rows.add(currentRow)
+                        rows
+                    }
+
+                    homeRows.forEach { rowTiles ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            var usedSpan = 0
+                            rowTiles.forEach { tile ->
+                                val span = tile.tileSize.spanColumns.coerceIn(1, quickColumns)
+                                usedSpan += span
+                                val runtime = resolveFeatureTileRuntime(tile, uiState)
+                                Surface(
+                                    modifier = Modifier
+                                        .weight(span.toFloat())
+                                        .defaultMinSize(minHeight = 64.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .clickable(enabled = runtime.enabled) {
+                                            onExecuteFeatureTile(tile)
+                                        },
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = if (runtime.highlighted) {
+                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                                    } else {
+                                        MaterialTheme.colorScheme.surface
+                                    },
+                                    contentColor = MaterialTheme.colorScheme.onSurface,
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (runtime.highlighted) {
+                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                                        } else {
+                                            MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+                                        }
+                                    )
                                 ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
-                                        Icon(
-                                            imageVector = tile.icon,
-                                            contentDescription = tile.title,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(20.dp)
-                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(
+                                                imageVector = tile.iconKey.toImageVector(
+                                                    isPlaying = playback.isPlaying,
+                                                    repeatMode = playback.repeatMode,
+                                                    isFavorite = activeTrack?.id in library.favoriteTrackIds
+                                                ),
+                                                contentDescription = tile.title,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                            runtime.badgeText?.let { badge ->
+                                                PowerampMetricBadge(
+                                                    text = badge,
+                                                    highlighted = runtime.highlighted
+                                                )
+                                            }
+                                        }
                                         Text(
-                                            text = tile.countLabel,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            text = tile.title,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
-                                    Text(
-                                        text = tile.title,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
                                 }
+                            }
+                            if (usedSpan < quickColumns) {
+                                Spacer(modifier = Modifier.weight((quickColumns - usedSpan).toFloat()))
                             }
                         }
                     }
                 }
 
-                // Audio & Visualizer quick strip
+                // Audio Studio & Visualizer quick strip
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -444,10 +494,11 @@ fun DashboardScreen(
                     Surface(
                         modifier = Modifier
                             .weight(1f)
+                            .defaultMinSize(minHeight = 56.dp)
                             .clip(RoundedCornerShape(14.dp))
-                            .clickable { onNavigate(AuralisDestination.EQUALIZER) },
+                            .clickable { onNavigate(AuralisDestination.AUDIO_STUDIO) },
                         shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
                         contentColor = MaterialTheme.colorScheme.onSurface,
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
                     ) {
@@ -458,12 +509,18 @@ fun DashboardScreen(
                         ) {
                             Icon(Icons.Outlined.Equalizer, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                             Column {
-                                Text("Equalizer", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+                                Text("Audio Studio", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+                                val audioSummary = buildString {
+                                    append(if (uiState.equalizer.enabled) uiState.equalizer.topology.displayName else "EQ Off")
+                                    append(" · ")
+                                    append(if (uiState.effects.effectsMasterEnabled) "FX On" else "FX Off")
+                                }
                                 Text(
-                                    text = if (uiState.equalizer.enabled) uiState.equalizer.topology.displayName else "Off",
+                                    text = audioSummary,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -672,6 +729,7 @@ fun DashboardScreen(
             }
         }
     }
+    }
 }
 
 @Composable
@@ -680,21 +738,11 @@ private fun SectionHeaderRow(
     actionLabel: String,
     onAction: () -> Unit
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onBackground
-        )
-        TextButton(onClick = onAction) {
-            Text(actionLabel)
-        }
-    }
+    AuralisSectionHeader(
+        title = title,
+        actionLabel = actionLabel,
+        onAction = onAction
+    )
 }
 
 @Composable

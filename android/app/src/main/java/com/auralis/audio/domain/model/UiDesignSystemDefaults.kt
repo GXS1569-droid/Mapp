@@ -57,7 +57,7 @@ object UiDesignSystemDefaults {
             UiDesignSystem.MODERN_GLASS -> UiConfig(
                 designSystem = UiDesignSystem.MODERN_GLASS,
                 colors = UiColorsConfig(
-                    customColorsEnabled = true,
+                    customColorsEnabled = false,
                     accentArgb = 0xFF7AD7FFL,
                     secondaryAccentArgb = 0xFF88A4FFL,
                     backgroundArgb = 0xFF070B12L,
@@ -110,10 +110,10 @@ object UiDesignSystemDefaults {
                 ),
                 navigation = UiNavigationConfig(
                     bottomTabOrder = defaultBottomTabs(),
-                    hiddenBottomTabs = setOf(NavTabId.STUDIO),
+                    hiddenBottomTabs = defaultHiddenTabs(),
                     showNavLabels = true,
                     navBarStyle = UiNavBarStyle.GLASS_FLOAT,
-                    navBarPosition = UiNavBarPosition.FLOATING
+                    navBarPosition = UiNavBarPosition.BOTTOM
                 ),
                 playerHero = PlayerHeroConfig(
                     presentationMode = HeroPresentationMode.FOLLOW_SWITCH,
@@ -129,7 +129,7 @@ object UiDesignSystemDefaults {
             UiDesignSystem.MINIMAL_FUSION -> UiConfig(
                 designSystem = UiDesignSystem.MINIMAL_FUSION,
                 colors = UiColorsConfig(
-                    customColorsEnabled = true,
+                    customColorsEnabled = false,
                     accentArgb = 0xFFE6ECF5L,
                     secondaryAccentArgb = 0xFF94A3B8L,
                     backgroundArgb = 0xFF090A0CL,
@@ -182,7 +182,7 @@ object UiDesignSystemDefaults {
                 ),
                 navigation = UiNavigationConfig(
                     bottomTabOrder = defaultBottomTabs(),
-                    hiddenBottomTabs = setOf(NavTabId.STUDIO),
+                    hiddenBottomTabs = defaultHiddenTabs(),
                     showNavLabels = true,
                     navBarStyle = UiNavBarStyle.MINIMAL_HAIRLINE,
                     navBarPosition = UiNavBarPosition.BOTTOM
@@ -201,7 +201,7 @@ object UiDesignSystemDefaults {
             UiDesignSystem.NEON_FLOW -> UiConfig(
                 designSystem = UiDesignSystem.NEON_FLOW,
                 colors = UiColorsConfig(
-                    customColorsEnabled = true,
+                    customColorsEnabled = false,
                     accentArgb = 0xFF2BFF7CL,
                     secondaryAccentArgb = 0xFF00E5FFL,
                     backgroundArgb = 0xFF040508L,
@@ -254,7 +254,7 @@ object UiDesignSystemDefaults {
                 ),
                 navigation = UiNavigationConfig(
                     bottomTabOrder = defaultBottomTabs(),
-                    hiddenBottomTabs = setOf(NavTabId.STUDIO),
+                    hiddenBottomTabs = defaultHiddenTabs(),
                     showNavLabels = true,
                     navBarStyle = UiNavBarStyle.NEON_EDGE,
                     navBarPosition = UiNavBarPosition.BOTTOM
@@ -273,7 +273,7 @@ object UiDesignSystemDefaults {
             UiDesignSystem.LIQUID_UI -> UiConfig(
                 designSystem = UiDesignSystem.LIQUID_UI,
                 colors = UiColorsConfig(
-                    customColorsEnabled = true,
+                    customColorsEnabled = false,
                     accentArgb = 0xFFA78BFAL,
                     secondaryAccentArgb = 0xFF38BDF8L,
                     backgroundArgb = 0xFF070814L,
@@ -326,7 +326,7 @@ object UiDesignSystemDefaults {
                 ),
                 navigation = UiNavigationConfig(
                     bottomTabOrder = defaultBottomTabs(),
-                    hiddenBottomTabs = setOf(NavTabId.STUDIO),
+                    hiddenBottomTabs = defaultHiddenTabs(),
                     showNavLabels = true,
                     navBarStyle = UiNavBarStyle.LIQUID_CAPSULE,
                     navBarPosition = UiNavBarPosition.FLOATING
@@ -346,10 +346,17 @@ object UiDesignSystemDefaults {
     }
 
     fun defaultBottomTabs(): List<NavTabId> = listOf(
+        NavTabId.HOME,
         NavTabId.LIBRARY,
         NavTabId.PLAYER,
+        NavTabId.AUDIO,
+        NavTabId.SETTINGS
+    )
+
+    fun defaultHiddenTabs(): Set<NavTabId> = setOf(
         NavTabId.EQUALIZER,
-        NavTabId.VISUALS
+        NavTabId.VISUALS,
+        NavTabId.STUDIO
     )
 
     fun defaultLayoutFor(

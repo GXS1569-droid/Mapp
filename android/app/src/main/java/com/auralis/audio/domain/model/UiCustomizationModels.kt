@@ -238,8 +238,11 @@ enum class ComponentAlignment(val displayName: String) {
 }
 
 enum class NavTabId(val defaultLabel: String, val route: String, val isProtected: Boolean) {
+    HOME("Home", "dashboard", true),
     LIBRARY("Library", "library/songs", true),
     PLAYER("Player", "player", true),
+    AUDIO("Audio", "audio_studio", true),
+    SETTINGS("Settings", "settings", true),
     EQUALIZER("EQ", "equalizer", false),
     VISUALS("Visuals", "visualizer", false),
     STUDIO("Studio", "ui_studio", false);
@@ -260,7 +263,7 @@ enum class CustomizableScreenId(val displayName: String, val description: String
     PARAMETRIC_EQ("Parametric Equalizer", "Response graph, band selector, knobs & filter chips"),
     TONE("Tone Controls", "Bass/Treble rotary dials & DSP enhancement shelves"),
     EFFECTS("Audio Effects", "Gain stage, stereo matrix, compressor, reverb & limiter"),
-    VISUALIZER_BROWSER("Visualization Browser", "Search bar, category filters, presets & 58-visual grid"),
+    VISUALIZER_BROWSER("Visualization Browser", "Search bar, category filters, presets & 300-visual gallery"),
     FULLSCREEN_VISUALIZER("Full-Screen Visualizer", "HUD overlays, quick controls & transport deck"),
     SETTINGS("Settings", "Audio DSP, visual engine, appearance, library & about");
 
@@ -340,9 +343,9 @@ enum class UiComponentId(
 
     // Visualization Browser
     VIS_BROWSER_SEARCH("Visual Search Bar", CustomizableScreenId.VISUALIZER_BROWSER, false),
-    VIS_BROWSER_CATEGORIES("8-Category Filter Strip", CustomizableScreenId.VISUALIZER_BROWSER, false),
+    VIS_BROWSER_CATEGORIES("24-Category Filter Strip", CustomizableScreenId.VISUALIZER_BROWSER, false),
     VIS_BROWSER_PRESETS("Curated Visual Presets Row", CustomizableScreenId.VISUALIZER_BROWSER, false),
-    VIS_BROWSER_GRID("58-Visualization Grid Cards", CustomizableScreenId.VISUALIZER_BROWSER, true),
+    VIS_BROWSER_GRID("300-Visualization Gallery Cards", CustomizableScreenId.VISUALIZER_BROWSER, true),
 
     // Fullscreen Visualizer
     FS_VIS_TOP_HUD("Top Title & Diagnostic HUD", CustomizableScreenId.FULLSCREEN_VISUALIZER, false),
@@ -502,12 +505,17 @@ data class UiAnimationConfig(
 
 data class UiNavigationConfig(
     val bottomTabOrder: List<NavTabId> = listOf(
+        NavTabId.HOME,
         NavTabId.LIBRARY,
         NavTabId.PLAYER,
-        NavTabId.EQUALIZER,
-        NavTabId.VISUALS
+        NavTabId.AUDIO,
+        NavTabId.SETTINGS
     ),
-    val hiddenBottomTabs: Set<NavTabId> = setOf(NavTabId.STUDIO),
+    val hiddenBottomTabs: Set<NavTabId> = setOf(
+        NavTabId.EQUALIZER,
+        NavTabId.VISUALS,
+        NavTabId.STUDIO
+    ),
     val showNavLabels: Boolean = true,
     val navBarStyle: UiNavBarStyle = UiNavBarStyle.GLASS_FLOAT,
     val navBarPosition: UiNavBarPosition = UiNavBarPosition.BOTTOM,
@@ -517,10 +525,16 @@ data class UiNavigationConfig(
 ) {
     fun visibleBottomTabs(): List<NavTabId> {
         val base = bottomTabOrder.distinct()
-        val missingProtected = listOf(NavTabId.LIBRARY, NavTabId.PLAYER).filter { it !in base }
+        val missingProtected = listOf(
+            NavTabId.HOME,
+            NavTabId.LIBRARY,
+            NavTabId.PLAYER,
+            NavTabId.AUDIO,
+            NavTabId.SETTINGS
+        ).filter { it !in base }
         val full = (base + missingProtected).distinct()
         val visible = full.filter { tab -> tab.isProtected || tab !in hiddenBottomTabs }
-        return if (visible.size >= 2) visible else full.take(2)
+        return if (visible.size >= 2) visible else full.take(5)
     }
 
     fun labelFor(tab: NavTabId): String =
@@ -528,12 +542,17 @@ data class UiNavigationConfig(
 
     fun sanitized(): UiNavigationConfig {
         val validTabs = bottomTabOrder.distinct().ifEmpty {
-            listOf(NavTabId.LIBRARY, NavTabId.PLAYER, NavTabId.EQUALIZER, NavTabId.VISUALS)
+            listOf(
+                NavTabId.HOME,
+                NavTabId.LIBRARY,
+                NavTabId.PLAYER,
+                NavTabId.AUDIO,
+                NavTabId.SETTINGS
+            )
         }
         val safeOrder = (validTabs + NavTabId.entries).distinct()
         val safeHidden = hiddenBottomTabs.filter { !it.isProtected }.toSet()
-        // Never allow both Settings and UI Studio to be hidden from the drawer simultaneously
-        val protectedDrawerRoutes = setOf("player", "library/songs", "settings", "ui_studio")
+        val protectedDrawerRoutes = setOf("dashboard", "player", "library/songs", "audio_studio", "settings", "ui_studio")
         val safeHiddenDrawer = hiddenDrawerRoutes.filter { it !in protectedDrawerRoutes }.toSet()
         val cleanedLabels = customTabLabels
             .mapValues { it.value.trim().take(18) }

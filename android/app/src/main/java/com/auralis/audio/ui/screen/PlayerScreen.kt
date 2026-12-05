@@ -7,13 +7,17 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -28,13 +32,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.QueueMusic
 import androidx.compose.material.icons.outlined.Album
 import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.AutoGraph
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Equalizer
 import androidx.compose.material.icons.outlined.Favorite
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.FolderOpen
@@ -47,7 +49,6 @@ import androidx.compose.material.icons.outlined.RepeatOne
 import androidx.compose.material.icons.outlined.Shuffle
 import androidx.compose.material.icons.outlined.SkipNext
 import androidx.compose.material.icons.outlined.SkipPrevious
-import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -64,8 +65,10 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -73,6 +76,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -90,9 +94,12 @@ import com.auralis.audio.domain.model.ArtworkAssignmentScope
 import com.auralis.audio.domain.model.AudioTrack
 import com.auralis.audio.domain.model.ComponentSizePreset
 import com.auralis.audio.domain.model.CustomizableScreenId
+import com.auralis.audio.domain.model.FeatureTileDefinition
+import com.auralis.audio.domain.model.FeatureTileDestination
 import com.auralis.audio.domain.model.HeroPresentationMode
 import com.auralis.audio.domain.model.OnlineArtworkCandidate
 import com.auralis.audio.domain.model.RepeatMode
+import com.auralis.audio.domain.model.ScreenSlotConfig
 import com.auralis.audio.domain.model.UiButtonStyle
 import com.auralis.audio.domain.model.UiComponentId
 import com.auralis.audio.domain.model.UiDesignSystem
@@ -105,14 +112,20 @@ import com.auralis.audio.ui.components.FullScreenArtworkDialog
 import com.auralis.audio.ui.components.LiveSpectrumAnalyzerBar
 import com.auralis.audio.ui.components.PowerampHardwarePanel
 import com.auralis.audio.ui.components.PowerampMetricBadge
+import com.auralis.audio.ui.components.RotaryVolumeKnob
 import com.auralis.audio.ui.components.VisualizerSurfaceView
+import com.auralis.audio.ui.components.VolumeKnobVariant
 import com.auralis.audio.ui.components.formatTrackDurationMs
 import com.auralis.audio.ui.components.rememberTrackArtwork
 import com.auralis.audio.ui.design.AuralisSectionSlotWrapper
 import com.auralis.audio.ui.design.LocalAuralisSemanticColors
 import com.auralis.audio.ui.design.LocalAuralisUiConfig
+import com.auralis.audio.ui.features.FeatureTileRegistry
+import com.auralis.audio.ui.features.resolveFeatureTileRuntime
+import com.auralis.audio.ui.features.toImageVector
 import com.auralis.audio.ui.viewmodel.AuralisMainViewModel
 import com.auralis.audio.ui.viewmodel.AuralisUiState
+import com.auralis.audio.ui.viewmodel.PlayerQuickSheetRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -154,6 +167,15 @@ fun PlayerScreen(
     onOpenEffects: () -> Unit,
     onOpenVisualizer: () -> Unit,
     onBrowseSongs: () -> Unit,
+    onVolumeChange: (Float) -> Unit = {},
+    onToggleMute: () -> Unit = {},
+    onExecuteFeatureTile: (
+        FeatureTileDefinition,
+        openQueueSheet: () -> Unit,
+        openLyricsSheet: () -> Unit,
+        openTempoSheet: () -> Unit
+    ) -> Unit = { _, _, _, _ -> },
+    onOpenCustomizeFeatures: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -170,6 +192,25 @@ fun PlayerScreen(
     var showQueueSheet by rememberSaveable { mutableStateOf(false) }
     var showLyricsSheet by rememberSaveable { mutableStateOf(false) }
     var showTempoSheet by rememberSaveable { mutableStateOf(false) }
+
+    val pendingPlayerSheet by viewModel.pendingPlayerSheet.collectAsStateWithLifecycle()
+    LaunchedEffect(pendingPlayerSheet, track?.id) {
+        when (pendingPlayerSheet) {
+            PlayerQuickSheetRequest.QUEUE -> {
+                showQueueSheet = true
+                viewModel.consumePlayerSheet()
+            }
+            PlayerQuickSheetRequest.LYRICS -> {
+                if (track != null) showLyricsSheet = true
+                viewModel.consumePlayerSheet()
+            }
+            PlayerQuickSheetRequest.TEMPO -> {
+                showTempoSheet = true
+                viewModel.consumePlayerSheet()
+            }
+            null -> Unit
+        }
+    }
 
     val audioPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenMultipleDocuments()
@@ -248,21 +289,9 @@ fun PlayerScreen(
 
     val horizontalPad = if (uiConfig.componentStyle.compactDensity) 12.dp else 16.dp
 
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(Color.Transparent)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = horizontalPad, vertical = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            playerLayout.slots.forEach { slot ->
-                AuralisSectionSlotWrapper(slot = slot) { sizePreset ->
-                    when (slot.componentId) {
+    val renderPlayerSlot: @Composable (ScreenSlotConfig) -> Unit = { slot ->
+        AuralisSectionSlotWrapper(slot = slot) { sizePreset ->
+            when (slot.componentId) {
                         UiComponentId.PLAYER_HERO_STAGE -> {
                             val sizeWidthFactor = when (sizePreset) {
                                 ComponentSizePreset.COMPACT -> 0.80f
@@ -479,7 +508,7 @@ fun PlayerScreen(
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         IconButton(
                                             onClick = { onToggleFavorite(track.id) },
-                                            modifier = Modifier.size(36.dp)
+                                            modifier = Modifier.minimumInteractiveComponentSize()
                                         ) {
                                             Icon(
                                                 imageVector = if (isFavorite) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder,
@@ -489,7 +518,7 @@ fun PlayerScreen(
                                         }
                                         IconButton(
                                             onClick = { onOpenArtworkFinder(track) },
-                                            modifier = Modifier.size(36.dp)
+                                            modifier = Modifier.minimumInteractiveComponentSize()
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Outlined.ImageSearch,
@@ -580,13 +609,13 @@ fun PlayerScreen(
                                 ) {
                                     Text(
                                         text = formatTrackDurationMs(displayedPosMs),
-                                        style = MaterialTheme.typography.labelMedium,
+                                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                                         fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
                                         text = formatTrackDurationMs(track?.durationMs ?: 0L),
-                                        style = MaterialTheme.typography.labelMedium,
+                                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
@@ -714,6 +743,20 @@ fun PlayerScreen(
                                     }
                                 }
 
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Box(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    RotaryVolumeKnob(
+                                        volume = playback.volume,
+                                        isMuted = playback.isMuted,
+                                        onVolumeChange = onVolumeChange,
+                                        onToggleMute = onToggleMute,
+                                        variant = VolumeKnobVariant.EXPANDED
+                                    )
+                                }
+
                                 playback.errorMessage?.takeIf { it.isNotBlank() }?.let { errMsg ->
                                     Surface(
                                         modifier = Modifier.fillMaxWidth(),
@@ -733,54 +776,114 @@ fun PlayerScreen(
                         }
 
                         UiComponentId.PLAYER_ACTION_DOCK -> {
+                            val dockTiles = remember(uiState.featureCustomization) {
+                                FeatureTileRegistry.activeDefinitionsFor(
+                                    uiState.featureCustomization,
+                                    FeatureTileDestination.NOW_PLAYING_ACTIONS
+                                )
+                            }
                             PowerampHardwarePanel(contentPadding = 8.dp) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceEvenly
-                                ) {
-                                    PlayerDockAction(
-                                        icon = Icons.AutoMirrored.Outlined.QueueMusic,
-                                        label = "Queue (${playback.queue.size})",
-                                        active = false,
-                                        onClick = { showQueueSheet = true },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    PlayerDockAction(
-                                        icon = Icons.Outlined.Lyrics,
-                                        label = "Lyrics",
-                                        active = false,
-                                        enabled = track != null,
-                                        onClick = { showLyricsSheet = true },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    PlayerDockAction(
-                                        icon = Icons.Outlined.Equalizer,
-                                        label = "EQ",
-                                        active = uiState.equalizer.enabled,
-                                        onClick = onOpenEqualizer,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    PlayerDockAction(
-                                        icon = Icons.Outlined.Tune,
-                                        label = "FX",
-                                        active = uiState.effects.effectsMasterEnabled,
-                                        onClick = onOpenEffects,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    PlayerDockAction(
-                                        icon = Icons.Outlined.Speed,
-                                        label = "Tempo",
-                                        active = playback.playbackSpeed != 1.0f || playback.playbackPitch != 1.0f,
-                                        onClick = { showTempoSheet = true },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    PlayerDockAction(
-                                        icon = Icons.Outlined.AutoGraph,
-                                        label = "Vis",
-                                        active = vis.enabled,
-                                        onClick = onOpenVisualizer,
-                                        modifier = Modifier.weight(1f)
-                                    )
+                                if (dockTiles.isEmpty()) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "No quick actions active",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        TextButton(onClick = onOpenCustomizeFeatures) {
+                                            Icon(Icons.Outlined.Tune, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text("Customize")
+                                        }
+                                    }
+                                } else if (dockTiles.size <= 6) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceEvenly,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        dockTiles.forEach { def ->
+                                            val runtime = resolveFeatureTileRuntime(def, uiState)
+                                            PlayerDockAction(
+                                                icon = def.iconKey.toImageVector(
+                                                    isPlaying = playback.isPlaying,
+                                                    repeatMode = playback.repeatMode,
+                                                    isFavorite = isFavorite
+                                                ),
+                                                label = runtime.compactLabel ?: def.title,
+                                                active = runtime.highlighted,
+                                                enabled = runtime.enabled,
+                                                onClick = {
+                                                    onExecuteFeatureTile(
+                                                        def,
+                                                        { showQueueSheet = true },
+                                                        { if (track != null) showLyricsSheet = true },
+                                                        { showTempoSheet = true }
+                                                    )
+                                                },
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = onOpenCustomizeFeatures,
+                                            modifier = Modifier.minimumInteractiveComponentSize()
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Tune,
+                                                contentDescription = "Customize Now Playing actions",
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        dockTiles.forEach { def ->
+                                            val runtime = resolveFeatureTileRuntime(def, uiState)
+                                            PlayerDockAction(
+                                                icon = def.iconKey.toImageVector(
+                                                    isPlaying = playback.isPlaying,
+                                                    repeatMode = playback.repeatMode,
+                                                    isFavorite = isFavorite
+                                                ),
+                                                label = runtime.compactLabel ?: def.title,
+                                                active = runtime.highlighted,
+                                                enabled = runtime.enabled,
+                                                onClick = {
+                                                    onExecuteFeatureTile(
+                                                        def,
+                                                        { showQueueSheet = true },
+                                                        { if (track != null) showLyricsSheet = true },
+                                                        { showTempoSheet = true }
+                                                    )
+                                                },
+                                                modifier = Modifier.widthIn(min = 66.dp)
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = onOpenCustomizeFeatures,
+                                            modifier = Modifier.minimumInteractiveComponentSize()
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Tune,
+                                                contentDescription = "Customize Now Playing actions",
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -834,6 +937,59 @@ fun PlayerScreen(
                         else -> Unit
                     }
                 }
+            }
+    }
+
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxSize()
+            .background(Color.Transparent)
+    ) {
+        val isTwoPaneLandscape = maxWidth >= 600.dp
+        if (isTwoPaneLandscape) {
+            val leftIds = setOf(
+                UiComponentId.PLAYER_HERO_STAGE,
+                UiComponentId.PLAYER_SPECTRUM_STRIP
+            )
+            val leftSlots = playerLayout.slots.filter { it.componentId in leftIds }
+            val rightSlots = playerLayout.slots.filter { it.componentId !in leftIds }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = horizontalPad, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(20.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(
+                    modifier = Modifier
+                        .weight(0.46f)
+                        .fillMaxHeight()
+                        .verticalScroll(rememberScrollState()),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    leftSlots.forEach { slot -> renderPlayerSlot(slot) }
+                }
+                Column(
+                    modifier = Modifier
+                        .weight(0.54f)
+                        .fillMaxHeight()
+                        .verticalScroll(rememberScrollState()),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    rightSlots.forEach { slot -> renderPlayerSlot(slot) }
+                }
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = horizontalPad, vertical = 10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                playerLayout.slots.forEach { slot -> renderPlayerSlot(slot) }
             }
         }
     }
@@ -1003,22 +1159,22 @@ fun PlayerScreen(
                                     IconButton(
                                         onClick = { onMoveQueueItem(idx, idx - 1) },
                                         enabled = idx > 0,
-                                        modifier = Modifier.size(32.dp)
+                                        modifier = Modifier.minimumInteractiveComponentSize()
                                     ) {
-                                        Icon(Icons.Outlined.ArrowUpward, contentDescription = "Move up", modifier = Modifier.size(16.dp))
+                                        Icon(Icons.Outlined.ArrowUpward, contentDescription = "Move up", modifier = Modifier.size(18.dp))
                                     }
                                     IconButton(
                                         onClick = { onMoveQueueItem(idx, idx + 1) },
                                         enabled = idx < playback.queue.lastIndex,
-                                        modifier = Modifier.size(32.dp)
+                                        modifier = Modifier.minimumInteractiveComponentSize()
                                     ) {
-                                        Icon(Icons.Outlined.ArrowDownward, contentDescription = "Move down", modifier = Modifier.size(16.dp))
+                                        Icon(Icons.Outlined.ArrowDownward, contentDescription = "Move down", modifier = Modifier.size(18.dp))
                                     }
                                     IconButton(
                                         onClick = { onRemoveFromQueue(idx) },
-                                        modifier = Modifier.size(32.dp)
+                                        modifier = Modifier.minimumInteractiveComponentSize()
                                     ) {
-                                        Icon(Icons.Outlined.Close, contentDescription = "Remove", modifier = Modifier.size(16.dp))
+                                        Icon(Icons.Outlined.Close, contentDescription = "Remove", modifier = Modifier.size(18.dp))
                                     }
                                 }
                             }
@@ -1168,11 +1324,12 @@ private fun PlayerDockAction(
 ) {
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
+            .defaultMinSize(minHeight = 48.dp)
+            .clip(RoundedCornerShape(10.dp))
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(vertical = 6.dp, horizontal = 2.dp),
+            .padding(vertical = 8.dp, horizontal = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp)
+        verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)
     ) {
         Icon(
             imageVector = icon,

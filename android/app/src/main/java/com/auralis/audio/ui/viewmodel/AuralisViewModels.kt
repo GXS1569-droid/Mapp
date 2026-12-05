@@ -20,6 +20,7 @@ import com.auralis.audio.domain.model.ArtworkAssignmentScope
 import com.auralis.audio.domain.model.AudioEffectsState
 import com.auralis.audio.domain.model.AudioOutputRouting
 import com.auralis.audio.domain.model.AudioPreset
+import com.auralis.audio.domain.model.AudioStudioFocusTarget
 import com.auralis.audio.domain.model.AudioTrack
 import com.auralis.audio.domain.model.ControlMode
 import com.auralis.audio.domain.model.CustomizableScreenId
@@ -27,6 +28,8 @@ import com.auralis.audio.domain.model.EffectPreset
 import com.auralis.audio.domain.model.EqChannelAssignment
 import com.auralis.audio.domain.model.EqualizerState
 import com.auralis.audio.domain.model.EqualizerTopology
+import com.auralis.audio.domain.model.FeatureCustomizationState
+import com.auralis.audio.domain.model.FeatureTileDestination
 import com.auralis.audio.domain.model.LibrarySortOrder
 import com.auralis.audio.domain.model.LibraryTab
 import com.auralis.audio.domain.model.OnlineArtworkCandidate
@@ -50,6 +53,7 @@ import com.auralis.audio.domain.model.VisualizerQuality
 import com.auralis.audio.domain.model.VisualizerState
 import com.auralis.audio.dsp.AuralisEffectsAudioProcessor
 import com.auralis.audio.dsp.AuralisEqAudioProcessor
+import com.auralis.audio.ui.features.FeatureTileRegistry
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -90,6 +94,12 @@ data class UiStudioState(
     val errorMessage: String? = null
 )
 
+enum class PlayerQuickSheetRequest {
+    QUEUE,
+    LYRICS,
+    TEMPO
+}
+
 data class AuralisUiState(
     val settings: AppSettings = AppSettings(),
     val playback: PlaybackState = PlaybackState(),
@@ -107,7 +117,8 @@ data class AuralisUiState(
     val uiProfiles: List<UiProfile> = UiDesignSystemDefaults.builtInProfiles(),
     val activeUiProfileId: String = UiDesignSystemDefaults.ID_MODERN_GLASS,
     val activeUiConfig: UiConfig = UiDesignSystemDefaults.presetFor(UiDesignSystem.MODERN_GLASS),
-    val studioState: UiStudioState = UiStudioState()
+    val studioState: UiStudioState = UiStudioState(),
+    val featureCustomization: FeatureCustomizationState = FeatureTileRegistry.defaultState()
 ) {
     val effectiveUiConfig: UiConfig
         get() = if (studioState.isEditing && studioState.livePreviewAcrossApp) {
@@ -153,6 +164,14 @@ class AuralisMainViewModel(
     private val _playbackErrorOverride = MutableStateFlow<String?>(null)
     private val _liveSpectrum = MutableStateFlow(SpectrumSnapshot())
     val liveSpectrum: StateFlow<SpectrumSnapshot> = _liveSpectrum.asStateFlow()
+
+    private val _optimisticFeatureCustomization = MutableStateFlow<FeatureCustomizationState?>(null)
+    private val _pendingAudioStudioFocus = MutableStateFlow<AudioStudioFocusTarget?>(null)
+    val pendingAudioStudioFocus: StateFlow<AudioStudioFocusTarget?> = _pendingAudioStudioFocus.asStateFlow()
+    private val _pendingPlayerSheet = MutableStateFlow<PlayerQuickSheetRequest?>(null)
+    val pendingPlayerSheet: StateFlow<PlayerQuickSheetRequest?> = _pendingPlayerSheet.asStateFlow()
+    private val _pendingVisualizerFocusPresets = MutableStateFlow(false)
+    val pendingVisualizerFocusPresets: StateFlow<Boolean> = _pendingVisualizerFocusPresets.asStateFlow()
 
     private val activeSpectrumTokens = mutableSetOf<String>()
     private var spectrumPollingJob: Job? = null
@@ -217,7 +236,8 @@ class AuralisMainViewModel(
         val profiles: List<UiProfile>,
         val activeProfileId: String,
         val activeConfig: UiConfig,
-        val studioState: UiStudioState
+        val studioState: UiStudioState,
+        val featureCustomization: FeatureCustomizationState
     )
 
     val uiState: StateFlow<AuralisUiState> = combine(
@@ -254,9 +274,15 @@ class AuralisMainViewModel(
             uiProfileRepository.profiles,
             uiProfileRepository.activeProfileId,
             uiProfileRepository.activeConfig,
-            _studioState
-        ) { profiles, activeProfileId, activeConfig, studioState ->
-            UiCustomizationTuple(profiles, activeProfileId, activeConfig, studioState)
+            _studioState,
+            combine(
+                settingsRepository.featureCustomization,
+                _optimisticFeatureCustomization
+            ) { persisted, optimistic ->
+                FeatureTileRegistry.sanitize(optimistic ?: persisted)
+            }
+        ) { profiles, activeProfileId, activeConfig, studioState, featureCustomization ->
+            UiCustomizationTuple(profiles, activeProfileId, activeConfig, studioState, featureCustomization)
         }
     ) { core, extra, uiCustom ->
         val mergedError = extra.playbackErrorOverride ?: core.playback.errorMessage
@@ -282,7 +308,8 @@ class AuralisMainViewModel(
             uiProfiles = uiCustom.profiles,
             activeUiProfileId = uiCustom.activeProfileId,
             activeUiConfig = uiCustom.activeConfig,
-            studioState = uiCustom.studioState
+            studioState = uiCustom.studioState,
+            featureCustomization = uiCustom.featureCustomization
         )
     }.stateIn(
         scope = viewModelScope,
@@ -575,6 +602,18 @@ class AuralisMainViewModel(
 
     fun resetPlaybackParameters() {
         launchSafe("resetPlaybackParameters", isPlaybackAction = true) { audioSessionRepository.resetPlaybackParameters() }
+    }
+
+    fun setVolume(volume: Float) {
+        launchSafe("setVolume", isPlaybackAction = false) { audioSessionRepository.setVolume(volume) }
+    }
+
+    fun setMuted(muted: Boolean) {
+        launchSafe("setMuted", isPlaybackAction = false) { audioSessionRepository.setMuted(muted) }
+    }
+
+    fun toggleMute() {
+        launchSafe("toggleMute", isPlaybackAction = false) { audioSessionRepository.toggleMute() }
     }
 
     // Equalizer state actions (shared across Basic, Advanced, Expert and Graphic/Parametric)
@@ -1284,6 +1323,106 @@ class AuralisMainViewModel(
 
     fun clearStudioStatus() {
         _studioState.update { it.copy(statusMessage = null, errorMessage = null) }
+    }
+
+    // =====================================================================
+    // QUICK SETTINGS-STYLE FEATURE TILE CUSTOMIZATION & NAVIGATION FOCUS
+    // =====================================================================
+
+    private fun updateFeatureCustomization(
+        transform: (FeatureCustomizationState) -> FeatureCustomizationState
+    ) {
+        val base = _optimisticFeatureCustomization.value ?: uiState.value.featureCustomization
+        val next = FeatureTileRegistry.sanitize(transform(base))
+        _optimisticFeatureCustomization.value = next
+        launchSafe("saveFeatureCustomization") {
+            settingsRepository.saveFeatureCustomization(next)
+            if (_optimisticFeatureCustomization.value == next) {
+                _optimisticFeatureCustomization.value = null
+            }
+        }
+    }
+
+    fun addFeatureTile(
+        destination: FeatureTileDestination,
+        featureId: String,
+        targetIndex: Int? = null
+    ) {
+        updateFeatureCustomization { current ->
+            current.addFeature(
+                destination = destination,
+                featureId = featureId,
+                targetIndex = targetIndex,
+                validator = FeatureTileRegistry::isSupportedIn
+            )
+        }
+    }
+
+    fun removeFeatureTile(
+        destination: FeatureTileDestination,
+        featureId: String
+    ) {
+        updateFeatureCustomization { current ->
+            current.removeFeature(
+                destination = destination,
+                featureId = featureId,
+                canRemove = FeatureTileRegistry::isRemovableIn
+            )
+        }
+    }
+
+    fun reorderFeatureTile(
+        destination: FeatureTileDestination,
+        fromIndex: Int,
+        toIndex: Int
+    ) {
+        updateFeatureCustomization { current ->
+            current.reorderFeature(destination, fromIndex, toIndex)
+        }
+    }
+
+    fun moveFeatureTile(
+        destination: FeatureTileDestination,
+        featureId: String,
+        toIndex: Int
+    ) {
+        updateFeatureCustomization { current ->
+            current.moveFeatureToIndex(destination, featureId, toIndex)
+        }
+    }
+
+    fun restoreFeatureDefaults(destination: FeatureTileDestination) {
+        updateFeatureCustomization { current ->
+            FeatureTileRegistry.restoreDefaultFor(current, destination)
+        }
+    }
+
+    fun restoreAllFeatureDefaults() {
+        updateFeatureCustomization { FeatureTileRegistry.defaultState() }
+    }
+
+    fun requestAudioStudioFocus(target: AudioStudioFocusTarget) {
+        _pendingAudioStudioFocus.value = target
+    }
+
+    fun consumeAudioStudioFocus() {
+        _pendingAudioStudioFocus.value = null
+    }
+
+    fun requestPlayerSheet(sheet: PlayerQuickSheetRequest) {
+        _pendingPlayerSheet.value = sheet
+    }
+
+    fun consumePlayerSheet() {
+        _pendingPlayerSheet.value = null
+    }
+
+    fun requestVisualizerFocusPresets() {
+        _pendingVisualizerFocusPresets.value = true
+    }
+
+    fun consumeVisualizerFocusPresets() {
+        _pendingVisualizerFocusPresets.value = false
     }
 
     class Factory(private val container: AppContainer) : ViewModelProvider.Factory {

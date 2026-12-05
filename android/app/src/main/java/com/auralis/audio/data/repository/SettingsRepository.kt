@@ -9,6 +9,7 @@ import com.auralis.audio.domain.model.AudioEffectsState
 import com.auralis.audio.domain.model.AudioOutputRouting
 import com.auralis.audio.domain.model.ControlMode
 import com.auralis.audio.domain.model.EqualizerState
+import com.auralis.audio.domain.model.FeatureCustomizationState
 import com.auralis.audio.domain.model.ThemePreference
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.firstOrNull
@@ -17,6 +18,7 @@ class SettingsRepository(
     private val dataStore: UserPreferencesDataStore
 ) {
     val settings: Flow<AppSettings> = dataStore.settingsFlow
+    val featureCustomization: Flow<FeatureCustomizationState> = dataStore.featureCustomizationFlow
 
     suspend fun setThemePreference(theme: ThemePreference) =
         dataStore.setThemePreference(theme)
@@ -105,6 +107,14 @@ class SettingsRepository(
         dataStore.savePlaybackParameters(speed, pitch)
     }
 
+    suspend fun loadPlayerVolume(): Pair<Float, Boolean> {
+        return dataStore.playerVolumeFlow.firstOrNull() ?: (1.0f to false)
+    }
+
+    suspend fun savePlayerVolume(volume: Float, isMuted: Boolean) {
+        dataStore.savePlayerVolume(volume, isMuted)
+    }
+
     suspend fun loadPlaybackSession(): com.auralis.audio.data.local.preferences.PersistedPlaybackSession {
         return dataStore.playbackSessionFlow.firstOrNull()
             ?: com.auralis.audio.data.local.preferences.PersistedPlaybackSession()
@@ -124,5 +134,9 @@ class SettingsRepository(
 
     suspend fun saveActiveUiProfile(profileId: String, configJson: String) {
         dataStore.saveActiveUiProfile(profileId, configJson)
+    }
+
+    suspend fun saveFeatureCustomization(state: FeatureCustomizationState) {
+        dataStore.saveFeatureCustomization(state)
     }
 }

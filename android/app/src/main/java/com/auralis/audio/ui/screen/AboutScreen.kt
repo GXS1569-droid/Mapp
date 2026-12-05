@@ -107,9 +107,9 @@ fun AboutScreen(
             AboutDivider()
             AboutInfoRow("Equalizer Engine", "10-Band Graphic & 12-Band Parametric 64-bit RBJ Biquad")
             AboutDivider()
-            AboutInfoRow("Effects Stage", "Preamp, Tone Shelves, M/S Stereo, Crossfeed, Compressor, Reverb, Limiter")
+            AboutInfoRow("Effects Stage", "Preamp, Tone Shelves, M/S Stereo, Crossfeed, Compressor, Reverb, -0.15 dBFS Limiter")
             AboutDivider()
-            AboutInfoRow("Visualizer Engine", "Native Auralis OpenGL ES 3.0 Engine (58 Visuals) & Dual-Mode Oscilloscopes")
+            AboutInfoRow("Visualizer Engine", "Native Auralis OpenGL ES 3.0 Engine (300 Visuals) & Dual-Mode Oscilloscopes")
         }
 
         PowerampHardwarePanel(contentPadding = 12.dp) {
@@ -157,7 +157,7 @@ private fun AboutInfoRow(label: String, value: String) {
         )
         Text(
             text = value,
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
             fontWeight = FontWeight.Medium,
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.weight(0.55f)

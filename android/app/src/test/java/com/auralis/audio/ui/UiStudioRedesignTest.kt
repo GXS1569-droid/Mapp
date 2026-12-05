@@ -289,7 +289,7 @@ class UiStudioRedesignTest {
     fun nowPlayingAlwaysMaintainsHeroFirstProtectedControlsAndTwelveScreensAndDefaultTabs() {
         val defaultConfig = UiConfig().sanitized()
         assertEquals(
-            listOf(NavTabId.LIBRARY, NavTabId.PLAYER, NavTabId.EQUALIZER, NavTabId.VISUALS),
+            listOf(NavTabId.HOME, NavTabId.LIBRARY, NavTabId.PLAYER, NavTabId.AUDIO, NavTabId.SETTINGS),
             defaultConfig.navigation.visibleBottomTabs()
         )
         assertEquals(12, CustomizableScreenId.entries.size)

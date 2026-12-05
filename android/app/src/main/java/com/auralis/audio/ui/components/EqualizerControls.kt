@@ -55,12 +55,14 @@ fun RotaryKnob(
     modifier: Modifier = Modifier,
     size: Dp = 68.dp,
     logarithmic: Boolean = false,
-    accentColor: Color = MaterialTheme.colorScheme.primary
+    accentColor: Color = MaterialTheme.colorScheme.primary,
+    onInteractiveDragChanged: (Boolean) -> Unit = {}
 ) {
     val uiConfig = LocalAuralisUiConfig.current
     val knobStyle = uiConfig.componentStyle.knobStyle
     val currentValue by rememberUpdatedState(value)
     val currentOnChange by rememberUpdatedState(onValueChange)
+    val currentOnDragChanged by rememberUpdatedState(onInteractiveDragChanged)
 
     val trackColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
     val dialSurfaceColor = when (knobStyle) {
@@ -86,13 +88,18 @@ fun RotaryKnob(
                     )
                 }
                 .pointerInput(valueRange, logarithmic) {
-                    detectDragGestures { change, dragAmount ->
-                        change.consume()
-                        val deltaNorm = -dragAmount.y / 220f
-                        val startNorm = valueToNormalized(currentValue, valueRange, logarithmic)
-                        val nextNorm = (startNorm + deltaNorm).coerceIn(0f, 1f)
-                        currentOnChange(normalizedToValue(nextNorm, valueRange, logarithmic))
-                    }
+                    detectDragGestures(
+                        onDragStart = { currentOnDragChanged(true) },
+                        onDragEnd = { currentOnDragChanged(false) },
+                        onDragCancel = { currentOnDragChanged(false) },
+                        onDrag = { change, dragAmount ->
+                            change.consume()
+                            val deltaNorm = -dragAmount.y / 220f
+                            val startNorm = valueToNormalized(currentValue, valueRange, logarithmic)
+                            val nextNorm = (startNorm + deltaNorm).coerceIn(0f, 1f)
+                            currentOnChange(normalizedToValue(nextNorm, valueRange, logarithmic))
+                        }
+                    )
                 }
         ) {
             val strokePx = when (knobStyle) {
@@ -272,11 +279,13 @@ fun InteractiveEqFrequencyGraph(
     equalizerState: EqualizerState,
     onSelectParametricBand: (String) -> Unit,
     onMoveParametricBand: (bandId: String, frequencyHz: Float, gainDb: Float) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onInteractiveDragChanged: (Boolean) -> Unit = {}
 ) {
     val latestState by rememberUpdatedState(equalizerState)
     val latestSelect by rememberUpdatedState(onSelectParametricBand)
     val latestMove by rememberUpdatedState(onMoveParametricBand)
+    val latestDragChanged by rememberUpdatedState(onInteractiveDragChanged)
 
     val gridColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
     val zeroLineColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.75f)
@@ -314,6 +323,7 @@ fun InteractiveEqFrequencyGraph(
                     detectDragGestures(
                         onDragStart = { offset ->
                             if (latestState.topology == EqualizerTopology.PARAMETRIC) {
+                                latestDragChanged(true)
                                 activeBandId = findNearestBand(
                                     offset = offset,
                                     width = size.width.toFloat(),
@@ -330,8 +340,14 @@ fun InteractiveEqFrequencyGraph(
                             val gain = yToGain(change.position.y, size.height.toFloat(), latestState.gainRangeDb)
                             latestMove(id, freq, gain)
                         },
-                        onDragEnd = { activeBandId = null },
-                        onDragCancel = { activeBandId = null }
+                        onDragEnd = {
+                            activeBandId = null
+                            latestDragChanged(false)
+                        },
+                        onDragCancel = {
+                            activeBandId = null
+                            latestDragChanged(false)
+                        }
                     )
                 }
         ) {

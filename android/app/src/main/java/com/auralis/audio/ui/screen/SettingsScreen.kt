@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -31,6 +32,7 @@ import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -62,6 +64,7 @@ import com.auralis.audio.ui.components.ControlModeSelector
 import com.auralis.audio.ui.components.PowerampHardwarePanel
 import com.auralis.audio.ui.components.PowerampMetricBadge
 import com.auralis.audio.ui.components.PowerampSegmentedTabs
+import com.auralis.audio.ui.design.AuralisSectionHeader
 import com.auralis.audio.ui.design.AuralisSectionSlotWrapper
 import com.auralis.audio.ui.design.LocalAuralisUiConfig
 import com.auralis.audio.ui.viewmodel.AuralisUiState
@@ -90,6 +93,7 @@ fun SettingsScreen(
     onOpenVisualizer: () -> Unit,
     onOpenAbout: () -> Unit,
     onOpenUiStudio: () -> Unit = {},
+    onOpenCustomizeFeatures: () -> Unit = {},
     onSelectDesignSystem: (UiDesignSystem) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -185,6 +189,16 @@ fun SettingsScreen(
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text("Launch Auralis UI Studio")
                                 }
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(vertical = 10.dp),
+                                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+                                )
+                                SettingsNavigationRow(
+                                    icon = Icons.Outlined.Tune,
+                                    title = "Customize Features",
+                                    subtitle = "Reorder, add, or remove Quick Settings-style shortcut tiles",
+                                    onClick = onOpenCustomizeFeatures
+                                )
                             }
                         }
                     }
@@ -227,7 +241,7 @@ fun SettingsScreen(
 
                                 SettingsNavigationRow(
                                     icon = Icons.Outlined.Equalizer,
-                                    title = "Equalizer Workspace",
+                                    title = "Audio Studio — Equalizer",
                                     subtitle = if (uiState.equalizer.enabled) "${uiState.equalizer.topology.displayName} active" else "Bypassed",
                                     badgeText = if (uiState.equalizer.enabled) "ON" else "OFF",
                                     highlighted = uiState.equalizer.enabled,
@@ -239,8 +253,8 @@ fun SettingsScreen(
                                 )
                                 SettingsNavigationRow(
                                     icon = Icons.Outlined.GraphicEq,
-                                    title = "Audio Effects Rack",
-                                    subtitle = if (uiState.effects.effectsMasterEnabled) "Preamp, stereo, compressor, reverb & limiter" else "Bypassed",
+                                    title = "Audio Studio — Effects",
+                                    subtitle = if (uiState.effects.effectsMasterEnabled) "Preamp, stereo, compressor, reverb & -0.15 dBFS limiter" else "Bypassed",
                                     badgeText = if (uiState.effects.effectsMasterEnabled) "ON" else "OFF",
                                     highlighted = uiState.effects.effectsMasterEnabled,
                                     onClick = onOpenEffects
@@ -498,11 +512,8 @@ fun SettingsScreen(
 
 @Composable
 private fun SettingsCategoryHeader(title: String) {
-    Text(
-        text = title,
-        style = MaterialTheme.typography.labelLarge,
-        fontWeight = FontWeight.Bold,
-        color = MaterialTheme.colorScheme.primary,
+    AuralisSectionHeader(
+        title = title,
         modifier = Modifier.padding(horizontal = 4.dp)
     )
 }
@@ -515,7 +526,11 @@ private fun SettingsSwitchRow(
     onCheckedChange: (Boolean) -> Unit
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 48.dp)
+            .clickable { onCheckedChange(!checked) }
+            .padding(vertical = 2.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -543,8 +558,9 @@ private fun SettingsNavigationRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .defaultMinSize(minHeight = 48.dp)
             .clickable(onClick = onClick)
-            .padding(vertical = 4.dp),
+            .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {

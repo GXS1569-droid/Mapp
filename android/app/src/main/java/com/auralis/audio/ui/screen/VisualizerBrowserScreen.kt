@@ -32,6 +32,7 @@ import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
 import androidx.compose.material.icons.automirrored.outlined.QueueMusic
 import androidx.compose.material.icons.automirrored.outlined.Sort
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Fullscreen
 import androidx.compose.material.icons.outlined.Info
@@ -51,6 +52,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -77,6 +79,7 @@ import com.auralis.audio.domain.model.VisualizationDescriptor
 import com.auralis.audio.domain.model.VisualizationMainCategory
 import com.auralis.audio.domain.model.VisualizationPlaylist
 import com.auralis.audio.domain.model.VisualizationThumbnailMotif
+import com.auralis.audio.ui.design.AuralisEmptyStateCard
 import com.auralis.audio.ui.design.LocalAuralisUiConfig
 import com.auralis.audio.ui.viewmodel.AuralisUiState
 import com.auralis.audio.visualization.engine.VisualizationRegistry
@@ -423,39 +426,21 @@ fun VisualizerBrowserScreen(
 
                 if (filteredVisuals.isEmpty()) {
                     item(span = { GridItemSpan(maxLineSpan) }, key = "empty_visuals") {
-                        Surface(
+                        AuralisEmptyStateCard(
+                            icon = Icons.Outlined.AutoAwesome,
+                            title = "No matching visualizations",
+                            message = when {
+                                filterScope == BrowserFilterScope.FAVORITES && searchQuery.isBlank() ->
+                                    "Tap the star on any visualization card to save it to Favorites."
+                                filterScope == BrowserFilterScope.RECENT && searchQuery.isBlank() ->
+                                    "Visualizations you launch will appear here for quick recall."
+                                else ->
+                                    "Try clearing your search query or selecting another category."
+                            },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = 24.dp),
-                            shape = RoundedCornerShape(cardRadius),
-                            color = MaterialTheme.colorScheme.surface.copy(alpha = uiConfig.colors.surfaceAlpha),
-                            contentColor = MaterialTheme.colorScheme.onSurface,
-                            border = BorderStroke(cardBorderWidth, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(24.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text(
-                                    text = "No matching visualizations",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Text(
-                                    text = when {
-                                        filterScope == BrowserFilterScope.FAVORITES && searchQuery.isBlank() ->
-                                            "Tap the star on any visualization card to save it to Favorites."
-                                        filterScope == BrowserFilterScope.RECENT && searchQuery.isBlank() ->
-                                            "Visualizations you launch will appear here for quick recall."
-                                        else ->
-                                            "Try clearing your search query or selecting another category."
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
+                                .padding(vertical = 24.dp)
+                        )
                     }
                 } else {
                     items(filteredVisuals, key = { it.id }) { descriptor ->
@@ -740,22 +725,22 @@ private fun VisualizationGridCard(
                 Row(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(4.dp)
+                        .padding(2.dp)
                 ) {
                     IconButton(
                         onClick = onInspect,
-                        modifier = Modifier.size(30.dp)
+                        modifier = Modifier.minimumInteractiveComponentSize()
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Info,
                             contentDescription = "Details & Queue",
                             tint = Color.White.copy(alpha = 0.88f),
-                            modifier = Modifier.size(17.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                     IconButton(
                         onClick = onToggleFavorite,
-                        modifier = Modifier.size(30.dp)
+                        modifier = Modifier.minimumInteractiveComponentSize()
                     ) {
                         Icon(
                             imageVector = if (isFavorite) Icons.Filled.Star else Icons.Outlined.StarOutline,

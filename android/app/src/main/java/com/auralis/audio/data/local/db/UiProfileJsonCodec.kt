@@ -196,7 +196,7 @@ object UiProfileJsonCodec {
                     ?.toSet()
                     .orEmpty()
             } else {
-                setOf(NavTabId.STUDIO)
+                setOf(NavTabId.EQUALIZER, NavTabId.VISUALS, NavTabId.STUDIO)
             }
             val labelsMap = (navMap["customTabLabels"] as? Map<*, *>)
                 ?.entries

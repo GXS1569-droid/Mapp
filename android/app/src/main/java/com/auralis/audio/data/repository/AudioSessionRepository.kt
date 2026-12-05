@@ -75,6 +75,7 @@ class AudioSessionRepository(
     private var eqPersistJob: Job? = null
     private var effectsPersistJob: Job? = null
     private var visualizerPersistJob: Job? = null
+    private var volumePersistJob: Job? = null
     private var autoSwitchJob: Job? = null
 
     private val surfaceLock = Any()
@@ -208,6 +209,9 @@ class AudioSessionRepository(
     suspend fun restorePersistedPlaybackParameters() {
         val (speed, pitch) = settingsRepository.loadPlaybackParameters()
         playbackController.setPlaybackParameters(speed, pitch)
+        val (volume, isMuted) = settingsRepository.loadPlayerVolume()
+        playbackController.setVolume(volume)
+        playbackController.setMuted(isMuted)
     }
 
     suspend fun restorePersistedQueue(availableTracks: List<AudioTrack>) {
@@ -294,6 +298,28 @@ class AudioSessionRepository(
     suspend fun resetPlaybackParameters() {
         playbackController.setPlaybackParameters(1.0f, 1.0f)
         settingsRepository.savePlaybackParameters(1.0f, 1.0f)
+    }
+
+    suspend fun setVolume(volume: Float) {
+        val clamped = volume.coerceIn(0f, 1f)
+        playbackController.setVolume(clamped)
+        volumePersistJob?.cancel()
+        volumePersistJob = repoScope.launch {
+            delay(PERSIST_DEBOUNCE_MS)
+            val state = playbackController.playbackState.value
+            settingsRepository.savePlayerVolume(state.volume, state.isMuted)
+        }
+    }
+
+    suspend fun setMuted(muted: Boolean) {
+        playbackController.setMuted(muted)
+        volumePersistJob?.cancel()
+        val state = playbackController.playbackState.value
+        settingsRepository.savePlayerVolume(state.volume, state.isMuted)
+    }
+
+    suspend fun toggleMute() {
+        setMuted(!playbackController.playbackState.value.isMuted)
     }
 
     private fun scheduleEqPersist(immediate: Boolean = false) {

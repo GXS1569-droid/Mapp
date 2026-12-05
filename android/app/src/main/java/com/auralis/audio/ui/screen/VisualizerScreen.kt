@@ -9,6 +9,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -26,6 +27,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -63,6 +66,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -84,6 +88,8 @@ import androidx.core.view.WindowInsetsControllerCompat
 import com.auralis.audio.domain.model.AuralisColorPalette
 import com.auralis.audio.domain.model.ControlMode
 import com.auralis.audio.domain.model.CustomizableScreenId
+import com.auralis.audio.domain.model.FeatureTileDefinition
+import com.auralis.audio.domain.model.FeatureTileDestination
 import com.auralis.audio.domain.model.OscilloscopeSettings
 import com.auralis.audio.domain.model.UiComponentId
 import com.auralis.audio.domain.model.VisualPreset
@@ -99,11 +105,14 @@ import com.auralis.audio.ui.components.PowerampMetricBadge
 import com.auralis.audio.ui.components.PowerampSegmentedTabs
 import com.auralis.audio.ui.components.VisualizerSurfaceView
 import com.auralis.audio.ui.design.LocalAuralisUiConfig
+import com.auralis.audio.ui.features.FeatureTileRegistry
+import com.auralis.audio.ui.features.FeatureTileShortcutStrip
 import com.auralis.audio.ui.viewmodel.AuralisUiState
 import com.auralis.audio.visualization.engine.VisualizationRegistry
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun VisualizerScreen(
     uiState: AuralisUiState,
@@ -148,6 +157,10 @@ fun VisualizerScreen(
     onCreatePlaylist: (String, List<String>) -> Unit = { _, _ -> },
     onAddActiveToPlaylist: (String, String) -> Unit = { _, _ -> },
     onDeletePlaylist: (String) -> Unit = {},
+    onExecuteFeatureTile: (FeatureTileDefinition) -> Unit = {},
+    onOpenCustomizeFeatures: () -> Unit = {},
+    focusPresetsSignal: Boolean = false,
+    onConsumeFocusPresets: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val vis = uiState.visualizer
@@ -156,6 +169,21 @@ fun VisualizerScreen(
     val uiConfig = LocalAuralisUiConfig.current
     val stageCorner = uiConfig.componentStyle.cornerRadiusDp.dp
     var showQueueAndPlaylistDialog by remember { mutableStateOf(false) }
+    val presetsRequester = remember { BringIntoViewRequester() }
+    val visualShortcutTiles = remember(uiState.featureCustomization) {
+        FeatureTileRegistry.activeDefinitionsFor(
+            uiState.featureCustomization,
+            FeatureTileDestination.VISUALIZATION_SHORTCUTS
+        )
+    }
+
+    LaunchedEffect(focusPresetsSignal, vis.visualizationMode) {
+        if (focusPresetsSignal && vis.visualizationMode == VisualizationEngineMode.AURALIS_VISUAL_ENGINE) {
+            delay(80L)
+            runCatching { presetsRequester.bringIntoView() }
+            onConsumeFocusPresets()
+        }
+    }
 
     if (vis.isFullScreen) {
         FullScreenVisualizerOverlay(
@@ -291,12 +319,13 @@ fun VisualizerScreen(
                 ) {
                     IconButton(
                         onClick = { onPreviousVisualization(null) },
-                        modifier = Modifier.size(32.dp)
+                        modifier = Modifier.minimumInteractiveComponentSize()
                     ) {
                         Icon(
                             Icons.Outlined.SkipPrevious,
                             contentDescription = "Previous visualization",
-                            tint = MaterialTheme.colorScheme.onSurface
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                     Column(modifier = Modifier.weight(1f)) {
@@ -319,22 +348,24 @@ fun VisualizerScreen(
                     val isFav = vis.activeVisualizationId in vis.favoriteVisualizationIds
                     IconButton(
                         onClick = { onToggleFavoriteVisualization(vis.activeVisualizationId) },
-                        modifier = Modifier.size(32.dp)
+                        modifier = Modifier.minimumInteractiveComponentSize()
                     ) {
                         Icon(
                             imageVector = if (isFav) Icons.Filled.Star else Icons.Outlined.StarOutline,
                             contentDescription = "Toggle favorite",
-                            tint = if (isFav) Color(0xFFFFD166) else MaterialTheme.colorScheme.onSurfaceVariant
+                            tint = if (isFav) Color(0xFFFFD166) else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                     IconButton(
                         onClick = { onNextVisualization(null) },
-                        modifier = Modifier.size(32.dp)
+                        modifier = Modifier.minimumInteractiveComponentSize()
                     ) {
                         Icon(
                             Icons.Outlined.SkipNext,
                             contentDescription = "Next visualization",
-                            tint = MaterialTheme.colorScheme.onSurface
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 }
@@ -366,6 +397,14 @@ fun VisualizerScreen(
                 }
             }
         }
+
+        FeatureTileShortcutStrip(
+            title = "Visual Shortcuts",
+            activeTiles = visualShortcutTiles,
+            uiState = uiState,
+            onExecuteTile = onExecuteFeatureTile,
+            onCustomize = onOpenCustomizeFeatures
+        )
 
         vis.lastErrorMessage?.takeIf { it.isNotBlank() }?.let { err ->
             Surface(
@@ -481,7 +520,7 @@ fun VisualizerScreen(
                             VisualizationEngineMode.STEREO_XY_OSCILLOSCOPE ->
                                 "${String.format("%.1f", vis.oscilloscopeSettings.xyGain)}x · ${vis.measuredFps} FPS"
                         },
-                        style = MaterialTheme.typography.labelMedium,
+                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                         color = MaterialTheme.colorScheme.primary,
                         maxLines = 1
                     )
@@ -511,12 +550,12 @@ fun VisualizerScreen(
                         } else {
                             "Stereo Width ${(vis.stereoWidth * 100f).roundToInt()}% · Corr ${String.format("%+.2f", vis.stereoCorrelation)}"
                         },
-                        style = MaterialTheme.typography.labelMedium,
+                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
                         text = "Peak ${String.format("%.2f", vis.currentPeakLevel)}",
-                        style = MaterialTheme.typography.labelMedium,
+                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                         color = MaterialTheme.colorScheme.primary
                     )
                 }
@@ -747,19 +786,21 @@ fun VisualizerScreen(
                 }
             }
 
-            VisualizationConfigAndPresetsSection(
-                uiState = uiState,
-                onUpdateConfig = onUpdateVisualizationConfig,
-                onResetConfig = onResetVisualizationConfig,
-                onApplyVisualPreset = onApplyVisualPreset,
-                onSaveVisualPreset = onSaveVisualPreset,
-                onDuplicateVisualPreset = onDuplicateVisualPreset,
-                onRenameVisualPreset = onRenameVisualPreset,
-                onDeleteVisualPreset = onDeleteVisualPreset,
-                onExportVisualPreset = onExportVisualPreset,
-                onImportVisualPresetJson = onImportVisualPresetJson,
-                onClearPresetStatus = onClearVisualPresetStatus
-            )
+            Box(modifier = Modifier.bringIntoViewRequester(presetsRequester)) {
+                VisualizationConfigAndPresetsSection(
+                    uiState = uiState,
+                    onUpdateConfig = onUpdateVisualizationConfig,
+                    onResetConfig = onResetVisualizationConfig,
+                    onApplyVisualPreset = onApplyVisualPreset,
+                    onSaveVisualPreset = onSaveVisualPreset,
+                    onDuplicateVisualPreset = onDuplicateVisualPreset,
+                    onRenameVisualPreset = onRenameVisualPreset,
+                    onDeleteVisualPreset = onDeleteVisualPreset,
+                    onExportVisualPreset = onExportVisualPreset,
+                    onImportVisualPresetJson = onImportVisualPresetJson,
+                    onClearPresetStatus = onClearVisualPresetStatus
+                )
+            }
         }
     }
 }
@@ -1149,8 +1190,8 @@ private fun FullScreenVisualizerOverlay(
                                 IconButton(
                                     onClick = onTogglePlayPause,
                                     modifier = Modifier
-                                        .size(46.dp)
-                                        .clip(RoundedCornerShape(23.dp))
+                                        .size(48.dp)
+                                        .clip(RoundedCornerShape(24.dp))
                                         .background(MaterialTheme.colorScheme.primary)
                                 ) {
                                     Icon(
@@ -1217,7 +1258,7 @@ private fun BandMeterChip(
             Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(
                 text = String.format("%.2f", level),
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                 color = MaterialTheme.colorScheme.primary
             )
         }
@@ -1326,8 +1367,11 @@ private fun VisualQueueAndPlaylistDialog(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            IconButton(onClick = { onRemoveQueueIndex(idx) }, modifier = Modifier.size(28.dp)) {
-                                Icon(Icons.Outlined.DeleteOutline, contentDescription = "Remove", modifier = Modifier.size(16.dp))
+                            IconButton(
+                                onClick = { onRemoveQueueIndex(idx) },
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            ) {
+                                Icon(Icons.Outlined.DeleteOutline, contentDescription = "Remove", modifier = Modifier.size(18.dp))
                             }
                         }
                     }
@@ -1405,8 +1449,11 @@ private fun VisualQueueAndPlaylistDialog(
                                     TextButton(onClick = { onAddActiveToPlaylist(pl.id, vis.activeVisualizationId) }) {
                                         Text("+Current")
                                     }
-                                    IconButton(onClick = { onDeletePlaylist(pl.id) }, modifier = Modifier.size(32.dp)) {
-                                        Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete", modifier = Modifier.size(16.dp))
+                                    IconButton(
+                                        onClick = { onDeletePlaylist(pl.id) },
+                                        modifier = Modifier.minimumInteractiveComponentSize()
+                                    ) {
+                                        Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete", modifier = Modifier.size(18.dp))
                                     }
                                 }
                             }

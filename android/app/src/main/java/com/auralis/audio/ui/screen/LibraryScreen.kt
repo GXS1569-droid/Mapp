@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -32,9 +33,11 @@ import androidx.compose.material.icons.outlined.Category
 import androidx.compose.material.icons.outlined.Clear
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.ImageSearch
 import androidx.compose.material.icons.outlined.LibraryMusic
+import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Refresh
@@ -52,6 +55,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -71,6 +75,8 @@ import com.auralis.audio.artwork.AlbumArtworkManager
 import com.auralis.audio.domain.model.ArtworkAssignmentScope
 import com.auralis.audio.domain.model.AudioTrack
 import com.auralis.audio.domain.model.CustomizableScreenId
+import com.auralis.audio.domain.model.FeatureTileDefinition
+import com.auralis.audio.domain.model.FeatureTileDestination
 import com.auralis.audio.domain.model.LibrarySortOrder
 import com.auralis.audio.domain.model.LibraryTab
 import com.auralis.audio.domain.model.OnlineArtworkCandidate
@@ -84,8 +90,11 @@ import com.auralis.audio.ui.components.PowerampHardwarePanel
 import com.auralis.audio.ui.components.PowerampMetricBadge
 import com.auralis.audio.ui.components.formatTrackDurationMs
 import com.auralis.audio.ui.components.rememberTrackArtwork
+import com.auralis.audio.ui.design.AuralisEmptyStateCard
 import com.auralis.audio.ui.design.AuralisSectionSlotWrapper
 import com.auralis.audio.ui.design.LocalAuralisUiConfig
+import com.auralis.audio.ui.features.FeatureTileRegistry
+import com.auralis.audio.ui.features.FeatureTileShortcutStrip
 import com.auralis.audio.ui.viewmodel.AuralisUiState
 
 enum class LibraryBrowseSection(val title: String, val mappedTab: LibraryTab) {
@@ -142,6 +151,8 @@ fun LibraryScreen(
     onRemoveAssignedArtwork: (AudioTrack, ArtworkAssignmentScope) -> Unit,
     onOpenNowPlaying: () -> Unit,
     onSwitchLibrarySection: (LibraryBrowseSection) -> Unit,
+    onExecuteFeatureTile: (FeatureTileDefinition) -> Unit = {},
+    onOpenCustomizeFeatures: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -273,6 +284,7 @@ fun LibraryScreen(
                                     val selected = cat == section && activeDrill is LibraryDrillFilter.None
                                     Surface(
                                         modifier = Modifier
+                                            .defaultMinSize(minHeight = 40.dp)
                                             .clip(RoundedCornerShape(chipRadius))
                                             .clickable {
                                                 setDrillFilter(LibraryDrillFilter.None)
@@ -296,7 +308,7 @@ fun LibraryScreen(
                                             style = MaterialTheme.typography.labelMedium,
                                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                             color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp)
+                                            modifier = Modifier.padding(horizontal = 13.dp, vertical = 10.dp)
                                         )
                                     }
                                 }
@@ -390,7 +402,25 @@ fun LibraryScreen(
                     }
                 }
 
-                UiComponentId.LIB_QUICK_ACTIONS -> Unit
+                UiComponentId.LIB_QUICK_ACTIONS -> if (slot.visible && activeDrill is LibraryDrillFilter.None) {
+                    item(key = "library_quick_actions") {
+                        AuralisSectionSlotWrapper(slot = slot) {
+                            val activeQuickActions = remember(uiState.featureCustomization) {
+                                FeatureTileRegistry.activeDefinitionsFor(
+                                    uiState.featureCustomization,
+                                    FeatureTileDestination.LIBRARY_QUICK_ACTIONS
+                                )
+                            }
+                            FeatureTileShortcutStrip(
+                                title = "Quick Actions",
+                                activeTiles = activeQuickActions,
+                                uiState = uiState,
+                                onExecuteTile = onExecuteFeatureTile,
+                                onCustomize = onOpenCustomizeFeatures
+                            )
+                        }
+                    }
+                }
 
                 UiComponentId.LIB_CONTENT_LIST -> if (slot.visible) {
                     if (activeDrill !is LibraryDrillFilter.None) {
@@ -460,13 +490,11 @@ fun LibraryScreen(
 
             if (drillTracks.isEmpty()) {
                 item(key = "drill_empty") {
-                    PowerampHardwarePanel {
-                        Text(
-                            text = "No tracks match the current filter.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                    AuralisEmptyStateCard(
+                        icon = Icons.Outlined.MusicNote,
+                        title = "No matching tracks",
+                        message = "No tracks match the active filter."
+                    )
                 }
             } else {
                 itemsIndexed(drillTracks, key = { idx, item -> "drill_${idx}_${item.id}" }) { idx, item ->
@@ -558,20 +586,21 @@ fun LibraryScreen(
 
                     if (baseList.isEmpty()) {
                         item(key = "songs_empty") {
-                            PowerampHardwarePanel {
-                                Text(
-                                    text = when (section) {
-                                        LibraryBrowseSection.FAVORITES ->
-                                            "No favorite songs yet. Tap the heart icon on any track to add it here."
-                                        LibraryBrowseSection.RECENTLY_PLAYED ->
-                                            "No recently played tracks recorded in this session yet."
-                                        else ->
-                                            "No tracks found. Tap the refresh icon to scan device music or folder icon to import files."
-                                    },
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+                            AuralisEmptyStateCard(
+                                icon = when (section) {
+                                    LibraryBrowseSection.FAVORITES -> Icons.Outlined.FavoriteBorder
+                                    else -> Icons.Outlined.MusicNote
+                                },
+                                title = "Nothing in ${section.title}",
+                                message = when (section) {
+                                    LibraryBrowseSection.FAVORITES ->
+                                        "No favorite songs yet. Tap the heart icon on any track to add it here."
+                                    LibraryBrowseSection.RECENTLY_PLAYED ->
+                                        "No recently played tracks recorded in this session yet."
+                                    else ->
+                                        "No tracks found. Tap the refresh icon to scan device music or folder icon to import files."
+                                }
+                            )
                         }
                     } else {
                         itemsIndexed(baseList, key = { idx, item -> "${section.name}_${idx}_${item.id}" }) { idx, item ->
@@ -616,13 +645,11 @@ fun LibraryScreen(
                     }
                     if (playback.queue.isEmpty()) {
                         item(key = "queue_empty") {
-                            PowerampHardwarePanel {
-                                Text(
-                                    text = "Active queue is empty. Play tracks from Songs, Albums, or Playlists.",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+                            AuralisEmptyStateCard(
+                                icon = Icons.Outlined.LibraryMusic,
+                                title = "Queue is Empty",
+                                message = "Play tracks from Songs, Albums, or Playlists to build your playback queue."
+                            )
                         }
                     } else {
                         itemsIndexed(playback.queue, key = { idx, item -> "lib_q_${idx}_${item.id}" }) { idx, item ->
@@ -656,7 +683,7 @@ fun LibraryScreen(
                                 ) {
                                     Text(
                                         text = "%02d".format(idx + 1),
-                                        style = MaterialTheme.typography.labelMedium,
+                                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                                         color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     AlbumArtworkCover(
@@ -685,36 +712,36 @@ fun LibraryScreen(
                                     IconButton(
                                         onClick = { onMoveQueueItem(idx, idx - 1) },
                                         enabled = idx > 0,
-                                        modifier = Modifier.size(30.dp)
+                                        modifier = Modifier.minimumInteractiveComponentSize()
                                     ) {
                                         Icon(
                                             Icons.Outlined.ArrowUpward,
                                             contentDescription = "Move up",
                                             tint = if (idx > 0) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
-                                            modifier = Modifier.size(16.dp)
+                                            modifier = Modifier.size(18.dp)
                                         )
                                     }
                                     IconButton(
                                         onClick = { onMoveQueueItem(idx, idx + 1) },
                                         enabled = idx < playback.queue.lastIndex,
-                                        modifier = Modifier.size(30.dp)
+                                        modifier = Modifier.minimumInteractiveComponentSize()
                                     ) {
                                         Icon(
                                             Icons.Outlined.ArrowDownward,
                                             contentDescription = "Move down",
                                             tint = if (idx < playback.queue.lastIndex) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
-                                            modifier = Modifier.size(16.dp)
+                                            modifier = Modifier.size(18.dp)
                                         )
                                     }
                                     IconButton(
                                         onClick = { onRemoveFromQueue(idx) },
-                                        modifier = Modifier.size(30.dp)
+                                        modifier = Modifier.minimumInteractiveComponentSize()
                                     ) {
                                         Icon(
                                             Icons.Outlined.Close,
                                             contentDescription = "Remove from queue",
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(16.dp)
+                                            modifier = Modifier.size(18.dp)
                                         )
                                     }
                                 }
@@ -729,13 +756,11 @@ fun LibraryScreen(
                     }
                     if (library.albums.isEmpty()) {
                         item(key = "albums_empty") {
-                            PowerampHardwarePanel {
-                                Text(
-                                    text = "No albums indexed yet. Scan your device music or open audio files.",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+                            AuralisEmptyStateCard(
+                                icon = Icons.Outlined.LibraryMusic,
+                                title = "No Albums Indexed",
+                                message = "Scan your device music or open audio files to index albums."
+                            )
                         }
                     } else {
                         itemsIndexed(library.albums, key = { _, album -> album.albumKey }) { _, album ->
@@ -798,13 +823,11 @@ fun LibraryScreen(
                     }
                     if (library.artists.isEmpty()) {
                         item(key = "artists_empty") {
-                            PowerampHardwarePanel {
-                                Text(
-                                    text = "No artists indexed yet.",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+                            AuralisEmptyStateCard(
+                                icon = Icons.Outlined.PersonOutline,
+                                title = "No Artists Indexed",
+                                message = "Scan your device music or open audio files to view artists."
+                            )
                         }
                     } else {
                         itemsIndexed(library.artists, key = { idx, artist -> "artist_${idx}_${artist.artistName}" }) { _, artist ->
@@ -850,13 +873,11 @@ fun LibraryScreen(
                     }
                     if (library.genres.isEmpty()) {
                         item(key = "genres_empty") {
-                            PowerampHardwarePanel {
-                                Text(
-                                    text = "No genres indexed yet.",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+                            AuralisEmptyStateCard(
+                                icon = Icons.Outlined.Category,
+                                title = "No Genres Indexed",
+                                message = "Scan your device music or open audio files to view genres."
+                            )
                         }
                     } else {
                         itemsIndexed(library.genres, key = { idx, genre -> "genre_${idx}_${genre.genreName}" }) { _, genre ->
@@ -902,13 +923,11 @@ fun LibraryScreen(
                     }
                     if (library.folders.isEmpty()) {
                         item(key = "folders_empty") {
-                            PowerampHardwarePanel {
-                                Text(
-                                    text = "No folders indexed yet.",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+                            AuralisEmptyStateCard(
+                                icon = Icons.Outlined.FolderOpen,
+                                title = "No Folders Indexed",
+                                message = "Scan your device music or open audio files via SAF."
+                            )
                         }
                     } else {
                         itemsIndexed(library.folders, key = { idx, folder -> "folder_${idx}_${folder.folderPath}_${folder.folderName}" }) { _, folder ->
@@ -969,13 +988,11 @@ fun LibraryScreen(
                     }
                     if (library.playlists.isEmpty()) {
                         item(key = "playlists_empty") {
-                            PowerampHardwarePanel {
-                                Text(
-                                    text = "Create custom playlists to organize your favorite tracks.",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+                            AuralisEmptyStateCard(
+                                icon = Icons.Outlined.LibraryMusic,
+                                title = "No Playlists Yet",
+                                message = "Create custom playlists to organize and queue your favorite tracks."
+                            )
                         }
                     } else {
                         itemsIndexed(library.playlists, key = { _, pl -> pl.id }) { _, pl ->

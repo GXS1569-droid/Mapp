@@ -1477,7 +1477,7 @@ fun StudioNavigationSection(
             if (i >= 0) i else 1000 + d.ordinal
         }
     }
-    val protectedDrawerRoutes = remember { setOf("player", "library/songs", "settings", "ui_studio") }
+    val protectedDrawerRoutes = remember { setOf("dashboard", "player", "library/songs", "audio_studio", "settings", "ui_studio") }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         StudioSettingCard(StudioSettingId.NAV_BAR_POSITION, draft, highlightedSettingId, onUpdateDraft) {
@@ -1514,7 +1514,7 @@ fun StudioNavigationSection(
 
         StudioSettingCard(StudioSettingId.BOTTOM_TABS_CONFIG, draft, highlightedSettingId, onUpdateDraft) {
             Text(
-                text = "Default 4 tabs are Library, Player, EQ, and Visuals. Library and Player stay protected so playback is always reachable.",
+                text = "Primary 5 destinations are Home, Library, Player, Audio, and Settings. Optional shortcuts like Visuals or Studio can also be pinned.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

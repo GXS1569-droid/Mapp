@@ -995,14 +995,14 @@ object UiStudioSettingRegistry {
         StudioSettingDefinition(
             id = StudioSettingId.BOTTOM_TABS_CONFIG,
             title = "Primary Tab Order, Visibility & Names",
-            description = "Reorder Library, Player, EQ, and Visuals tabs, rename tab labels, or pin UI Studio to the bar.",
+            description = "Reorder Home, Library, Player, Audio, and Settings tabs, rename tab labels, or pin optional shortcuts.",
             section = StudioSection.NAVIGATION,
             componentCategory = StudioComponentCategory.NAVIGATION_ELEMENTS,
             affectedScreens = listOf(CustomizableScreenId.BOTTOM_NAVIGATION),
             affectedComponentsSummary = "Bottom navigation tab items",
             isAdvanced = false,
-            keywords = listOf("tabs", "reorder tabs", "rename tab", "hide tab", "library tab", "player tab", "eq tab", "visuals tab"),
-            defaultValueProvider = { "Library, Player, EQ, Visuals" },
+            keywords = listOf("tabs", "reorder tabs", "rename tab", "hide tab", "home tab", "library tab", "player tab", "audio tab", "settings tab"),
+            defaultValueProvider = { "Home, Library, Player, Audio, Settings" },
             currentValueFormatter = { cfg -> cfg.navigation.visibleBottomTabs().joinToString(", ") { cfg.navigation.labelFor(it) } },
             resetAction = { cfg ->
                 val def = UiDesignSystemDefaults.presetFor(cfg.designSystem)

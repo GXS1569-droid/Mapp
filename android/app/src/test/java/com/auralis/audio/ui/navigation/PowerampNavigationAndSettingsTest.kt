@@ -24,53 +24,57 @@ class PowerampNavigationAndSettingsTest {
     }
 
     @Test
-    fun primaryBottomTabsMatchPowerampFourTabLayout() {
+    fun primaryBottomTabsMatchFiveTabAudiophileLayout() {
         val tabs = AuralisPrimaryTab.entries
-        assertEquals(4, tabs.size)
+        assertEquals(5, tabs.size)
         assertEquals(
-            listOf("Library", "Player", "EQ", "Visuals"),
+            listOf("Home", "Library", "Player", "Audio", "Settings"),
             tabs.map { it.label }
         )
+        assertEquals(AuralisDestination.DASHBOARD, AuralisPrimaryTab.HOME.destination)
         assertEquals(AuralisDestination.SONGS, AuralisPrimaryTab.LIBRARY.destination)
         assertEquals(AuralisDestination.PLAYER, AuralisPrimaryTab.PLAYER.destination)
-        assertEquals(AuralisDestination.EQUALIZER, AuralisPrimaryTab.EQUALIZER.destination)
-        assertEquals(AuralisDestination.VISUALIZER, AuralisPrimaryTab.VISUALS.destination)
+        assertEquals(AuralisDestination.AUDIO_STUDIO, AuralisPrimaryTab.AUDIO.destination)
+        assertEquals(AuralisDestination.SETTINGS, AuralisPrimaryTab.SETTINGS.destination)
     }
 
     @Test
     fun destinationsMapToExpectedPrimaryTabsAndEqualizerWorkspaceTabs() {
+        assertEquals(AuralisPrimaryTab.HOME, AuralisDestination.DASHBOARD.primaryTab())
         assertEquals(AuralisPrimaryTab.PLAYER, AuralisDestination.PLAYER.primaryTab())
         assertEquals(AuralisPrimaryTab.LIBRARY, AuralisDestination.GENRES.primaryTab())
         assertEquals(AuralisPrimaryTab.LIBRARY, AuralisDestination.RECENTLY_PLAYED.primaryTab())
         assertEquals(AuralisPrimaryTab.LIBRARY, AuralisDestination.RECENTLY_ADDED.primaryTab())
         assertEquals(AuralisPrimaryTab.LIBRARY, AuralisDestination.QUEUE.primaryTab())
 
-        assertEquals(AuralisPrimaryTab.EQUALIZER, AuralisDestination.EQUALIZER.primaryTab())
-        assertEquals(AuralisPrimaryTab.EQUALIZER, AuralisDestination.PARAMETRIC_EQ.primaryTab())
-        assertEquals(AuralisPrimaryTab.EQUALIZER, AuralisDestination.TONE.primaryTab())
-        assertEquals(AuralisPrimaryTab.EQUALIZER, AuralisDestination.EFFECTS.primaryTab())
+        assertEquals(AuralisPrimaryTab.AUDIO, AuralisDestination.AUDIO_STUDIO.primaryTab())
+        assertEquals(AuralisPrimaryTab.AUDIO, AuralisDestination.EQUALIZER.primaryTab())
+        assertEquals(AuralisPrimaryTab.AUDIO, AuralisDestination.PARAMETRIC_EQ.primaryTab())
+        assertEquals(AuralisPrimaryTab.AUDIO, AuralisDestination.TONE.primaryTab())
+        assertEquals(AuralisPrimaryTab.AUDIO, AuralisDestination.EFFECTS.primaryTab())
 
         assertEquals(EqualizerWorkspaceTab.GRAPHIC, AuralisDestination.EQUALIZER.eqWorkspaceTab)
         assertEquals(EqualizerWorkspaceTab.PARAMETRIC, AuralisDestination.PARAMETRIC_EQ.eqWorkspaceTab)
         assertEquals(EqualizerWorkspaceTab.TONE, AuralisDestination.TONE.eqWorkspaceTab)
         assertEquals(EqualizerWorkspaceTab.EFFECTS, AuralisDestination.EFFECTS.eqWorkspaceTab)
 
-        assertEquals(AuralisPrimaryTab.VISUALS, AuralisDestination.VISUALIZER.primaryTab())
-        assertEquals(AuralisPrimaryTab.VISUALS, AuralisDestination.VISUALIZER_BROWSER.primaryTab())
-        assertNull(AuralisDestination.UI_STUDIO.primaryTab())
-        assertNull(AuralisDestination.SETTINGS.primaryTab())
-        assertNull(AuralisDestination.ABOUT.primaryTab())
+        assertEquals(AuralisPrimaryTab.SETTINGS, AuralisDestination.SETTINGS.primaryTab())
+        assertEquals(AuralisPrimaryTab.SETTINGS, AuralisDestination.UI_STUDIO.primaryTab())
+        assertEquals(AuralisPrimaryTab.SETTINGS, AuralisDestination.ABOUT.primaryTab())
+        assertNull(AuralisDestination.VISUALIZER.primaryTab())
+        assertNull(AuralisDestination.VISUALIZER_BROWSER.primaryTab())
     }
 
     @Test
-    fun defaultNavigationAndDesignSystemPresetsRenderFourPrimaryTabs() {
+    fun defaultNavigationAndDesignSystemPresetsRenderFivePrimaryTabs() {
         val expectedTabIds = listOf(
+            NavTabId.HOME,
             NavTabId.LIBRARY,
             NavTabId.PLAYER,
-            NavTabId.EQUALIZER,
-            NavTabId.VISUALS
+            NavTabId.AUDIO,
+            NavTabId.SETTINGS
         )
-        val expectedLabels = listOf("Library", "Player", "EQ", "Visuals")
+        val expectedLabels = listOf("Home", "Library", "Player", "Audio", "Settings")
 
         val baseNav = UiNavigationConfig().sanitized()
         assertEquals(expectedTabIds, baseNav.visibleBottomTabs())
@@ -80,9 +84,9 @@ class PowerampNavigationAndSettingsTest {
         UiDesignSystem.entries.forEach { system ->
             val presetNav = UiDesignSystemDefaults.presetFor(system).navigation.sanitized()
             val visible = presetNav.visibleBottomTabs()
-            assertEquals("Expected 4 tabs for ${system.name}", expectedTabIds, visible)
+            assertEquals("Expected 5 tabs for ${system.name}", expectedTabIds, visible)
             assertEquals(
-                "Expected 4 labels for ${system.name}",
+                "Expected 5 labels for ${system.name}",
                 expectedLabels,
                 visible.map { presetNav.labelFor(it) }
             )
