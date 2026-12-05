@@ -128,7 +128,7 @@ fun MiniPlayerBar(
                         )
                     )
                 } else {
-                    borderColor
+                    Brush.linearGradient(listOf(borderColor, borderColor))
                 }
             )
         } else null
