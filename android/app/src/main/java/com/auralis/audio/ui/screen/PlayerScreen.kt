@@ -339,8 +339,8 @@ fun PlayerScreen(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .widthIn(max = targetMaxWidth)
-                                .aspectRatio(heroCfg.sizePreset.aspectRatio)
+                                .widthIn(max = if (showInlineGl) targetMaxWidth else minOf(targetMaxWidth, 356.dp))
+                                .aspectRatio(if (showInlineGl) heroCfg.sizePreset.aspectRatio else 1f)
                         ) {
                             Surface(
                                 modifier = Modifier
