@@ -510,7 +510,11 @@ fun PlayerScreen(
                 }
 
                 UiComponentId.PLAYER_TRACK_INFO -> {
-                    Row(
+                    AuralisStyledSurface(
+                        contentPadding = 14.dp,
+                        highlighted = playback.isPlaying
+                    ) {
+                        Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
@@ -570,6 +574,7 @@ fun PlayerScreen(
                                     )
                                 }
                             }
+                        }
                         }
                     }
                 }
