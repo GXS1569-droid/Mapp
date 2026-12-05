@@ -29,7 +29,7 @@ import com.auralis.audio.ui.design.resolveTypography
 fun AuralisTheme(
     themePreference: ThemePreference = ThemePreference.DARK,
     dynamicAccentEnabled: Boolean = true,
-    manualAccentPreset: AccentColorPreset = AccentColorPreset.NEON_GREEN,
+    manualAccentPreset: AccentColorPreset = AccentColorPreset.VIOLET,
     extractedAccentPalette: ExtractedAccentPalette? = null,
     uiConfig: UiConfig = UiDesignSystemDefaults.presetFor(UiDesignSystem.MODERN_GLASS),
     content: @Composable () -> Unit
