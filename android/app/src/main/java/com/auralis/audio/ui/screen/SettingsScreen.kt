@@ -476,7 +476,7 @@ fun SettingsScreen(
                         Column(verticalArrangement = Arrangement.spacedBy(AuralisSpacing.sm)) {
                             AuralisSectionHeader(
                                 title = "Theme & Accent",
-                                subtitle = "Obsidian surface mode & artwork-driven highlights",
+                                subtitle = "Choose your appearance and artwork-driven accent colors",
                                 leadingIcon = Icons.Outlined.DarkMode,
                                 badgeText = if (settings.dynamicAccentEnabled) {
                                     "DYNAMIC"
