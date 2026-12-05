@@ -272,7 +272,7 @@ fun AuralisRootScaffold(
         drawerContent = {
             ModalDrawerSheet(
                 modifier = Modifier.width(304.dp),
-                drawerContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = uiConfig.colors.surfaceAlpha.coerceAtLeast(0.88f)),
+                drawerContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = uiConfig.colors.surfaceAlpha.coerceAtLeast(0.94f)),
                 drawerContentColor = MaterialTheme.colorScheme.onSurface
             ) {
                 AuralisDrawerContent(
@@ -473,7 +473,7 @@ fun AuralisRootScaffold(
                                     },
                                     colors = TopAppBarDefaults.topAppBarColors(
                                         containerColor = MaterialTheme.colorScheme.surface.copy(
-                                            alpha = if (uiConfig.designSystem == UiDesignSystem.MINIMAL_FUSION) 0.96f else 0.78f
+                                            alpha = if (uiConfig.designSystem == UiDesignSystem.MINIMAL_FUSION) 0.97f else 0.93f
                                         ),
                                         titleContentColor = MaterialTheme.colorScheme.onSurface,
                                         navigationIconContentColor = MaterialTheme.colorScheme.onSurface,
