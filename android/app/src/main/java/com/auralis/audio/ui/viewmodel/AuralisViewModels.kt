@@ -185,10 +185,13 @@ class AuralisMainViewModel(
     private var spectrumPollingJob: Job? = null
     private val spectrumScratch = FloatArray(32)
 
+    @Volatile
+    private var isUiForegroundActive: Boolean = true
+
     init {
         viewModelScope.launch {
             audioSessionRepository.playbackState.collect { playback ->
-                if (playback.isPlaying && activeSpectrumTokens.isNotEmpty()) {
+                if (isUiForegroundActive && playback.isPlaying && activeSpectrumTokens.isNotEmpty()) {
                     ensureSpectrumPollingActive()
                 }
             }
@@ -1065,6 +1068,20 @@ class AuralisMainViewModel(
         audioSessionRepository.onVisualizerTouchInput(nx, ny, isPressed)
     }
 
+    fun setUiForegroundActive(active: Boolean) {
+        isUiForegroundActive = active
+        audioSessionRepository.setUiForegroundActive(active)
+        if (!active) {
+            spectrumPollingJob?.cancel()
+            spectrumPollingJob = null
+            if (_liveSpectrum.value.isActive) {
+                _liveSpectrum.value = SpectrumSnapshot()
+            }
+        } else if (activeSpectrumTokens.isNotEmpty()) {
+            ensureSpectrumPollingActive()
+        }
+    }
+
     fun setVisualizerSurfaceActive(surfaceToken: String, active: Boolean) {
         audioSessionRepository.setVisualizerSurfaceActive(surfaceToken, active)
     }
@@ -1072,7 +1089,7 @@ class AuralisMainViewModel(
     fun setSpectrumConsumerActive(consumerToken: String, active: Boolean) {
         if (active) activeSpectrumTokens.add(consumerToken) else activeSpectrumTokens.remove(consumerToken)
         audioSessionRepository.setSpectrumConsumerActive(consumerToken, active)
-        if (activeSpectrumTokens.isEmpty()) {
+        if (!isUiForegroundActive || activeSpectrumTokens.isEmpty()) {
             spectrumPollingJob?.cancel()
             spectrumPollingJob = null
             if (_liveSpectrum.value.isActive) {
@@ -1084,10 +1101,11 @@ class AuralisMainViewModel(
     }
 
     private fun ensureSpectrumPollingActive() {
+        if (!isUiForegroundActive || activeSpectrumTokens.isEmpty()) return
         if (spectrumPollingJob?.isActive == true) return
         spectrumPollingJob = viewModelScope.launch(Dispatchers.Default) {
             var idleCycles = 0
-            while (isActive && activeSpectrumTokens.isNotEmpty()) {
+            while (isActive && isUiForegroundActive && activeSpectrumTokens.isNotEmpty()) {
                 val hasEnergy = audioSessionRepository.sampleSpectrumBars(spectrumScratch)
                 val playing = audioSessionRepository.playbackState.value.isPlaying
                 if (hasEnergy || playing) {

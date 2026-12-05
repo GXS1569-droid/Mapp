@@ -97,13 +97,38 @@ class AuralisEffectsAudioProcessor : BaseAudioProcessor() {
     private var compRmsSqLeft = 0.0
     private var compRmsSqRight = 0.0
 
-    // Limiter state & pre-allocated lookahead ring buffer
+    // Limiter state & pre-allocated lookahead ring buffer with O(1) monotonic peak deque
     private var limiterGain = 1.0
     private var lookaheadLength = 64
     private val lookaheadBufL = DoubleArray(MAX_LOOKAHEAD_SAMPLES)
     private val lookaheadBufR = DoubleArray(MAX_LOOKAHEAD_SAMPLES)
-    private val lookaheadPeakBuf = DoubleArray(MAX_LOOKAHEAD_SAMPLES)
     private var lookaheadIdx = 0
+    private var lookaheadSampleCounter: Long = 0L
+    private val dequeSampleIds = LongArray(MAX_LOOKAHEAD_SAMPLES)
+    private val dequePeakValues = DoubleArray(MAX_LOOKAHEAD_SAMPLES)
+    private var dequeHead = 0
+    private var dequeSize = 0
+
+    // Cached audio-thread scalars (recomputed only when activeState/sampleRate/laLen changes)
+    private var cachedParamState: AudioEffectsState? = null
+    private var cachedSampleRateHz: Double = -1.0
+    private var cachedLookaheadLength: Int = -1
+    private var cachedCeilingLin: Double = BYPASS_SAFETY_CEILING
+    private var cachedLimiterAttackCoeff: Double = 0.9
+    private var cachedLimiterReleaseCoeff: Double = 0.999
+    private var cachedPreampLin: Double = 1.0
+    private var cachedOutputLin: Double = 1.0
+    private var cachedLeftTrimLin: Double = 1.0
+    private var cachedRightTrimLin: Double = 1.0
+    private var cachedBalL: Double = 1.0
+    private var cachedBalR: Double = 1.0
+    private var cachedCompAttackCoeff: Double = 0.99
+    private var cachedCompReleaseCoeff: Double = 0.999
+    private var cachedRmsWindowCoeff: Double = 0.99
+    private var cachedMakeupLin: Double = 1.0
+    private var cachedPreDelaySamples: Int = 0
+    private var cachedReverbFeedback: Double = 0.78
+    private var cachedReverbDamp: Double = 0.4
 
     // Zero-allocation primitive frame output fields
     private var frameOutL = 0.0
@@ -320,8 +345,12 @@ class AuralisEffectsAudioProcessor : BaseAudioProcessor() {
         limiterGain = 1.0
         lookaheadBufL.fill(0.0)
         lookaheadBufR.fill(0.0)
-        lookaheadPeakBuf.fill(0.0)
+        dequeSampleIds.fill(0L)
+        dequePeakValues.fill(0.0)
         lookaheadIdx = 0
+        lookaheadSampleCounter = 0L
+        dequeHead = 0
+        dequeSize = 0
         diagPeakOutputDb = -120f
         diagLimiterGrDb = 0f
         reverbPreDelayL.fill(0.0)
@@ -366,39 +395,32 @@ class AuralisEffectsAudioProcessor : BaseAudioProcessor() {
         val sr = sampleRateHz.coerceAtLeast(8000.0)
         val laLen = lookaheadLength.coerceIn(16, MAX_LOOKAHEAD_SAMPLES)
         val limiterActive = s.limiterEnabled
-        val ceilingLin = if (s.effectsMasterEnabled) {
-            dbToLinear(finiteOr(s.limiterCeilingDb, -0.3)).coerceIn(0.1, 0.999)
-        } else {
-            BYPASS_SAFETY_CEILING
+
+        if (!s.effectsMasterEnabled && !limiterActive) {
+            outputBuffer.put(inputBuffer)
+            outputBuffer.flip()
+            diagLimiterGrDb = 0f
+            hasProcessedAudioAfterReset = true
+            return
         }
-        val limiterAttackCoeff = exp(-1.0 / max(1.0, laLen * 0.16))
-        val limiterReleaseCoeff = exp(-1.0 / (max(0.005, finiteOr(s.limiterReleaseMs, 50.0) / 1000.0) * sr))
 
-        val preampLin = dbToLinear(finiteOr(s.preampDb, 0.0))
-        val outputLin = dbToLinear(finiteOr(s.outputGainDb, 0.0))
-        val leftTrimLin = dbToLinear(finiteOr(s.leftChannelGainDb, 0.0))
-        val rightTrimLin = dbToLinear(finiteOr(s.rightChannelGainDb, 0.0))
-
-        val stereoBal = finiteOr(s.stereoBalance, 0.0).coerceIn(-1.0, 1.0)
-        val balL = min(1.0, 1.0 - stereoBal)
-        val balR = min(1.0, 1.0 + stereoBal)
-
-        val attackCoeff = exp(-1.0 / (max(0.0005, finiteOr(s.compressorAttackMs, 10.0) / 1000.0) * sr))
-        val releaseCoeff = exp(-1.0 / (max(0.01, finiteOr(s.compressorReleaseMs, 150.0) / 1000.0) * sr))
-        val rmsWindowCoeff = exp(-1.0 / (0.012 * sr))
-        val makeupLin = dbToLinear(finiteOr(s.compressorMakeupGainDb, 0.0))
-
-        val preDelaySamples = if (reverbPreDelayL.isNotEmpty()) {
-            ((finiteOr(s.reverbPreDelayMs, 14.0) / 1000.0) * sr).toInt()
-                .coerceIn(0, reverbPreDelayL.size - 1)
-        } else {
-            0
-        }
-        val feedback = (0.68 +
-            finiteOr(s.reverbRoomSize, 0.45).coerceIn(0.0, 1.0) * 0.24 +
-            (finiteOr(s.reverbDecaySeconds, 1.4).coerceIn(0.1, 10.0) / 6.0) * 0.06
-            ).coerceIn(0.45, 0.96)
-        val damp = finiteOr(s.reverbDamping, 0.4).coerceIn(0.05, 0.92)
+        ensureCachedAudioParams(s, sr, laLen)
+        val ceilingLin = cachedCeilingLin
+        val limiterAttackCoeff = cachedLimiterAttackCoeff
+        val limiterReleaseCoeff = cachedLimiterReleaseCoeff
+        val preampLin = cachedPreampLin
+        val outputLin = cachedOutputLin
+        val leftTrimLin = cachedLeftTrimLin
+        val rightTrimLin = cachedRightTrimLin
+        val balL = cachedBalL
+        val balR = cachedBalR
+        val attackCoeff = cachedCompAttackCoeff
+        val releaseCoeff = cachedCompReleaseCoeff
+        val rmsWindowCoeff = cachedRmsWindowCoeff
+        val makeupLin = cachedMakeupLin
+        val preDelaySamples = cachedPreDelaySamples
+        val feedback = cachedReverbFeedback
+        val damp = cachedReverbDamp
 
         var outPeak = 0.0
         var minLimiterGain = 1.0
@@ -638,11 +660,11 @@ class AuralisEffectsAudioProcessor : BaseAudioProcessor() {
         var l = (if (inL.isFinite()) inL else 0.0) * preampLin
         var r = (if (inR.isFinite()) inR else 0.0) * preampLin
 
-        // 2. Bass & Treble Shelves (always stepped smoothly so bypass transitions never click)
-        l = bassLeft.processSample(l)
-        r = bassRight.processSample(r)
-        l = trebleLeft.processSample(l)
-        r = trebleRight.processSample(r)
+        // 2. Bass & Treble Shelves (stepped smoothly during ramps, skipped once flat/bypassed)
+        if (!bassLeft.isBypassed) l = bassLeft.processSample(l)
+        if (!bassRight.isBypassed) r = bassRight.processSample(r)
+        if (!trebleLeft.isBypassed) l = trebleLeft.processSample(l)
+        if (!trebleRight.isBypassed) r = trebleRight.processSample(r)
 
         // 3. Channel Swap, Phase Invert & Mono Sum
         if (s.swapChannels) {
@@ -777,6 +799,49 @@ class AuralisEffectsAudioProcessor : BaseAudioProcessor() {
         frameOutR = if (r.isFinite()) r else 0.0
     }
 
+    private fun ensureCachedAudioParams(s: AudioEffectsState, sr: Double, laLen: Int) {
+        if (s === cachedParamState && sr == cachedSampleRateHz && laLen == cachedLookaheadLength) {
+            return
+        }
+        cachedParamState = s
+        cachedSampleRateHz = sr
+        cachedLookaheadLength = laLen
+
+        cachedCeilingLin = if (s.effectsMasterEnabled) {
+            dbToLinear(finiteOr(s.limiterCeilingDb, -0.3)).coerceIn(0.1, 0.999)
+        } else {
+            BYPASS_SAFETY_CEILING
+        }
+        cachedLimiterAttackCoeff = exp(-1.0 / max(1.0, laLen * 0.16))
+        cachedLimiterReleaseCoeff = exp(-1.0 / (max(0.005, finiteOr(s.limiterReleaseMs, 50.0) / 1000.0) * sr))
+
+        cachedPreampLin = dbToLinear(finiteOr(s.preampDb, 0.0))
+        cachedOutputLin = dbToLinear(finiteOr(s.outputGainDb, 0.0))
+        cachedLeftTrimLin = dbToLinear(finiteOr(s.leftChannelGainDb, 0.0))
+        cachedRightTrimLin = dbToLinear(finiteOr(s.rightChannelGainDb, 0.0))
+
+        val stereoBal = finiteOr(s.stereoBalance, 0.0).coerceIn(-1.0, 1.0)
+        cachedBalL = min(1.0, 1.0 - stereoBal)
+        cachedBalR = min(1.0, 1.0 + stereoBal)
+
+        cachedCompAttackCoeff = exp(-1.0 / (max(0.0005, finiteOr(s.compressorAttackMs, 10.0) / 1000.0) * sr))
+        cachedCompReleaseCoeff = exp(-1.0 / (max(0.01, finiteOr(s.compressorReleaseMs, 150.0) / 1000.0) * sr))
+        cachedRmsWindowCoeff = exp(-1.0 / (0.012 * sr))
+        cachedMakeupLin = dbToLinear(finiteOr(s.compressorMakeupGainDb, 0.0))
+
+        cachedPreDelaySamples = if (reverbPreDelayL.isNotEmpty()) {
+            ((finiteOr(s.reverbPreDelayMs, 14.0) / 1000.0) * sr).toInt()
+                .coerceIn(0, reverbPreDelayL.size - 1)
+        } else {
+            0
+        }
+        cachedReverbFeedback = (0.68 +
+            finiteOr(s.reverbRoomSize, 0.45).coerceIn(0.0, 1.0) * 0.24 +
+            (finiteOr(s.reverbDecaySeconds, 1.4).coerceIn(0.1, 10.0) / 6.0) * 0.06
+            ).coerceIn(0.45, 0.96)
+        cachedReverbDamp = finiteOr(s.reverbDamping, 0.4).coerceIn(0.05, 0.92)
+    }
+
     private fun applyLookaheadLimiterSample(
         inL: Double,
         inR: Double,
@@ -785,19 +850,35 @@ class AuralisEffectsAudioProcessor : BaseAudioProcessor() {
         attackCoeff: Double,
         releaseCoeff: Double
     ) {
+        val sampleId = lookaheadSampleCounter++
         val delayedL = lookaheadBufL[lookaheadIdx]
         val delayedR = lookaheadBufR[lookaheadIdx]
 
         lookaheadBufL[lookaheadIdx] = inL
         lookaheadBufR[lookaheadIdx] = inR
-        lookaheadPeakBuf[lookaheadIdx] = max(abs(inL), abs(inR))
+        val inPeak = max(abs(inL), abs(inR))
         lookaheadIdx = (lookaheadIdx + 1) % laLen
 
-        var windowMax = 0.0
-        for (i in 0 until laLen) {
-            val p = lookaheadPeakBuf[i]
-            if (p > windowMax) windowMax = p
+        val oldestValidId = sampleId - laLen.toLong() + 1L
+        while (dequeSize > 0 && dequeSampleIds[dequeHead] < oldestValidId) {
+            dequeHead = (dequeHead + 1) % MAX_LOOKAHEAD_SAMPLES
+            dequeSize--
         }
+        while (dequeSize > 0) {
+            val tailSlot = (dequeHead + dequeSize - 1) % MAX_LOOKAHEAD_SAMPLES
+            if (dequePeakValues[tailSlot] <= inPeak) {
+                dequeSize--
+            } else {
+                break
+            }
+        }
+        if (dequeSize < MAX_LOOKAHEAD_SAMPLES) {
+            val insertSlot = (dequeHead + dequeSize) % MAX_LOOKAHEAD_SAMPLES
+            dequeSampleIds[insertSlot] = sampleId
+            dequePeakValues[insertSlot] = inPeak
+            dequeSize++
+        }
+        val windowMax = if (dequeSize > 0) dequePeakValues[dequeHead] else inPeak
 
         val targetGain = if (windowMax > ceilingLin) ceilingLin / windowMax else 1.0
         limiterGain = if (targetGain < limiterGain) {

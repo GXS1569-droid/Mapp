@@ -51,7 +51,7 @@ jobs:
 
       - name: Run Android tests and build APK
         run: |
-          gradle -p android --no-daemon testDebugUnitTest assembleDebug --stacktrace
+          gradle -p android --no-daemon compileDebugKotlin compileDebugUnitTestKotlin testDebugUnitTest assembleDebug --stacktrace
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4

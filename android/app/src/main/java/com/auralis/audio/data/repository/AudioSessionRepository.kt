@@ -93,6 +93,12 @@ class AudioSessionRepository(
         get() = synchronized(surfaceLock) { activeSpectrumConsumers.isNotEmpty() }
 
     @Volatile
+    private var uiForegroundActive: Boolean = true
+
+    val isUiForegroundActive: Boolean
+        get() = uiForegroundActive
+
+    @Volatile
     private var sessionPersistenceArmed: Boolean = false
 
     val playbackState: StateFlow<PlaybackState> = playbackController.playbackState
@@ -123,6 +129,8 @@ class AudioSessionRepository(
         syncVisualizerTapState()
         repoScope.launch {
             var lastSavedStructure: PlaybackSessionStructure? = null
+            var lastSeenQueueRef: List<AudioTrack>? = null
+            var cachedQueueIds: List<String> = emptyList()
             var lastPositionSavedAtMs = 0L
             playbackController.playbackState
                 .catch { err -> safeLogW("Failed observing playback session for persistence", err) }
@@ -131,33 +139,46 @@ class AudioSessionRepository(
                         if (state.queue.isEmpty()) return@collect
                         sessionPersistenceArmed = true
                     }
-                    val structure = PlaybackSessionStructure(
-                        queueIds = state.queue.map { it.id },
-                        currentTrackId = state.currentTrack?.id,
-                        repeatMode = state.repeatMode,
-                        shuffleEnabled = state.shuffleEnabled,
-                        isPlaying = state.isPlaying
-                    )
+                    val queueChanged = state.queue !== lastSeenQueueRef
+                    val currentTrackId = state.currentTrack?.id
                     val now = System.currentTimeMillis()
-                    val structureChanged = structure != lastSavedStructure
+                    val structureChanged = lastSavedStructure == null ||
+                        queueChanged ||
+                        currentTrackId != lastSavedStructure.currentTrackId ||
+                        state.repeatMode != lastSavedStructure.repeatMode ||
+                        state.shuffleEnabled != lastSavedStructure.shuffleEnabled ||
+                        state.isPlaying != lastSavedStructure.isPlaying
                     val periodicPositionDue = state.isPlaying &&
                         state.queue.isNotEmpty() &&
                         (now - lastPositionSavedAtMs) >= POSITION_SAVE_INTERVAL_MS
 
                     if (structureChanged || periodicPositionDue) {
-                        lastSavedStructure = structure
-                        lastPositionSavedAtMs = now
-                        runCatching {
-                            settingsRepository.savePlaybackSession(
-                                PersistedPlaybackSession(
-                                    queueTrackIds = structure.queueIds,
-                                    currentTrackId = structure.currentTrackId,
-                                    positionMs = state.positionMs,
-                                    repeatMode = structure.repeatMode,
-                                    shuffleEnabled = structure.shuffleEnabled
+                        if (queueChanged) {
+                            lastSeenQueueRef = state.queue
+                            cachedQueueIds = state.queue.map { it.id }
+                        }
+                        val structure = PlaybackSessionStructure(
+                            queueIds = cachedQueueIds,
+                            currentTrackId = currentTrackId,
+                            repeatMode = state.repeatMode,
+                            shuffleEnabled = state.shuffleEnabled,
+                            isPlaying = state.isPlaying
+                        )
+                        if (structure != lastSavedStructure || periodicPositionDue) {
+                            lastSavedStructure = structure
+                            lastPositionSavedAtMs = now
+                            runCatching {
+                                settingsRepository.savePlaybackSession(
+                                    PersistedPlaybackSession(
+                                        queueTrackIds = structure.queueIds,
+                                        currentTrackId = structure.currentTrackId,
+                                        positionMs = state.positionMs,
+                                        repeatMode = structure.repeatMode,
+                                        shuffleEnabled = structure.shuffleEnabled
+                                    )
                                 )
-                            )
-                        }.onFailure { safeLogW("Failed persisting playback session", it) }
+                            }.onFailure { safeLogW("Failed persisting playback session", it) }
+                        }
                     }
                 }
         }
@@ -730,6 +751,13 @@ class AudioSessionRepository(
     // Native Auralis Visualization Engine & Dual-Mode Oscilloscope Actions
     // -------------------------------------------------------------------------
 
+    fun setUiForegroundActive(active: Boolean) {
+        if (uiForegroundActive == active) return
+        uiForegroundActive = active
+        syncVisualizerTapState()
+        restartAutoSwitchLoop()
+    }
+
     fun setVisualizerSurfaceActive(surfaceToken: String, active: Boolean) {
         val changed = synchronized(surfaceLock) {
             if (active) activeVisualizerSurfaces.add(surfaceToken)
@@ -754,11 +782,12 @@ class AudioSessionRepository(
         visualizerEngine.sampleLogSpectrumBars(outBands)
 
     private fun syncVisualizerTapState() {
+        val foreground = uiForegroundActive
         val visEnabled = visualizerEngine.visualizerState.value.enabled
-        val spectrumActive = hasActiveSpectrumConsumer
+        val spectrumActive = foreground && hasActiveSpectrumConsumer
         (visualizerEngine as? AuralisVisualizerEngine)?.spectrumConsumerActive = spectrumActive
         dspEngine.visualizerTapAudioProcessor.tapEnabled =
-            (visEnabled && isVisualizerSurfaceActive) || spectrumActive
+            foreground && ((visEnabled && isVisualizerSurfaceActive) || spectrumActive)
     }
 
     suspend fun setVisualizerEnabled(enabled: Boolean) {
@@ -926,6 +955,7 @@ class AudioSessionRepository(
 
     private fun restartAutoSwitchLoop() {
         autoSwitchJob?.cancel()
+        if (!uiForegroundActive) return
         val cfg = visualizerEngine.visualizerState.value.autoSwitchConfig
         val enabled = visualizerEngine.visualizerState.value.enabled
         if (!enabled || !cfg.isEnabled || cfg.interval.intervalMs <= 0L) return

@@ -55,6 +55,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.auralis.audio.domain.model.AudioTrack
 import com.auralis.audio.domain.model.UiDesignSystem
@@ -571,9 +574,23 @@ fun LiveSpectrumAnalyzerBar(
     accentColor: Color = MaterialTheme.colorScheme.primary,
     secondaryColor: Color = MaterialTheme.colorScheme.secondary
 ) {
-    DisposableEffect(viewModel, consumerToken) {
-        viewModel.setSpectrumConsumerActive(consumerToken, true)
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(viewModel, consumerToken, lifecycleOwner) {
+        val syncActive = {
+            val resumed = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+            viewModel.setSpectrumConsumerActive(consumerToken, resumed)
+        }
+        syncActive()
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> viewModel.setSpectrumConsumerActive(consumerToken, true)
+                Lifecycle.Event.ON_PAUSE -> viewModel.setSpectrumConsumerActive(consumerToken, false)
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
             viewModel.setSpectrumConsumerActive(consumerToken, false)
         }
     }

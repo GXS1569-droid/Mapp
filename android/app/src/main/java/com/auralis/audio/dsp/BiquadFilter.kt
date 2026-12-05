@@ -223,6 +223,9 @@ class BiquadFilterNode {
         get() = rampStepsRemaining == 0 &&
             b0 == 1.0 && b1 == 0.0 && b2 == 0.0 && a1 == 0.0 && a2 == 0.0
 
+    val isRamping: Boolean
+        get() = rampStepsRemaining > 0
+
     fun setCoefficients(
         newCoefficients: BiquadCoefficients,
         immediate: Boolean = true,

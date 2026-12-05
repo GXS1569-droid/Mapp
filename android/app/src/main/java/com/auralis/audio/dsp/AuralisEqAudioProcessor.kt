@@ -74,8 +74,11 @@ class AuralisEqAudioProcessor : BaseAudioProcessor() {
     companion object {
         private const val MAX_GRAPHIC_SLOTS = 16
         private const val MAX_PARAMETRIC_SLOTS = 16
+        private const val MAX_TOTAL_SLOTS = 2 + MAX_GRAPHIC_SLOTS + MAX_PARAMETRIC_SLOTS
         private const val PCM16_SAFETY_CEILING = 0.9885 // -0.1 dBFS
         private const val PCM16_LOOKAHEAD_FRAMES = 32
+        private const val PCM16_DEQUE_CAPACITY = 64
+        private const val PCM16_DEQUE_MASK = PCM16_DEQUE_CAPACITY - 1
         private const val MIN_SLOPE_EXP_DENOM = 1e-12
     }
 
@@ -139,9 +142,18 @@ class AuralisEqAudioProcessor : BaseAudioProcessor() {
     private val graphicRight = Array(MAX_GRAPHIC_SLOTS) { BiquadFilterNode() }
     private val parametricSlots = Array(MAX_PARAMETRIC_SLOTS) { ParametricFilterSlot() }
 
-    // Reusable PCM_16BIT scratch buffers (allocated only on size growth)
+    // Pre-allocated compact active filter lists so per-sample processing skips inactive bands
+    private val activeLeftFilters = arrayOfNulls<BiquadFilterNode>(MAX_TOTAL_SLOTS)
+    private val activeRightFilters = arrayOfNulls<BiquadFilterNode>(MAX_TOTAL_SLOTS)
+    private var activeLeftCount: Int = 0
+    private var activeRightCount: Int = 0
+    private var anyFilterRamping: Boolean = false
+
+    // Reusable PCM_16BIT scratch buffers & O(1) monotonic deque ring (allocated only on size growth)
     private var scratchL = DoubleArray(2048)
     private var scratchR = DoubleArray(2048)
+    private var scratchPeak = DoubleArray(2048)
+    private val lookaheadDeque = IntArray(PCM16_DEQUE_CAPACITY)
     private var adaptiveHeadroomGain: Double = 1.0
     private var ditherState: Long = 0x5DEECE66DL
 
@@ -299,6 +311,9 @@ class AuralisEqAudioProcessor : BaseAudioProcessor() {
         adaptiveHeadroomGain = 1.0
         diagPeakOutputDb = -120f
         diagHeadroomGrDb = 0f
+        activeLeftCount = 0
+        activeRightCount = 0
+        anyFilterRamping = false
         bassLeft.resetState()
         bassRight.resetState()
         trebleLeft.resetState()
@@ -452,20 +467,48 @@ class AuralisEqAudioProcessor : BaseAudioProcessor() {
                 }
             }
         }
+        rebuildActiveFilterLists()
     }
 
-    private fun areAllFiltersBypassed(): Boolean {
-        if (!bassLeft.isBypassed || !bassRight.isBypassed) return false
-        if (!trebleLeft.isBypassed || !trebleRight.isBypassed) return false
+    private fun rebuildActiveFilterLists() {
+        var lCount = 0
+        var rCount = 0
+        var ramping = false
+
+        fun considerLeft(node: BiquadFilterNode) {
+            if (!node.isBypassed) {
+                activeLeftFilters[lCount++] = node
+                if (node.isRamping) ramping = true
+            }
+        }
+
+        fun considerRight(node: BiquadFilterNode) {
+            if (!node.isBypassed) {
+                activeRightFilters[rCount++] = node
+                if (node.isRamping) ramping = true
+            }
+        }
+
+        considerLeft(bassLeft)
+        considerRight(bassRight)
+        considerLeft(trebleLeft)
+        considerRight(trebleRight)
         for (i in 0 until MAX_GRAPHIC_SLOTS) {
-            if (!graphicLeft[i].isBypassed || !graphicRight[i].isBypassed) return false
+            considerLeft(graphicLeft[i])
+            considerRight(graphicRight[i])
         }
         for (i in 0 until MAX_PARAMETRIC_SLOTS) {
             val slot = parametricSlots[i]
-            if (!slot.left.isBypassed || !slot.right.isBypassed) return false
+            considerLeft(slot.left)
+            considerRight(slot.right)
         }
-        return true
+        activeLeftCount = lCount
+        activeRightCount = rCount
+        anyFilterRamping = ramping
     }
+
+    private fun areAllFiltersBypassed(): Boolean =
+        activeLeftCount == 0 && activeRightCount == 0 && !anyFilterRamping
 
     override fun queueInput(inputBuffer: ByteBuffer) {
         val remaining = inputBuffer.remaining()
@@ -515,17 +558,17 @@ class AuralisEqAudioProcessor : BaseAudioProcessor() {
                     val processedL = processLeftSample(rawL * preamp)
                     val safeL = if (processedL.isFinite()) processedL else 0.0
                     scratchL[i] = safeL
-                    val absL = abs(safeL)
-                    if (absL > maxPeak) maxPeak = absL
+                    var framePeak = abs(safeL)
 
                     if (channels == 2) {
                         val rawR = inputBuffer.short.toDouble() / 32768.0
                         val processedR = processRightSample(rawR * preamp)
                         val safeR = if (processedR.isFinite()) processedR else 0.0
                         scratchR[i] = safeR
-                        val absR = abs(safeR)
-                        if (absR > maxPeak) maxPeak = absR
+                        framePeak = max(framePeak, abs(safeR))
                     }
+                    scratchPeak[i] = framePeak
+                    if (framePeak > maxPeak) maxPeak = framePeak
                 }
 
                 val writeGainFastPath = maxPeak <= PCM16_SAFETY_CEILING && adaptiveHeadroomGain >= 0.99999
@@ -540,27 +583,42 @@ class AuralisEqAudioProcessor : BaseAudioProcessor() {
                         }
                     }
                 } else {
-                    // Zero-delay within-buffer lookahead adaptive headroom so boosted 16-bit PCM
-                    // never hard-clips while preserving transient shape without pumping.
+                    // O(N) within-buffer lookahead adaptive headroom via sliding-window monotonic deque
+                    // so boosted 16-bit PCM never hard-clips while eliminating nested O(32) scans.
                     val releaseCoeff = exp(-1.0 / (0.800 * sr))
                     var minGainApplied = 1.0
                     var outMax = 0.0
+                    var nextPush = 0
+                    var dHead = 0
+                    var dSize = 0
 
                     for (i in 0 until frames) {
+                        while (dSize > 0 && lookaheadDeque[dHead] < i) {
+                            dHead = (dHead + 1) and PCM16_DEQUE_MASK
+                            dSize--
+                        }
+                        val lookEnd = min(frames, i + PCM16_LOOKAHEAD_FRAMES)
+                        while (nextPush < lookEnd) {
+                            val p = scratchPeak[nextPush]
+                            while (dSize > 0) {
+                                val tailSlot = (dHead + dSize - 1) and PCM16_DEQUE_MASK
+                                if (scratchPeak[lookaheadDeque[tailSlot]] < p) {
+                                    dSize--
+                                } else {
+                                    break
+                                }
+                            }
+                            lookaheadDeque[(dHead + dSize) and PCM16_DEQUE_MASK] = nextPush
+                            dSize++
+                            nextPush++
+                        }
+
                         val curL = scratchL[i]
                         val curR = if (channels == 2) scratchR[i] else 0.0
-                        val instantPeak = max(abs(curL), abs(curR))
-
-                        val lookEnd = min(frames, i + PCM16_LOOKAHEAD_FRAMES)
-                        var futurePeak = instantPeak
-                        var peakOffset = 0
-                        for (j in (i + 1) until lookEnd) {
-                            val p = if (channels == 2) max(abs(scratchL[j]), abs(scratchR[j])) else abs(scratchL[j])
-                            if (p > futurePeak) {
-                                futurePeak = p
-                                peakOffset = j - i
-                            }
-                        }
+                        val instantPeak = scratchPeak[i]
+                        val bestIdx = if (dSize > 0) lookaheadDeque[dHead] else i
+                        val futurePeak = scratchPeak[bestIdx]
+                        val peakOffset = max(0, bestIdx - i)
 
                         val requiredFutureGain = if (futurePeak > PCM16_SAFETY_CEILING) {
                             PCM16_SAFETY_CEILING / futurePeak
@@ -636,6 +694,9 @@ class AuralisEqAudioProcessor : BaseAudioProcessor() {
             else -> outputBuffer.put(inputBuffer)
         }
 
+        if (anyFilterRamping) {
+            rebuildActiveFilterLists()
+        }
         hasProcessedAudioAfterReset = true
         outputBuffer.flip()
     }
@@ -654,26 +715,20 @@ class AuralisEqAudioProcessor : BaseAudioProcessor() {
 
     private fun processLeftSample(sample: Double): Double {
         var value = sample
-        value = bassLeft.processSample(value)
-        value = trebleLeft.processSample(value)
-        for (i in 0 until MAX_GRAPHIC_SLOTS) {
-            value = graphicLeft[i].processSample(value)
-        }
-        for (i in 0 until MAX_PARAMETRIC_SLOTS) {
-            value = parametricSlots[i].left.processSample(value)
+        val count = activeLeftCount
+        val filters = activeLeftFilters
+        for (i in 0 until count) {
+            value = filters[i]!!.processSample(value)
         }
         return value
     }
 
     private fun processRightSample(sample: Double): Double {
         var value = sample
-        value = bassRight.processSample(value)
-        value = trebleRight.processSample(value)
-        for (i in 0 until MAX_GRAPHIC_SLOTS) {
-            value = graphicRight[i].processSample(value)
-        }
-        for (i in 0 until MAX_PARAMETRIC_SLOTS) {
-            value = parametricSlots[i].right.processSample(value)
+        val count = activeRightCount
+        val filters = activeRightFilters
+        for (i in 0 until count) {
+            value = filters[i]!!.processSample(value)
         }
         return value
     }
@@ -682,6 +737,7 @@ class AuralisEqAudioProcessor : BaseAudioProcessor() {
         if (frames > scratchL.size) {
             scratchL = DoubleArray(frames)
             scratchR = DoubleArray(frames)
+            scratchPeak = DoubleArray(frames)
         }
     }
 

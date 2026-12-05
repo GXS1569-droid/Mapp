@@ -14,6 +14,7 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioTrackBufferSizeProvider
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
@@ -42,11 +43,15 @@ class AuralisPlaybackService : MediaSessionService() {
 
     companion object {
         private const val TAG = "AuralisPlaybackService"
+        private const val MIN_PCM_BUFFER_DURATION_US = 600_000
+        private const val MAX_PCM_BUFFER_DURATION_US = 1_500_000
+        private const val PCM_BUFFER_MULTIPLICATION_FACTOR = 4
     }
 
     private var mediaSession: MediaSession? = null
     private var exoPlayer: ExoPlayer? = null
     private var playerListener: Player.Listener? = null
+    private var wakeLockController: PlaybackWakeLockController? = null
     private val serviceExceptionHandler = CoroutineExceptionHandler { _, throwable ->
         Log.e(TAG, "Unhandled coroutine error in playback service", throwable)
     }
@@ -56,6 +61,8 @@ class AuralisPlaybackService : MediaSessionService() {
         super.onCreate()
         val container = (application as AuralisApplication).container
         val dspEngine = container.dspEngine
+        val wakeController = PlaybackWakeLockController(this)
+        wakeLockController = wakeController
 
         val renderersFactory = object : DefaultRenderersFactory(this) {
             override fun buildAudioSink(
@@ -63,10 +70,17 @@ class AuralisPlaybackService : MediaSessionService() {
                 enableFloatOutput: Boolean,
                 enableAudioTrackPlaybackParams: Boolean
             ): AudioSink {
+                val bufferSizeProvider = DefaultAudioTrackBufferSizeProvider.Builder()
+                    .setMinPcmBufferDurationUs(MIN_PCM_BUFFER_DURATION_US)
+                    .setMaxPcmBufferDurationUs(MAX_PCM_BUFFER_DURATION_US)
+                    .setPcmBufferMultiplicationFactor(PCM_BUFFER_MULTIPLICATION_FACTOR)
+                    .build()
+
                 return DefaultAudioSink.Builder(context)
                     .setAudioProcessors(dspEngine.getAudioProcessors().toTypedArray())
                     .setEnableFloatOutput(true)
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                    .setAudioTrackBufferSizeProvider(bufferSizeProvider)
                     .build()
             }
         }
@@ -92,13 +106,43 @@ class AuralisPlaybackService : MediaSessionService() {
                 }
             }
 
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                wakeController.onPlaybackStateChanged(
+                    isPlaying = isPlaying,
+                    playbackState = player.playbackState,
+                    playWhenReady = player.playWhenReady
+                )
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                wakeController.onPlaybackStateChanged(
+                    isPlaying = player.isPlaying,
+                    playbackState = playbackState,
+                    playWhenReady = player.playWhenReady
+                )
+            }
+
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                wakeController.onPlaybackStateChanged(
+                    isPlaying = player.isPlaying,
+                    playbackState = player.playbackState,
+                    playWhenReady = playWhenReady
+                )
+            }
+
             override fun onPlayerError(error: PlaybackException) {
+                wakeController.onPlayerError()
                 Log.e(TAG, "ExoPlayer error [${error.errorCodeName} (${error.errorCode})]: ${error.message}", error)
             }
         }
         player.addListener(listener)
         playerListener = listener
         exoPlayer = player
+        wakeController.onPlaybackStateChanged(
+            isPlaying = player.isPlaying,
+            playbackState = player.playbackState,
+            playWhenReady = player.playWhenReady
+        )
 
         val initialSessionId = player.audioSessionId
         if (initialSessionId != C.AUDIO_SESSION_ID_UNSET && initialSessionId != 0) {
@@ -150,11 +194,8 @@ class AuralisPlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
-        val appContainer = (application as? AuralisApplication)?.container
-        CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
-            runCatching { appContainer?.dspEngine?.detach() }
-                .onFailure { Log.w(TAG, "Failed to detach DSP on service destroy", it) }
-        }
+        wakeLockController?.release()
+        wakeLockController = null
         serviceScope.cancel()
         playerListener?.let { listener ->
             runCatching { exoPlayer?.removeListener(listener) }
@@ -166,6 +207,11 @@ class AuralisPlaybackService : MediaSessionService() {
         }
         mediaSession = null
         exoPlayer = null
+        val appContainer = (application as? AuralisApplication)?.container
+        CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
+            runCatching { appContainer?.dspEngine?.detach() }
+                .onFailure { Log.w(TAG, "Failed to detach DSP on service destroy", it) }
+        }
         super.onDestroy()
     }
 }

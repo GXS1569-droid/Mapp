@@ -53,8 +53,6 @@ class AuralisVisualizerTapAudioProcessor(
         if (remaining == 0) return
 
         val outputBuffer = replaceOutputBuffer(remaining)
-        val duplicate = inputBuffer.duplicate().order(ByteOrder.LITTLE_ENDIAN)
-
         // Pass audio through bit-identically with zero latency or blocking
         outputBuffer.put(inputBuffer)
         outputBuffer.flip()
@@ -66,29 +64,41 @@ class AuralisVisualizerTapAudioProcessor(
         val channels = format.channelCount
         val sampleRate = format.sampleRate
 
-        when (format.encoding) {
-            C.ENCODING_PCM_16BIT -> {
-                val shortBuf = duplicate.asShortBuffer()
-                val maxChunk = (scratchShorts.size / channels) * channels
-                while (shortBuf.hasRemaining()) {
-                    val rawChunk = min(shortBuf.remaining(), maxChunk)
-                    val alignedChunk = (rawChunk / channels) * channels
-                    if (alignedChunk <= 0) break
-                    shortBuf.get(scratchShorts, 0, alignedChunk)
-                    spectrumSink.submitPcmFrames(scratchShorts, alignedChunk, sampleRate, channels)
+        val savedPosition = outputBuffer.position()
+        val savedOrder = outputBuffer.order()
+        outputBuffer.order(ByteOrder.LITTLE_ENDIAN)
+        try {
+            when (format.encoding) {
+                C.ENCODING_PCM_16BIT -> {
+                    var totalShorts = outputBuffer.remaining() / 2
+                    val maxChunk = (scratchShorts.size / channels) * channels
+                    while (totalShorts >= channels) {
+                        val alignedChunk = (min(totalShorts, maxChunk) / channels) * channels
+                        if (alignedChunk <= 0) break
+                        for (i in 0 until alignedChunk) {
+                            scratchShorts[i] = outputBuffer.getShort()
+                        }
+                        spectrumSink.submitPcmFrames(scratchShorts, alignedChunk, sampleRate, channels)
+                        totalShorts -= alignedChunk
+                    }
+                }
+                C.ENCODING_PCM_FLOAT -> {
+                    var totalFloats = outputBuffer.remaining() / 4
+                    val maxChunk = (scratchFloats.size / channels) * channels
+                    while (totalFloats >= channels) {
+                        val alignedChunk = (min(totalFloats, maxChunk) / channels) * channels
+                        if (alignedChunk <= 0) break
+                        for (i in 0 until alignedChunk) {
+                            scratchFloats[i] = outputBuffer.getFloat()
+                        }
+                        spectrumSink.submitPcmFloatFrames(scratchFloats, alignedChunk, sampleRate, channels)
+                        totalFloats -= alignedChunk
+                    }
                 }
             }
-            C.ENCODING_PCM_FLOAT -> {
-                val floatBuf = duplicate.asFloatBuffer()
-                val maxChunk = (scratchFloats.size / channels) * channels
-                while (floatBuf.hasRemaining()) {
-                    val rawChunk = min(floatBuf.remaining(), maxChunk)
-                    val alignedChunk = (rawChunk / channels) * channels
-                    if (alignedChunk <= 0) break
-                    floatBuf.get(scratchFloats, 0, alignedChunk)
-                    spectrumSink.submitPcmFloatFrames(scratchFloats, alignedChunk, sampleRate, channels)
-                }
-            }
+        } finally {
+            outputBuffer.position(savedPosition)
+            outputBuffer.order(savedOrder)
         }
     }
 }
