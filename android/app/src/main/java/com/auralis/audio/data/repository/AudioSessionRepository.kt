@@ -756,29 +756,34 @@ class AudioSessionRepository(
     // -------------------------------------------------------------------------
 
     fun setUiForegroundActive(active: Boolean) {
-        if (uiForegroundActive == active) return
-        uiForegroundActive = active
-        syncVisualizerTapState()
-        restartAutoSwitchLoop()
+        val changed = synchronized(surfaceLock) {
+            if (uiForegroundActive == active) return@synchronized false
+            uiForegroundActive = active
+            syncVisualizerTapStateLocked()
+            true
+        }
+        if (changed) {
+            restartAutoSwitchLoop()
+        }
     }
 
     fun setVisualizerSurfaceActive(surfaceToken: String, active: Boolean) {
-        val changed = synchronized(surfaceLock) {
-            if (active) activeVisualizerSurfaces.add(surfaceToken)
+        synchronized(surfaceLock) {
+            val changed = if (active) activeVisualizerSurfaces.add(surfaceToken)
             else activeVisualizerSurfaces.remove(surfaceToken)
-        }
-        if (changed) {
-            syncVisualizerTapState()
+            if (changed) {
+                syncVisualizerTapStateLocked()
+            }
         }
     }
 
     fun setSpectrumConsumerActive(consumerToken: String, active: Boolean) {
-        val changed = synchronized(surfaceLock) {
-            if (active) activeSpectrumConsumers.add(consumerToken)
+        synchronized(surfaceLock) {
+            val changed = if (active) activeSpectrumConsumers.add(consumerToken)
             else activeSpectrumConsumers.remove(consumerToken)
-        }
-        if (changed) {
-            syncVisualizerTapState()
+            if (changed) {
+                syncVisualizerTapStateLocked()
+            }
         }
     }
 
@@ -786,12 +791,18 @@ class AudioSessionRepository(
         visualizerEngine.sampleLogSpectrumBars(outBands)
 
     private fun syncVisualizerTapState() {
+        synchronized(surfaceLock) {
+            syncVisualizerTapStateLocked()
+        }
+    }
+
+    private fun syncVisualizerTapStateLocked() {
         val foreground = uiForegroundActive
         val visEnabled = visualizerEngine.visualizerState.value.enabled
-        val spectrumActive = foreground && hasActiveSpectrumConsumer
+        val spectrumActive = foreground && activeSpectrumConsumers.isNotEmpty()
         (visualizerEngine as? AuralisVisualizerEngine)?.spectrumConsumerActive = spectrumActive
         dspEngine.visualizerTapAudioProcessor.tapEnabled =
-            foreground && ((visEnabled && isVisualizerSurfaceActive) || spectrumActive)
+            foreground && ((visEnabled && activeVisualizerSurfaces.isNotEmpty()) || spectrumActive)
     }
 
     suspend fun setVisualizerEnabled(enabled: Boolean) {

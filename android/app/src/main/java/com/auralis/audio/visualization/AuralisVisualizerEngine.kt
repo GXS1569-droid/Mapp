@@ -44,6 +44,13 @@ class AuralisVisualizerEngine : VisualizerEngine {
 
     @Volatile
     var spectrumConsumerActive: Boolean = false
+        set(value) {
+            val prev = field
+            field = value
+            if (prev && !value && !_visualizerState.value.enabled) {
+                spectrumAnalyzer.reset()
+            }
+        }
 
     private val defaultDescriptor = VisualizationRegistry.findDescriptor(VisualizationRegistry.DEFAULT_VISUALIZATION_ID)!!
 
@@ -443,7 +450,6 @@ class AuralisVisualizerEngine : VisualizerEngine {
         visualSurfaceRenderer.enabled = enabled
         laserShowEngine.enabled = enabled
         if (!enabled) {
-            spectrumAnalyzer.reset()
             oscilloscopeRenderer.clearPersistence()
             visualSurfaceRenderer.resetAudioAnalysis()
             laserShowEngine.onStreamDiscontinuity()
@@ -461,6 +467,9 @@ class AuralisVisualizerEngine : VisualizerEngine {
                 oscilloscopeTelemetry = if (enabled) it.oscilloscopeTelemetry else OscilloscopeTelemetry(),
                 laserShowState = laserShowEngine.state.value
             )
+        }
+        if (!enabled && !spectrumConsumerActive) {
+            spectrumAnalyzer.reset()
         }
     }
 
@@ -533,6 +542,9 @@ class AuralisVisualizerEngine : VisualizerEngine {
                 audioSensitivity = audio,
                 beatDetectionSensitivity = beat
             )
+        }
+        if (!enabled && !spectrumConsumerActive) {
+            spectrumAnalyzer.reset()
         }
     }
 

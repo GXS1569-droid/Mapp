@@ -507,6 +507,158 @@ class ScreenOffPlaybackReliabilityTest {
     }
 
     @Test
+    fun visualizerEngineSpectrumConsumerAndEnableDisableLifecycleTransitions() = runBlocking {
+        val engine = AuralisVisualizerEngine()
+        val floatSamples = FloatArray(AudioSpectrumAnalyzer.FFT_SIZE * 2) { idx ->
+            (0.6 * sin(2.0 * PI * 440.0 * (idx / 2) / 48000.0)).toFloat()
+        }
+        val shortSamples = ShortArray(AudioSpectrumAnalyzer.FFT_SIZE * 2) { idx ->
+            (0.6 * 32767.0 * sin(2.0 * PI * 880.0 * (idx / 2) / 48000.0)).toInt().toShort()
+        }
+        val outBands = FloatArray(32)
+        val waveL = FloatArray(AudioSpectrumAnalyzer.FFT_SIZE)
+        val waveR = FloatArray(AudioSpectrumAnalyzer.FFT_SIZE)
+
+        // 1. Visualization enabled + active consumer
+        engine.setEnabled(true)
+        engine.spectrumConsumerActive = true
+        repeat(4) {
+            engine.submitPcmFloatFrames(floatSamples, floatSamples.size, 48_000, 2)
+        }
+        assertTrue("Active visualizer + consumer must analyze spectrum bars", engine.sampleLogSpectrumBars(outBands))
+        assertTrue(
+            "Active visualizer must produce valid frame analysis",
+            engine.spectrumAnalyzer.analyzeFrame(1.0f, 1.0f, waveL, waveR).isActiveSignal
+        )
+
+        // 2. Visualization disabled + active consumer keeps consumer-driven spectrum analysis active
+        engine.setEnabled(false)
+        repeat(4) {
+            engine.submitPcmFloatFrames(floatSamples, floatSamples.size, 48_000, 2)
+        }
+        assertTrue(
+            "Active spectrum consumer must continue receiving analysis when visualizer is disabled",
+            engine.sampleLogSpectrumBars(outBands)
+        )
+        assertTrue(outBands.any { it > 0.05f })
+
+        // 3. Final consumer unregistering while disabled stops analysis and ignores further PCM
+        engine.spectrumConsumerActive = false
+        engine.submitPcmFloatFrames(floatSamples, floatSamples.size, 48_000, 2)
+        assertFalse(
+            "Spectrum analysis must stop once final consumer unregisters while disabled",
+            engine.sampleLogSpectrumBars(outBands)
+        )
+        assertTrue(outBands.all { it == 0f })
+
+        // 4. Consumer registration after analysis has stopped cleanly resumes FFT analysis
+        engine.spectrumConsumerActive = true
+        repeat(4) {
+            engine.submitPcmFrames(shortSamples, shortSamples.size, 48_000, 2)
+        }
+        assertTrue(
+            "Registering consumer after analysis stopped must resume spectrum analysis",
+            engine.sampleLogSpectrumBars(outBands)
+        )
+        engine.spectrumConsumerActive = false
+
+        // 5. Repeated enable/disable transitions leave no stale flags or missed resets
+        repeat(3) { cycle ->
+            engine.setEnabled(true)
+            repeat(4) {
+                if (cycle % 2 == 0) {
+                    engine.submitPcmFloatFrames(floatSamples, floatSamples.size, 48_000, 2)
+                } else {
+                    engine.submitPcmFrames(shortSamples, shortSamples.size, 48_000, 2)
+                }
+            }
+            assertTrue("Cycle $cycle enabled state should produce spectrum energy", engine.sampleLogSpectrumBars(outBands))
+
+            engine.setEnabled(false)
+            engine.submitPcmFloatFrames(floatSamples, floatSamples.size, 48_000, 2)
+            assertFalse(
+                "Cycle $cycle disabled state with no consumer must skip background PCM analysis",
+                engine.sampleLogSpectrumBars(outBands)
+            )
+            assertFalse(
+                "Cycle $cycle disabled frame analysis must be inactive",
+                engine.spectrumAnalyzer.analyzeFrame(1.0f, 1.0f, waveL, waveR).isActiveSignal
+            )
+        }
+    }
+
+    @Test
+    fun visualizerTapAndEngineCoordinateForegroundBackgroundAndFinalConsumerTransitions() = runBlocking {
+        val engine = AuralisVisualizerEngine()
+        val dspEngine = FoundationDspEngine(
+            spectrumAnalyzer = engine.spectrumAnalyzer,
+            spectrumSink = engine
+        )
+        val sampleRate = 48_000
+        val format = AudioProcessor.AudioFormat(sampleRate, 2, C.ENCODING_PCM_FLOAT)
+        dspEngine.getAudioProcessors().forEach {
+            it.configure(format)
+            it.flush()
+        }
+        dspEngine.restoreEqualizerState(
+            EqualizerState(
+                enabled = true,
+                topology = EqualizerTopology.GRAPHIC,
+                preampDb = -1.0f
+            )
+        )
+        dspEngine.restoreEffectsState(
+            AudioEffectsState(
+                effectsMasterEnabled = true,
+                limiterEnabled = true,
+                limiterCeilingDb = -0.5f
+            )
+        )
+
+        val frames = AudioSpectrumAnalyzer.FFT_SIZE
+        val outBands = FloatArray(32)
+
+        fun pumpAudioThroughDspChain(): Int {
+            dspEngine.eqAudioProcessor.queueInput(makeStereoFloatBuffer(frames, sampleRate, 440.0, 0.5))
+            dspEngine.effectsAudioProcessor.queueInput(dspEngine.eqAudioProcessor.getOutput())
+            dspEngine.visualizerTapAudioProcessor.queueInput(dspEngine.effectsAudioProcessor.getOutput())
+            val out = dspEngine.visualizerTapAudioProcessor.getOutput()
+            return out.remaining()
+        }
+
+        // Foreground + visualizer disabled + active consumer -> tap active, DSP & consumer work
+        engine.setEnabled(false)
+        engine.spectrumConsumerActive = true
+        dspEngine.visualizerTapAudioProcessor.tapEnabled = true
+        repeat(4) {
+            assertEquals(frames * 2 * 4, pumpAudioThroughDspChain())
+        }
+        assertTrue("Active foreground consumer should receive spectrum through DSP chain", engine.sampleLogSpectrumBars(outBands))
+
+        // Transition to background -> tap disabled, consumer inactive, DSP continues uninterrupted
+        engine.spectrumConsumerActive = false
+        dspEngine.visualizerTapAudioProcessor.tapEnabled = false
+        repeat(4) {
+            assertEquals(frames * 2 * 4, pumpAudioThroughDspChain())
+        }
+        assertFalse("Background state with disabled visualizer must skip analysis", engine.sampleLogSpectrumBars(outBands))
+
+        // Return to foreground with active consumer -> tap re-enabled, spectrum resumes cleanly
+        engine.spectrumConsumerActive = true
+        dspEngine.visualizerTapAudioProcessor.tapEnabled = true
+        repeat(4) {
+            assertEquals(frames * 2 * 4, pumpAudioThroughDspChain())
+        }
+        assertTrue("Returning to foreground with consumer must resume analysis", engine.sampleLogSpectrumBars(outBands))
+
+        // Final consumer unregisters while visualizer remains disabled -> tap disabled, analysis stops
+        engine.spectrumConsumerActive = false
+        dspEngine.visualizerTapAudioProcessor.tapEnabled = false
+        assertEquals(frames * 2 * 4, pumpAudioThroughDspChain())
+        assertFalse("Final consumer unregistering must stop background analysis", engine.sampleLogSpectrumBars(outBands))
+    }
+
+    @Test
     fun optimizedEffectsAndEqMaintainRealtimeThroughputInBothPcm16AndFloat() {
         val sampleRate = 48_000
         val eq = AuralisEqAudioProcessor()

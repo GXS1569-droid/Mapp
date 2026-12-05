@@ -86,6 +86,7 @@ class AudioSpectrumAnalyzer {
     private val uiFftReal = FloatArray(FFT_SIZE)
     private val uiFftImag = FloatArray(FFT_SIZE)
     private val uiBandSmoothed = FloatArray(64)
+    private var lastUiResetGeneration = 0L
 
     private var smoothedBass = 0f
     private var smoothedMid = 0f
@@ -604,11 +605,17 @@ class AudioSpectrumAnalyzer {
         val barCount = outBands.size.coerceIn(0, uiBandSmoothed.size)
         if (barCount <= 0) return@synchronized false
 
+        val currentResetGen = resetGeneration.get()
+        if (currentResetGen != lastUiResetGeneration) {
+            lastUiResetGeneration = currentResetGen
+            uiBandSmoothed.fill(0f)
+        }
+
         val now = System.currentTimeMillis()
         val lastSubmit = lastSubmittedTimeMs
         val isRecent = lastSubmit > 0L && (now - lastSubmit) <= staleTimeoutMs
 
-        if (clearFftSmoothingPending || !isRecent) {
+        if (!isRecent) {
             var anyActive = false
             for (b in 0 until barCount) {
                 val decayed = uiBandSmoothed[b] * 0.72f
@@ -624,6 +631,8 @@ class AudioSpectrumAnalyzer {
         for (attempt in 0 until 4) {
             val seq1 = writeSeq.get()
             if ((seq1 and 1L) != 0L) continue
+            val gen1 = resetGeneration.get()
+            val disc1 = discontinuitySeq.get()
             sr = sampleRateHz
             val endTotal = totalFramesWritten.get()
             val epochBase = epochStartFrame
@@ -639,13 +648,23 @@ class AudioSpectrumAnalyzer {
                 uiFftReal[i] = mono * hannWindow[i]
                 uiFftImag[i] = 0f
             }
-            if (writeSeq.get() == seq1) {
+            if (writeSeq.get() == seq1 &&
+                gen1 == resetGeneration.get() &&
+                disc1 == discontinuitySeq.get()
+            ) {
                 captured = true
                 break
             }
         }
 
         if (!captured) {
+            val latestResetGen = resetGeneration.get()
+            if (latestResetGen != lastUiResetGeneration) {
+                lastUiResetGeneration = latestResetGen
+                uiBandSmoothed.fill(0f)
+                outBands.fill(0f, 0, barCount)
+                return@synchronized false
+            }
             var anyActive = false
             for (b in 0 until barCount) {
                 val decayed = uiBandSmoothed[b] * 0.78f
