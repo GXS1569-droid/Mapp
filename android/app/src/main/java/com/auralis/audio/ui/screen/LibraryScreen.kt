@@ -54,6 +54,7 @@ import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.ImageSearch
 import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.NewReleases
 import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.outlined.PlayArrow
@@ -63,6 +64,8 @@ import androidx.compose.material.icons.outlined.Shuffle
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -84,6 +87,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -91,6 +95,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.auralis.audio.artwork.AlbumArtworkManager
 import com.auralis.audio.domain.model.ArtworkAssignmentScope
 import com.auralis.audio.domain.model.AudioAlbum
@@ -325,6 +330,129 @@ fun LibraryScreen(
             contentPadding = PaddingValues(vertical = AuralisSpacing.md),
             verticalArrangement = Arrangement.spacedBy(if (uiConfig.componentStyle.compactDensity) 8.dp else 10.dp)
         ) {
+            item(key = "library_hero_header") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = horizontalGutter, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Text(
+                        text = "YOUR COLLECTION",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 2.sp
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (activeDrill is LibraryDrillFilter.None) section.title else drillLabel,
+                                style = MaterialTheme.typography.headlineLarge,
+                                color = MaterialTheme.colorScheme.onBackground,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = if (activeDrill is LibraryDrillFilter.None) {
+                                    when (section) {
+                                        LibraryBrowseSection.SONGS -> "Browse, search and organize every track"
+                                        LibraryBrowseSection.ALBUMS -> "Explore albums and their track collections"
+                                        LibraryBrowseSection.ARTISTS -> "Discover music by artist"
+                                        LibraryBrowseSection.GENRES -> "Find a sound for every mood"
+                                        LibraryBrowseSection.FOLDERS -> "Browse music by device folder"
+                                        LibraryBrowseSection.PLAYLISTS -> "Your personal mixes and playlists"
+                                        LibraryBrowseSection.FAVORITES -> "The tracks you have saved"
+                                        LibraryBrowseSection.RECENTLY_PLAYED -> "Pick up where your listening left off"
+                                        LibraryBrowseSection.RECENTLY_ADDED -> "The newest music in your library"
+                                        LibraryBrowseSection.QUEUE -> "Manage what plays next"
+                                    }
+                                } else {
+                                    "Explore tracks in this collection"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Surface(
+                            modifier = Modifier.size(48.dp),
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.13f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.32f))
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Outlined.LibraryMusic,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            item(key = "library_collection_metrics") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = horizontalGutter),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    listOf(
+                        Triple("SONGS", library.tracks.size, LibraryBrowseSection.SONGS),
+                        Triple("ALBUMS", library.albums.size, LibraryBrowseSection.ALBUMS),
+                        Triple("ARTISTS", library.artists.size, LibraryBrowseSection.ARTISTS)
+                    ).forEach { (label, count, targetSection) ->
+                        val selected = section == targetSection && activeDrill is LibraryDrillFilter.None
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable {
+                                    setDrillFilter(LibraryDrillFilter.None)
+                                    onSwitchLibrarySection(targetSection)
+                                },
+                            shape = RoundedCornerShape(18.dp),
+                            color = if (selected) {
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.13f)
+                            } else {
+                                MaterialTheme.colorScheme.surface.copy(alpha = 0.78f)
+                            },
+                            border = BorderStroke(
+                                1.dp,
+                                MaterialTheme.colorScheme.primary.copy(alpha = if (selected) 0.48f else 0.18f)
+                            )
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.8.sp,
+                                    maxLines = 1
+                                )
+                                Text(
+                                    text = count.toString(),
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
+            }
             val showQuickActions = libLayout.isVisible(UiComponentId.LIB_QUICK_ACTIONS)
             libLayout.slots.forEach { slot ->
                 when (slot.componentId) {
@@ -373,10 +501,9 @@ fun LibraryScreen(
                                     modifier = Modifier.padding(horizontal = horizontalGutter),
                                     contentPadding = 12.dp
                                 ) {
-                                    Row(
+                                    Column(
                                         modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalAlignment = Alignment.CenterVertically
+                                        verticalArrangement = Arrangement.spacedBy(9.dp)
                                     ) {
                                         OutlinedTextField(
                                             value = library.searchQuery,
@@ -410,43 +537,34 @@ fun LibraryScreen(
                                                 focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.72f),
                                                 unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.42f)
                                             ),
-                                            modifier = Modifier.weight(1f)
+                                            modifier = Modifier.fillMaxWidth()
                                         )
-                                        Surface(
-                                            shape = RoundedCornerShape(12.dp),
-                                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
-                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
-                                            IconButton(
+                                            OutlinedButton(
                                                 onClick = triggerScan,
                                                 enabled = !library.isScanning,
-                                                modifier = Modifier.minimumInteractiveComponentSize()
+                                                modifier = Modifier.weight(1f),
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 9.dp)
                                             ) {
                                                 if (library.isScanning) {
-                                                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                                                 } else {
-                                                    Icon(
-                                                        imageVector = Icons.Outlined.Refresh,
-                                                        contentDescription = "Scan device music",
-                                                        tint = MaterialTheme.colorScheme.primary
-                                                    )
+                                                    Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(17.dp))
                                                 }
+                                                Spacer(modifier = Modifier.width(7.dp))
+                                                Text(if (library.isScanning) "Scanning…" else "Scan device")
                                             }
-                                        }
-                                        Surface(
-                                            shape = RoundedCornerShape(12.dp),
-                                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
-                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
-                                        ) {
-                                            IconButton(
+                                            OutlinedButton(
                                                 onClick = triggerOpenFiles,
-                                                modifier = Modifier.minimumInteractiveComponentSize()
+                                                modifier = Modifier.weight(1f),
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 9.dp)
                                             ) {
-                                                Icon(
-                                                    imageVector = Icons.Outlined.FolderOpen,
-                                                    contentDescription = "Open audio files (SAF)",
-                                                    tint = MaterialTheme.colorScheme.onSurface
-                                                )
+                                                Icon(Icons.Outlined.FolderOpen, contentDescription = null, modifier = Modifier.size(17.dp))
+                                                Spacer(modifier = Modifier.width(7.dp))
+                                                Text("Import audio")
                                             }
                                         }
                                     }
@@ -892,40 +1010,49 @@ fun LibraryScreen(
                                                             overflow = TextOverflow.Ellipsis
                                                         )
                                                     }
-                                                    IconButton(
-                                                        onClick = { onMoveQueueItem(idx, idx - 1) },
-                                                        enabled = idx > 0,
-                                                        modifier = Modifier.minimumInteractiveComponentSize()
-                                                    ) {
-                                                        Icon(
-                                                            Icons.Outlined.ArrowUpward,
-                                                            contentDescription = "Move up",
-                                                            tint = if (idx > 0) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
-                                                            modifier = Modifier.size(18.dp)
-                                                        )
-                                                    }
-                                                    IconButton(
-                                                        onClick = { onMoveQueueItem(idx, idx + 1) },
-                                                        enabled = idx < playback.queue.lastIndex,
-                                                        modifier = Modifier.minimumInteractiveComponentSize()
-                                                    ) {
-                                                        Icon(
-                                                            Icons.Outlined.ArrowDownward,
-                                                            contentDescription = "Move down",
-                                                            tint = if (idx < playback.queue.lastIndex) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
-                                                            modifier = Modifier.size(18.dp)
-                                                        )
-                                                    }
-                                                    IconButton(
-                                                        onClick = { onRemoveFromQueue(idx) },
-                                                        modifier = Modifier.minimumInteractiveComponentSize()
-                                                    ) {
-                                                        Icon(
-                                                            Icons.Outlined.Close,
-                                                            contentDescription = "Remove from queue",
-                                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                            modifier = Modifier.size(18.dp)
-                                                        )
+                                                    var queueActionsExpanded by remember(item.id) { mutableStateOf(false) }
+                                                    Box {
+                                                        IconButton(
+                                                            onClick = { queueActionsExpanded = true },
+                                                            modifier = Modifier.minimumInteractiveComponentSize()
+                                                        ) {
+                                                            Icon(
+                                                                Icons.Outlined.MoreVert,
+                                                                contentDescription = "Queue item actions",
+                                                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                                            )
+                                                        }
+                                                        DropdownMenu(
+                                                            expanded = queueActionsExpanded,
+                                                            onDismissRequest = { queueActionsExpanded = false }
+                                                        ) {
+                                                            DropdownMenuItem(
+                                                                text = { Text("Move up") },
+                                                                leadingIcon = { Icon(Icons.Outlined.ArrowUpward, contentDescription = null) },
+                                                                enabled = idx > 0,
+                                                                onClick = {
+                                                                    queueActionsExpanded = false
+                                                                    onMoveQueueItem(idx, idx - 1)
+                                                                }
+                                                            )
+                                                            DropdownMenuItem(
+                                                                text = { Text("Move down") },
+                                                                leadingIcon = { Icon(Icons.Outlined.ArrowDownward, contentDescription = null) },
+                                                                enabled = idx < playback.queue.lastIndex,
+                                                                onClick = {
+                                                                    queueActionsExpanded = false
+                                                                    onMoveQueueItem(idx, idx + 1)
+                                                                }
+                                                            )
+                                                            DropdownMenuItem(
+                                                                text = { Text("Remove from queue") },
+                                                                leadingIcon = { Icon(Icons.Outlined.Close, contentDescription = null) },
+                                                                onClick = {
+                                                                    queueActionsExpanded = false
+                                                                    onRemoveFromQueue(idx)
+                                                                }
+                                                            )
+                                                        }
                                                     }
                                                 }
                                             }
@@ -1026,7 +1153,16 @@ fun LibraryScreen(
                                                 shape = RoundedCornerShape(cardRadius),
                                                 color = MaterialTheme.colorScheme.surface.copy(alpha = surfaceAlpha),
                                                 contentColor = MaterialTheme.colorScheme.onSurface,
-                                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.36f))
+                                                border = BorderStroke(
+            1.dp,
+            Brush.linearGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = 0.18f),
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.26f),
+                    MaterialTheme.colorScheme.secondary.copy(alpha = 0.16f)
+                )
+            )
+        )
                                             ) {
                                                 Row(
                                                     modifier = Modifier
@@ -1244,7 +1380,16 @@ fun LibraryScreen(
                                                 shape = RoundedCornerShape(cardRadius),
                                                 color = MaterialTheme.colorScheme.surface.copy(alpha = surfaceAlpha),
                                                 contentColor = MaterialTheme.colorScheme.onSurface,
-                                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.36f))
+                                                border = BorderStroke(
+            1.dp,
+            Brush.linearGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = 0.18f),
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.26f),
+                    MaterialTheme.colorScheme.secondary.copy(alpha = 0.16f)
+                )
+            )
+        )
                                             ) {
                                                 Row(
                                                     modifier = Modifier
@@ -1464,7 +1609,16 @@ private fun LibraryAlbumGridCard(
         shape = RoundedCornerShape(cardRadius),
         color = MaterialTheme.colorScheme.surface.copy(alpha = surfaceAlpha),
         contentColor = MaterialTheme.colorScheme.onSurface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.36f))
+        border = BorderStroke(
+            1.dp,
+            Brush.linearGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = 0.18f),
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.26f),
+                    MaterialTheme.colorScheme.secondary.copy(alpha = 0.16f)
+                )
+            )
+        )
     ) {
         Column(modifier = Modifier.padding(8.dp)) {
             Box(
@@ -1541,7 +1695,16 @@ private fun LibraryCategoryRowCard(
         shape = RoundedCornerShape(cardRadius),
         color = MaterialTheme.colorScheme.surface.copy(alpha = surfaceAlpha),
         contentColor = MaterialTheme.colorScheme.onSurface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.36f))
+        border = BorderStroke(
+            1.dp,
+            Brush.linearGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = 0.18f),
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.26f),
+                    MaterialTheme.colorScheme.secondary.copy(alpha = 0.16f)
+                )
+            )
+        )
     ) {
         Row(
             modifier = Modifier
@@ -1553,9 +1716,16 @@ private fun LibraryCategoryRowCard(
         ) {
             Box(
                 modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+                    .size(42.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(
+                        Brush.linearGradient(
+                            colors = listOf(
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.24f),
+                                MaterialTheme.colorScheme.secondary.copy(alpha = 0.12f)
+                            )
+                        )
+                    ),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(

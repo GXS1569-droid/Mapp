@@ -144,6 +144,34 @@ fun PowerampMetricBadge(
         UiDesignSystem.NEON_FLOW -> 6.dp
     }
     val resolvedFg = if (highlighted) accentColor else MaterialTheme.colorScheme.onSurfaceVariant
+    val badgeBorderWidth = uiConfig.componentStyle.borderWidthDp.coerceIn(0.6f, 1.5f).dp
+    val badgeBorder = if (uiConfig.designSystem == UiDesignSystem.MODERN_GLASS) {
+        BorderStroke(
+            badgeBorderWidth,
+            Brush.linearGradient(
+                colors = if (highlighted) {
+                    listOf(
+                        accentColor.copy(alpha = 0.82f),
+                        MaterialTheme.colorScheme.secondary.copy(alpha = 0.52f)
+                    )
+                } else {
+                    listOf(
+                        Color.White.copy(alpha = 0.20f),
+                        accentColor.copy(alpha = 0.26f)
+                    )
+                }
+            )
+        )
+    } else {
+        BorderStroke(
+            badgeBorderWidth,
+            if (highlighted) {
+                accentColor.copy(alpha = if (uiConfig.designSystem == UiDesignSystem.NEON_FLOW) 0.85f else 0.55f)
+            } else {
+                MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
+            }
+        )
+    }
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(badgeRadius),
@@ -153,14 +181,7 @@ fun PowerampMetricBadge(
             MaterialTheme.colorScheme.surfaceVariant.copy(alpha = uiConfig.colors.surfaceAlpha)
         },
         contentColor = resolvedFg,
-        border = BorderStroke(
-            width = uiConfig.componentStyle.borderWidthDp.coerceIn(0.6f, 1.5f).dp,
-            color = if (highlighted) {
-                accentColor.copy(alpha = if (uiConfig.designSystem == UiDesignSystem.NEON_FLOW) 0.85f else 0.55f)
-            } else {
-                MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
-            }
-        )
+        border = badgeBorder
     ) {
         Text(
             text = text,

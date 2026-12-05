@@ -41,6 +41,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
@@ -979,8 +980,19 @@ fun EffectsRackContent(
                                         contentColor = MaterialTheme.colorScheme.onSurface,
                                         border = BorderStroke(
                                             1.dp,
-                                            if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
-                                            else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+                                            Brush.linearGradient(
+                                                colors = if (isSelected) {
+                                                    listOf(
+                                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.84f),
+                                                        MaterialTheme.colorScheme.secondary.copy(alpha = 0.50f)
+                                                    )
+                                                } else {
+                                                    listOf(
+                                                        MaterialTheme.colorScheme.outline.copy(alpha = 0.42f),
+                                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.20f)
+                                                    )
+                                                }
+                                            )
                                         )
                                     ) {
                                         Row(

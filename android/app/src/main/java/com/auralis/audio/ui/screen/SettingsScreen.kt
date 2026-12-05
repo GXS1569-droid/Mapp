@@ -55,6 +55,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -62,6 +63,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.auralis.audio.domain.model.AccentColorPreset
 import com.auralis.audio.domain.model.AudioOutputRouting
 import com.auralis.audio.domain.model.ControlMode
@@ -148,6 +150,33 @@ fun SettingsScreen(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 14.dp, vertical = 10.dp)
     ) {
+        Surface(
+            modifier = Modifier.fillMaxWidth().padding(bottom = 18.dp),
+            shape = RoundedCornerShape(26.dp),
+            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+            border = BorderStroke(1.dp, Brush.linearGradient(listOf(
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.72f),
+                MaterialTheme.colorScheme.secondary.copy(alpha = 0.30f),
+                MaterialTheme.colorScheme.outline.copy(alpha = 0.18f)
+            ))),
+            tonalElevation = 2.dp
+        ) {
+            Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 19.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                Text("PERSONALIZE YOUR EXPERIENCE", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.8.sp)
+                Text("Settings", style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
+                Text("Tune the look, sound, library and visual experience of Auralis.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    SettingsHeroChip(label = uiConfig.designSystem.displayName)
+                    SettingsHeroChip(label = "$totalPresets presets")
+                    SettingsHeroChip(label = "$totalActiveTiles shortcuts")
+                    SettingsHeroChip(label = if (uiState.equalizer.enabled) "EQ active" else "EQ bypassed")
+                    SettingsHeroChip(label = if (uiState.effects.effectsMasterEnabled) "Effects active" else "Effects bypassed")
+                }
+            }
+        }
         settingsLayout.slots.forEach { slot ->
             AuralisSectionSlotWrapper(slot = slot) {
                 when (slot.componentId) {
@@ -447,7 +476,7 @@ fun SettingsScreen(
                         Column(verticalArrangement = Arrangement.spacedBy(AuralisSpacing.sm)) {
                             AuralisSectionHeader(
                                 title = "Theme & Accent",
-                                subtitle = "Obsidian surface mode & artwork-driven highlights",
+                                subtitle = "Choose your appearance and artwork-driven accent colors",
                                 leadingIcon = Icons.Outlined.DarkMode,
                                 badgeText = if (settings.dynamicAccentEnabled) {
                                     "DYNAMIC"
@@ -511,6 +540,64 @@ fun SettingsScreen(
                                             preset = preset,
                                             selected = settings.manualAccentPreset == preset,
                                             onClick = { onSelectManualAccent(preset) }
+                                        )
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.height(12.dp))
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
+                                    border = BorderStroke(
+                                        1.dp,
+                                        Brush.linearGradient(
+                                            listOf(
+                                                MaterialTheme.colorScheme.primary.copy(alpha = 0.58f),
+                                                MaterialTheme.colorScheme.secondary.copy(alpha = 0.36f)
+                                            )
+                                        )
+                                    )
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "LIVE ACCENT PREVIEW",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                            Text(
+                                                text = when {
+                                                    uiConfig.colors.customColorsEnabled -> "Using the custom UI Studio palette"
+                                                    settings.dynamicAccentEnabled -> "Following the active album artwork"
+                                                    else -> "Using ${settings.manualAccentPreset.displayName}"
+                                                },
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .size(width = 62.dp, height = 34.dp)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(
+                                                    Brush.linearGradient(
+                                                        listOf(
+                                                            MaterialTheme.colorScheme.primary,
+                                                            MaterialTheme.colorScheme.secondary
+                                                        )
+                                                    )
+                                                )
+                                                .border(
+                                                    1.dp,
+                                                    Color.White.copy(alpha = 0.28f),
+                                                    RoundedCornerShape(10.dp)
+                                                )
                                         )
                                     }
                                 }
@@ -825,6 +912,24 @@ private fun SettingsNavigationRow(
             imageVector = Icons.Outlined.ChevronRight,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+
+@Composable
+private fun SettingsHeroChip(label: String) {
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.22f))
+    ) {
+        Text(
+            text = label,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1
         )
     }
 }

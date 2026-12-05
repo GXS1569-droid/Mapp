@@ -47,7 +47,7 @@ data class AppSettings(
     val blurredNowPlayingBackground: Boolean = true,
     val playerInlineVisualizer: Boolean = false,
     val dynamicAccentEnabled: Boolean = true,
-    val manualAccentPreset: AccentColorPreset = AccentColorPreset.NEON_GREEN,
+    val manualAccentPreset: AccentColorPreset = AccentColorPreset.VIOLET,
     val outputRouting: AudioOutputRouting = AudioOutputRouting.AUTO,
     val activePresetId: String? = null
 )

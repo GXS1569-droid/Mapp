@@ -53,6 +53,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -61,6 +62,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.auralis.audio.domain.model.AudioEffectsState
 import com.auralis.audio.domain.model.AudioPreset
 import com.auralis.audio.domain.model.AudioStudioFocusTarget
@@ -413,6 +415,29 @@ fun EqualizerScreen(
             .verticalScroll(rememberScrollState(), enabled = !isDraggingLocalControl)
             .padding(horizontal = 14.dp, vertical = 10.dp)
     ) {
+        Surface(
+            modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp),
+            shape = RoundedCornerShape(26.dp),
+            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+            border = BorderStroke(1.dp, Brush.linearGradient(listOf(
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.78f),
+                MaterialTheme.colorScheme.secondary.copy(alpha = 0.42f),
+                MaterialTheme.colorScheme.outline.copy(alpha = 0.16f)
+            ))),
+            tonalElevation = 2.dp
+        ) {
+            Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("AURALIS AUDIO LAB", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.8.sp)
+                Text(if (activeWorkspaceTab == EqualizerWorkspaceTab.EFFECTS) "Effects studio" else "Equalizer studio", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
+                Text(if (activeWorkspaceTab == EqualizerWorkspaceTab.EFFECTS) "Build your sound with spatial, dynamic and ambience controls." else "Shape every frequency with precise, responsive audio controls.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)) {
+                        Text(if (activeWorkspaceTab == EqualizerWorkspaceTab.EFFECTS) { if (fx.effectsMasterEnabled) "EFFECTS ACTIVE" else "EFFECTS BYPASSED" } else if (eq.enabled) "EQ ACTIVE" else "EQ BYPASSED", modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                    }
+                    Text(if (activeWorkspaceTab == EqualizerWorkspaceTab.EFFECTS) "${activeEffectPreset?.name ?: "Custom chain"} · DSP effects" else "${eq.graphicBands.size} bands · ${mode.name.lowercase().replaceFirstChar { it.uppercase() }} mode", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
         when (activeWorkspaceTab) {
             EqualizerWorkspaceTab.GRAPHIC -> {
                 val graphicLayout = uiConfig.layoutFor(CustomizableScreenId.GRAPHIC_EQ)
@@ -877,7 +902,19 @@ fun EqualizerScreen(
                                                 contentColor = MaterialTheme.colorScheme.onSurface,
                                                 border = BorderStroke(
                                                     width = if (isSelected) 1.5.dp else 1.dp,
-                                                    color = if (isSelected) tint else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
+                                                    brush = Brush.linearGradient(
+                                                        colors = if (isSelected) {
+                                                            listOf(
+                                                                tint.copy(alpha = 0.96f),
+                                                                MaterialTheme.colorScheme.secondary.copy(alpha = 0.58f)
+                                                            )
+                                                        } else {
+                                                            listOf(
+                                                                MaterialTheme.colorScheme.outline.copy(alpha = 0.48f),
+                                                                tint.copy(alpha = 0.22f)
+                                                            )
+                                                        }
+                                                    )
                                                 )
                                             ) {
                                                 Row(

@@ -75,6 +75,7 @@ import androidx.compose.ui.unit.dp
 import com.auralis.audio.domain.model.CustomizableScreenId
 import com.auralis.audio.domain.model.LaserShowSceneType
 import com.auralis.audio.domain.model.UiComponentId
+import com.auralis.audio.domain.model.UiDesignSystem
 import com.auralis.audio.domain.model.VisualPreset
 import com.auralis.audio.domain.model.VisualizationDescriptor
 import com.auralis.audio.domain.model.VisualizationEngineMode
@@ -410,11 +411,29 @@ fun VisualizerBrowserScreen(
                                         contentColor = MaterialTheme.colorScheme.onSurface,
                                         border = BorderStroke(
                                             if (vis.activePresetId == preset.id) cardBorderWidth + 0.6.dp else cardBorderWidth,
-                                            if (vis.activePresetId == preset.id) {
-                                                MaterialTheme.colorScheme.primary
-                                            } else {
-                                                MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
-                                            }
+                                            Brush.linearGradient(
+                                                if (uiConfig.designSystem == UiDesignSystem.MODERN_GLASS) {
+                                                    if (vis.activePresetId == preset.id) {
+                                                        listOf(
+                                                            MaterialTheme.colorScheme.primary,
+                                                            MaterialTheme.colorScheme.secondary.copy(alpha = 0.78f)
+                                                        )
+                                                    } else {
+                                                        listOf(
+                                                            Color.White.copy(alpha = 0.16f),
+                                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.30f),
+                                                            MaterialTheme.colorScheme.secondary.copy(alpha = 0.20f)
+                                                        )
+                                                    }
+                                                } else {
+                                                    val fallback = if (vis.activePresetId == preset.id) {
+                                                        MaterialTheme.colorScheme.primary
+                                                    } else {
+                                                        MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+                                                    }
+                                                    listOf(fallback, fallback)
+                                                }
+                                            )
                                         )
                                     ) {
                                         Row(
@@ -516,7 +535,20 @@ private fun VisualizationPlaylistRowCard(
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(
             if (isActive) cardBorderWidth + 0.8.dp else cardBorderWidth,
-            if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
+            Brush.linearGradient(
+                if (isActive) {
+                    listOf(
+                        MaterialTheme.colorScheme.primary,
+                        MaterialTheme.colorScheme.secondary.copy(alpha = 0.72f)
+                    )
+                } else {
+                    listOf(
+                        Color.White.copy(alpha = 0.16f),
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.28f),
+                        MaterialTheme.colorScheme.secondary.copy(alpha = 0.18f)
+                    )
+                }
+            )
         )
     ) {
         Row(
@@ -716,6 +748,24 @@ private fun VisualizationGridCard(
     } else {
         MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
     }
+    val cardBorder = if (uiConfig.designSystem == UiDesignSystem.MODERN_GLASS) {
+        Brush.linearGradient(
+            if (isSelected) {
+                listOf(
+                    MaterialTheme.colorScheme.primary,
+                    MaterialTheme.colorScheme.secondary.copy(alpha = 0.78f)
+                )
+            } else {
+                listOf(
+                    Color.White.copy(alpha = 0.16f),
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.30f),
+                    MaterialTheme.colorScheme.secondary.copy(alpha = 0.20f)
+                )
+            }
+        )
+    } else {
+        Brush.linearGradient(listOf(borderColor, borderColor))
+    }
 
     Surface(
         modifier = Modifier
@@ -725,7 +775,7 @@ private fun VisualizationGridCard(
         shape = RoundedCornerShape(cardRadius),
         color = MaterialTheme.colorScheme.surface.copy(alpha = uiConfig.colors.surfaceAlpha),
         contentColor = MaterialTheme.colorScheme.onSurface,
-        border = BorderStroke(if (isSelected) (cardBorderWidth + 0.6.dp) else cardBorderWidth, borderColor)
+        border = BorderStroke(if (isSelected) (cardBorderWidth + 0.6.dp) else cardBorderWidth, cardBorder)
     ) {
         Column {
             Box(

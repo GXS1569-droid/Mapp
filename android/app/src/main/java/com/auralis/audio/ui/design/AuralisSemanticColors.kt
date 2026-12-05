@@ -103,7 +103,7 @@ val LocalAuralisSemanticColors = staticCompositionLocalOf {
             uiConfig = UiConfig(),
             useDarkTheme = true,
             dynamicAccentEnabled = true,
-            manualAccentPreset = AccentColorPreset.NEON_GREEN,
+            manualAccentPreset = AccentColorPreset.VIOLET,
             extractedAccentPalette = null
         )
     )
@@ -123,7 +123,7 @@ object AuralisColorResolver {
         uiConfig: UiConfig,
         useDarkTheme: Boolean = true,
         dynamicAccentEnabled: Boolean = true,
-        manualAccentPreset: AccentColorPreset = AccentColorPreset.NEON_GREEN,
+        manualAccentPreset: AccentColorPreset = AccentColorPreset.VIOLET,
         extractedAccentPalette: ExtractedAccentPalette? = null
     ): ResolvedSemanticPalette {
         val safe = uiConfig.sanitized()

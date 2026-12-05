@@ -1,23 +1,24 @@
-node_modules/
-build/
-dist/
-coverage/
-.DS_Store
-*.log
-.env*
-!.env.example
-
-# Android & Gradle build artifacts
+# Android / Gradle
 .gradle/
-android/.gradle/
+**/.gradle/
+**/build/
 local.properties
-android/local.properties
+**/local.properties
+.idea/
+*.iml
+
+# Generated Android packages and captures
 *.apk
 *.aab
 *.ap_
 *.dex
-.idea/
-*.iml
 captures/
+
+# Signing material and local secrets
 *.jks
 *.keystore
+.env*
+
+# OS / editor noise
+.DS_Store
+*.log

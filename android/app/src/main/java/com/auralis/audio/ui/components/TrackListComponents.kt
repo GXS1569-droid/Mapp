@@ -37,11 +37,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.auralis.audio.artwork.AlbumArtworkManager
 import com.auralis.audio.domain.model.AudioTrack
+import com.auralis.audio.domain.model.UiDesignSystem
 import com.auralis.audio.ui.design.LocalAuralisUiConfig
 
 @Composable
@@ -84,10 +87,30 @@ fun LibraryTrackRow(
         contentColor = MaterialTheme.colorScheme.onSurface,
         border = BorderStroke(
             width = if (isCurrent) 1.2.dp else 1.dp,
-            color = if (isCurrent) {
-                MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
+            brush = if (uiConfig.designSystem == UiDesignSystem.MODERN_GLASS) {
+                Brush.linearGradient(
+                    if (isCurrent) {
+                        listOf(
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.88f),
+                            MaterialTheme.colorScheme.secondary.copy(alpha = 0.58f)
+                        )
+                    } else {
+                        listOf(
+                            Color.White.copy(alpha = 0.16f),
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.28f),
+                            MaterialTheme.colorScheme.secondary.copy(alpha = 0.18f)
+                        )
+                    }
+                )
             } else {
-                MaterialTheme.colorScheme.outline.copy(alpha = 0.36f)
+                Brush.linearGradient(
+                    listOf(
+                        if (isCurrent) MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
+                        else MaterialTheme.colorScheme.outline.copy(alpha = 0.36f),
+                        if (isCurrent) MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
+                        else MaterialTheme.colorScheme.outline.copy(alpha = 0.36f)
+                    )
+                )
             }
         )
     ) {

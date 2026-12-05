@@ -70,6 +70,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
@@ -272,7 +273,7 @@ fun AuralisRootScaffold(
         drawerContent = {
             ModalDrawerSheet(
                 modifier = Modifier.width(304.dp),
-                drawerContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = uiConfig.colors.surfaceAlpha.coerceAtLeast(0.88f)),
+                drawerContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = uiConfig.colors.surfaceAlpha.coerceAtLeast(0.94f)),
                 drawerContentColor = MaterialTheme.colorScheme.onSurface
             ) {
                 AuralisDrawerContent(
@@ -473,7 +474,7 @@ fun AuralisRootScaffold(
                                     },
                                     colors = TopAppBarDefaults.topAppBarColors(
                                         containerColor = MaterialTheme.colorScheme.surface.copy(
-                                            alpha = if (uiConfig.designSystem == UiDesignSystem.MINIMAL_FUSION) 0.96f else 0.78f
+                                            alpha = if (uiConfig.designSystem == UiDesignSystem.MINIMAL_FUSION) 0.97f else 0.93f
                                         ),
                                         titleContentColor = MaterialTheme.colorScheme.onSurface,
                                         navigationIconContentColor = MaterialTheme.colorScheme.onSurface,
@@ -1205,8 +1206,25 @@ private fun AuralisAdaptiveNavBar(
     }
     val border = when (style) {
         UiNavBarStyle.MINIMAL_HAIRLINE -> BorderStroke(0.8.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.42f))
-        UiNavBarStyle.NEON_EDGE -> BorderStroke(1.1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.68f))
-        UiNavBarStyle.GLASS_FLOAT -> BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
+        UiNavBarStyle.NEON_EDGE -> BorderStroke(
+            1.1.dp,
+            Brush.linearGradient(
+                listOf(
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.88f),
+                    MaterialTheme.colorScheme.secondary.copy(alpha = 0.56f)
+                )
+            )
+        )
+        UiNavBarStyle.GLASS_FLOAT -> BorderStroke(
+            1.dp,
+            Brush.linearGradient(
+                listOf(
+                    Color.White.copy(alpha = 0.20f),
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.38f),
+                    MaterialTheme.colorScheme.secondary.copy(alpha = 0.24f)
+                )
+            )
+        )
         UiNavBarStyle.LIQUID_CAPSULE -> BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.32f))
         UiNavBarStyle.SOLID_DOCK -> null
     }
@@ -1504,10 +1522,23 @@ private fun AuralisDrawerContent(
                             modifier = Modifier
                                 .size(40.dp)
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(Color(0xFF050608))
+                                .background(
+                                    Brush.linearGradient(
+                                        colors = listOf(
+                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.28f),
+                                            MaterialTheme.colorScheme.secondary.copy(alpha = 0.14f),
+                                            Color(0xFF050608)
+                                        )
+                                    )
+                                )
                                 .border(
                                     width = 1.dp,
-                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f),
+                                    brush = Brush.linearGradient(
+                                        colors = listOf(
+                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.78f),
+                                            MaterialTheme.colorScheme.secondary.copy(alpha = 0.42f)
+                                        )
+                                    ),
                                     shape = RoundedCornerShape(10.dp)
                                 ),
                             contentAlignment = Alignment.Center
@@ -1553,7 +1584,15 @@ private fun AuralisDrawerContent(
                             shape = RoundedCornerShape(uiConfig.componentStyle.cornerRadiusDp.coerceIn(6f, 18f).dp),
                             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = uiConfig.colors.surfaceAlpha),
                             contentColor = MaterialTheme.colorScheme.onSurface,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f))
+                            border = BorderStroke(
+                                1.dp,
+                                Brush.linearGradient(
+                                    colors = listOf(
+                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.54f),
+                                        MaterialTheme.colorScheme.secondary.copy(alpha = 0.30f)
+                                    )
+                                )
+                            )
                         ) {
                             Row(
                                 modifier = Modifier.padding(9.dp),
@@ -1585,7 +1624,7 @@ private fun AuralisDrawerContent(
                                     )
                                 }
                                 PowerampMetricBadge(
-                                    text = if (uiState.playback.isPlaying) "PLAY" else "IDLE",
+                                    text = if (uiState.playback.isPlaying) "PLAYING" else "PAUSED",
                                     highlighted = uiState.playback.isPlaying
                                 )
                             }

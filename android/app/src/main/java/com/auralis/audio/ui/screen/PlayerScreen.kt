@@ -88,6 +88,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.auralis.audio.artwork.AlbumArtworkManager
 import com.auralis.audio.domain.model.ArtVisSwitchStyle
@@ -317,7 +318,13 @@ fun PlayerScreen(
                     val heroBorder = if (heroCfg.showBorder) {
                         BorderStroke(
                             width = uiConfig.componentStyle.borderWidthDp.coerceAtLeast(0.8f).dp,
-                            color = heroBorderColor
+                            brush = Brush.linearGradient(
+                                colors = listOf(
+                                    heroBorderColor,
+                                    semanticColors.secondaryAccent.copy(alpha = 0.72f),
+                                    heroBorderColor.copy(alpha = 0.72f)
+                                )
+                            )
                         )
                     } else null
 
@@ -339,8 +346,8 @@ fun PlayerScreen(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .widthIn(max = targetMaxWidth)
-                                .aspectRatio(heroCfg.sizePreset.aspectRatio)
+                                .widthIn(max = if (showInlineGl) targetMaxWidth else minOf(targetMaxWidth, 356.dp))
+                                .aspectRatio(if (showInlineGl) heroCfg.sizePreset.aspectRatio else 1f)
                         ) {
                             Surface(
                                 modifier = Modifier
@@ -510,63 +517,76 @@ fun PlayerScreen(
                 }
 
                 UiComponentId.PLAYER_TRACK_INFO -> {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                    AuralisStyledSurface(
+                        contentPadding = 16.dp,
+                        highlighted = playback.isPlaying
                     ) {
                         Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(end = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(7.dp)
                         ) {
+                            if (track != null) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.End,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    IconButton(
+                                        onClick = { onToggleFavorite(track.id) },
+                                        modifier = Modifier.minimumInteractiveComponentSize()
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isFavorite) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder,
+                                            contentDescription = if (isFavorite) "Remove favorite" else "Favorite",
+                                            tint = if (isFavorite) semanticColors.primaryAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(AuralisIconSize.lg)
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { onOpenArtworkFinder(track) },
+                                        modifier = Modifier.minimumInteractiveComponentSize()
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.ImageSearch,
+                                            contentDescription = "Find or change artwork",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(AuralisIconSize.lg)
+                                        )
+                                    }
+                                }
+                            }
                             Text(
                                 text = track?.title ?: "No Track Loaded",
-                                style = if (sizePreset == ComponentSizePreset.EXPANDED) {
-                                    MaterialTheme.typography.headlineMedium
-                                } else {
-                                    MaterialTheme.typography.headlineSmall
-                                },
+                                style = MaterialTheme.typography.headlineSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onBackground,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                textAlign = TextAlign.Center,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = track?.let { "${it.artist} · ${it.album}" }
+                                text = track?.let { "${it.artist}  ·  ${it.album}" }
                                     ?: "Browse your music library or open local audio files",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
-                        }
-                        if (track != null) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                IconButton(
-                                    onClick = { onToggleFavorite(track.id) },
-                                    modifier = Modifier.minimumInteractiveComponentSize()
+                            if (track != null) {
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = semanticColors.primaryAccent.copy(alpha = 0.12f),
+                                    border = BorderStroke(1.dp, semanticColors.primaryAccent.copy(alpha = 0.26f))
                                 ) {
-                                    Icon(
-                                        imageVector = if (isFavorite) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder,
-                                        contentDescription = if (isFavorite) "Remove favorite" else "Favorite",
-                                        tint = if (isFavorite) semanticColors.primaryAccent else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(AuralisIconSize.lg)
-                                    )
-                                }
-                                IconButton(
-                                    onClick = { onOpenArtworkFinder(track) },
-                                    modifier = Modifier.minimumInteractiveComponentSize()
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.ImageSearch,
-                                        contentDescription = "Find or change artwork",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(AuralisIconSize.lg)
+                                    Text(
+                                        text = if (playback.isPlaying) "NOW PLAYING" else "PAUSED",
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = 1.1.sp,
+                                        color = semanticColors.primaryAccent
                                     )
                                 }
                             }
@@ -695,10 +715,14 @@ fun PlayerScreen(
                 }
 
                 UiComponentId.PLAYER_TRANSPORT_CONTROLS -> {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    AuralisStyledSurface(
+                        contentPadding = 12.dp,
+                        highlighted = playback.isPlaying
                     ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
                         val playButtonSize = when (sizePreset) {
                             ComponentSizePreset.COMPACT -> 56.dp
                             ComponentSizePreset.STANDARD -> 64.dp
@@ -775,7 +799,15 @@ fun PlayerScreen(
                                     uiConfig.componentStyle.buttonStyle == UiButtonStyle.GLASS ||
                                     uiConfig.designSystem == UiDesignSystem.NEON_FLOW
                                 ) {
-                                    BorderStroke(1.5.dp, semanticColors.primaryAccent)
+                                    BorderStroke(
+                                        1.5.dp,
+                                        Brush.linearGradient(
+                                            colors = listOf(
+                                                semanticColors.primaryAccent,
+                                                semanticColors.secondaryAccent
+                                            )
+                                        )
+                                    )
                                 } else null
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
@@ -852,6 +884,7 @@ fun PlayerScreen(
                                     modifier = Modifier.padding(10.dp)
                                 )
                             }
+                        }
                         }
                     }
                 }

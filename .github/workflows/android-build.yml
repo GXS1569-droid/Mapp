@@ -53,6 +53,16 @@ jobs:
         run: |
           gradle -p android --no-daemon compileDebugKotlin compileDebugUnitTestKotlin testDebugUnitTest assembleDebug --stacktrace
 
+      - name: Upload unit test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Auralis-unit-test-reports
+          path: |
+            android/app/build/test-results/testDebugUnitTest/
+            android/app/build/reports/tests/testDebugUnitTest/
+          if-no-files-found: warn
+
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
