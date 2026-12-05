@@ -70,6 +70,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
@@ -1504,10 +1505,23 @@ private fun AuralisDrawerContent(
                             modifier = Modifier
                                 .size(40.dp)
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(Color(0xFF050608))
+                                .background(
+                                    Brush.linearGradient(
+                                        colors = listOf(
+                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.28f),
+                                            MaterialTheme.colorScheme.secondary.copy(alpha = 0.14f),
+                                            Color(0xFF050608)
+                                        )
+                                    )
+                                )
                                 .border(
                                     width = 1.dp,
-                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f),
+                                    brush = Brush.linearGradient(
+                                        colors = listOf(
+                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.78f),
+                                            MaterialTheme.colorScheme.secondary.copy(alpha = 0.42f)
+                                        )
+                                    ),
                                     shape = RoundedCornerShape(10.dp)
                                 ),
                             contentAlignment = Alignment.Center
@@ -1553,7 +1567,15 @@ private fun AuralisDrawerContent(
                             shape = RoundedCornerShape(uiConfig.componentStyle.cornerRadiusDp.coerceIn(6f, 18f).dp),
                             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = uiConfig.colors.surfaceAlpha),
                             contentColor = MaterialTheme.colorScheme.onSurface,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f))
+                            border = BorderStroke(
+                                1.dp,
+                                Brush.linearGradient(
+                                    colors = listOf(
+                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.54f),
+                                        MaterialTheme.colorScheme.secondary.copy(alpha = 0.30f)
+                                    )
+                                )
+                            )
                         ) {
                             Row(
                                 modifier = Modifier.padding(9.dp),
